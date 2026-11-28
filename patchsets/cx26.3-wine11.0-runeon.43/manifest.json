@@ -4858,6 +4858,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 242,
+      "path": "patches/runeon/0212-kernelbase-eadesktop-in-process-gpu.patch",
+      "sha256": "1542c5bc0347d8f4348ddb14780c6d58005e396222fdfa66ea5c6109bcec7f9a",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "Append --in-process-gpu to the EA app main process (image name EADesktop.exe, compared case-insensitively), a CEF host whose separate GPU process crashes on the macOS graphics translation layers and whose page then never reaches the window: the same cross-process shared image gap 0100 works around for the Steam webhelper and the Rockstar Social Club helper. Command lines that already carry the switch or carry --type= (its Chromium children, EACefSubProcess.exe) are unchanged, and a failed allocation keeps the original command line. A workaround, not a root-cause fix. Matched by middleware process name, never a game; applies without an opt-in like 0100, approved individually by the maintainer (MAINTENANCE.md).",
+      "testStrategy": "Complete i386/x86_64 build. The EA app was then started on that runtime with this patch, against the same prefix that showed a blank EA app window on the previous patch set: the FIXME line was logged, the page was visible, the GPU process no longer crashed, cef.log had no missing shared-image mailbox errors, and a game started through it ran and exited normally. Variants built without and with this patch (same build tree, kernelbase only) were checked by content. Not run: the EA app on a clean prefix.",
+      "verification": [
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "append_eadesktop_inprocess_gpu( app_name, tidy_cmdline )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "HACK: appending %s to EA app main process.",
+          "occurrences": 1
+        }
+      ]
     }
   ],
   "targetedReview": {

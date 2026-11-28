@@ -194,3 +194,4 @@ patches/runeon/0208-ntdll-log-builtin-code-faults.patch
 patches/runeon/0209-server-saturate-distant-relative-timer.patch
 patches/runeon/0210-server-sample-tcp-state-once.patch
 patches/runeon/0211-nsiproxy-return-server-errors.patch
+patches/runeon/0212-kernelbase-eadesktop-in-process-gpu.patch

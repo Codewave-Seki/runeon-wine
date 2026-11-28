@@ -1,0 +1,72 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] kernelbase: Keep the GPU thread in the EA app main process.
+
+The EA app (EADesktop.exe) is a CEF host. On the macOS graphics
+translation layers its separate GPU process crashes and, after the
+SwiftShader fallback, the page it renders never reaches the window:
+the window stays blank. This is the same cross-process shared image
+gap that 0100 works around for the Steam webhelper and the Rockstar
+Social Club helper.
+
+Append --in-process-gpu to the EADesktop.exe main process only, matched
+by the image name of the middleware process, never a game. Command
+lines that already carry the switch, or carry --type= (Chromium child
+processes, which EA runs as EACefSubProcess.exe), are left unchanged.
+This is a workaround, not a root-cause fix, and applies without an
+opt-in, like 0100.
+
+--- a/dlls/kernelbase/process.c
++++ b/dlls/kernelbase/process.c
+@@ -405,6 +405,35 @@
+     new_cmd_line[len + switch_len] = 0;
+ 
+     FIXME( "HACK: appending %s to Vuplex WebView host process.\n", debugstr_w(disable_switchW) );
++    return new_cmd_line;
++}
++
++/* The EA app (EADesktop.exe) is a CEF host. With a separate GPU process its
++ * page never reaches the window on the macOS graphics translation layers, the
++ * same cross-process shared image gap the Steam webhelper hits, so the main
++ * process keeps the GPU thread in process. Its Chromium children run as
++ * EACefSubProcess.exe and carry --type=, which is left alone.
++ */
++static WCHAR *append_eadesktop_inprocess_gpu( const WCHAR *app_name, WCHAR *cmd_line )
++{
++    static const WCHAR in_process_gpuW[] = L"--in-process-gpu";
++    WCHAR *new_cmd_line;
++    size_t len, switch_len;
++
++    if (!cmd_line || !runeon_image_has_extension( app_name, cmd_line, L"\\EADesktop.exe" )) return cmd_line;
++    if (wcsstr( cmd_line, in_process_gpuW ) || wcsstr( cmd_line, L"--type=" )) return cmd_line;
++
++    len = lstrlenW( cmd_line );
++    switch_len = lstrlenW( in_process_gpuW );
++    if (!(new_cmd_line = RtlAllocateHeap( GetProcessHeap(), 0, (len + switch_len + 2) * sizeof(WCHAR) )))
++        return cmd_line;
++
++    memcpy( new_cmd_line, cmd_line, len * sizeof(WCHAR) );
++    new_cmd_line[len++] = ' ';
++    memcpy( new_cmd_line + len, in_process_gpuW, switch_len * sizeof(WCHAR) );
++    new_cmd_line[len + switch_len] = 0;
++
++    FIXME( "HACK: appending %s to EA app main process.\n", debugstr_w(in_process_gpuW) );
+     return new_cmd_line;
+ }
+ 
+@@ -1064,7 +1093,16 @@
+         if (new_cmdline != (tidy_cmdline ? tidy_cmdline : cmd_line))
+             tidy_cmdline = new_cmdline;
+     }
++    {
++        WCHAR *new_cmdline = append_eadesktop_inprocess_gpu( app_name, tidy_cmdline );
+ 
++        if (new_cmdline != tidy_cmdline)
++        {
++            if (tidy_cmdline != cmd_line) HeapFree( GetProcessHeap(), 0, tidy_cmdline );
++            tidy_cmdline = new_cmdline;
++        }
++    }
++
+     /* Warn if unsupported features are used */
+ 
+     if (flags & (IDLE_PRIORITY_CLASS | HIGH_PRIORITY_CLASS | REALTIME_PRIORITY_CLASS |
