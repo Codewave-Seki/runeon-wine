@@ -1660,7 +1660,7 @@ Patch set `cx26.3-wine11.0-runeon.42` adds `patches/runeon/0209` after `0208`. I
 
 ## TCP connection table read once per socket
 
-Patch set `cx26.3-wine11.0-runeon.43` is `.42` plus `patches/runeon/0210` and `0211`. `0210` changes `server` and `0211` the Unix side of nsiproxy, both ABI-sensitive, and neither is opt-in, so each needed the maintainer's individual approval, given on 2026-11-28. It has not been built or run; admission to a release waits for a complete build and the checks below.
+Patch set `cx26.3-wine11.0-runeon.43` is `.42` plus `patches/runeon/0210` and `0211`. `0210` changes `server` and `0211` the Unix side of nsiproxy, both ABI-sensitive, and neither is opt-in, so each needed the maintainer's individual approval, given on 2026-11-28. Both were built and run before release; see Validation.
 
 ### Need
 
@@ -1702,4 +1702,6 @@ Patch set `cx26.3-wine11.0-runeon.43` is `.42` plus `patches/runeon/0210` and `0
 - `tests/tcp-connections-single-sample-check.py`, run by `scripts/integration-check.sh`, compiles the patched handler with the system C compiler (clang locally; GCC runs first in CI) under AddressSanitizer and UndefinedBehaviorSanitizer and passes; its docstring lists the cases. Every case whose states do not change matches the unpatched handler byte for byte.
 - The same check runs the patched `tcp_conns_enumerate_all()` on top of the patched handler and the patched `udp_endpoint_enumerate_all()` on top of the unchanged `get_udp_endpoints`: server errors are returned with the count and the caller's buffers untouched, and the other results match the unpatched callers byte for byte. The unpatched callers return success with every row unfilled on an allocation failure.
 - Run with the patched-handler checks against the unpatched tree, it fails: the unpatched handler reads each state twice and fails the assertion on growth.
-- Not yet done: the check under GCC, a complete i386/x86_64 WoW64 build, a targeted `GetExtendedTcpTable()` check, the nsi and iphlpapi Wine tests on this patch set's runtime and a normal Steam start, compared with `.42`.
+- CI runs the check under GCC and passes. A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.43` (tag on `dafa962`, with `0212`) succeeded and ships in seed `2026.11.29`.
+- Done in the maintainer's local testing: a `GetExtendedTcpTable()`/`GetExtendedUdpTable()` stress probe on clean prefixes, with four threads opening and closing loopback connections while the main thread lists the connection, listener and UDP tables for 30 seconds. On `.42` all four runs (i386 and x86_64, twice each) hit `assert( info->count )` within milliseconds and wineserver exited; on `.43` about 29,000 filtered enumerations completed with no assertion and no malformed rows, and the unfiltered tables behaved as on `.42`. A normal Steam start on `.43`.
+- Not done: the nsi and iphlpapi Wine tests on this runtime; the probe did not reach `0211`'s error path; IPv6 tables and `GetTcpTable2()` were not exercised.
