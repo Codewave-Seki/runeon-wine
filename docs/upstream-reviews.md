@@ -1655,3 +1655,51 @@ Patch set `cx26.3-wine11.0-runeon.42` adds `patches/runeon/0209` after `0208`. I
 - `tests/timer-relative-overflow-probe.c` builds with MinGW for x86 and x64 under `-Wall -Wextra -Werror`.
 - A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.42` (tag on `04272dd`) succeeded and ships in seed `2026.11.27`.
 - Done in the maintainer's local testing: the probe on this patch set's runtime, and the kernel32 and ntdll sync and threadpool Wine tests against `.41`.
+
+<a id="tcp-connections-single-sample"></a>
+
+## TCP connection table read once per socket
+
+Patch set `cx26.3-wine11.0-runeon.43` is `.42` plus `patches/runeon/0210` and `0211`. `0210` changes `server` and `0211` the Unix side of nsiproxy, both ABI-sensitive, and neither is opt-in, so each needed the maintainer's individual approval, given on 2026-11-28. It has not been built or run; admission to a release waits for a complete build and the checks below.
+
+### Need
+
+- `GetExtendedTcpTable()` and `GetTcpTable()` reach wineserver's `get_tcp_connections` through nsiproxy; the ESTAB and LISTEN tables pass a state filter.
+- With a filter, the handler enumerated the sockets twice and read each socket's TCP state with `getsockopt( TCP_INFO )` in both passes, but trusted the first pass's count.
+- A connection entering the filtered state between the passes (for example `SYN_SENT` to `ESTAB`) leaves more matches than entries, and `enum_tcp_connections()` fails `assert( info->count )`: wineserver exits.
+- A connection leaving it fills fewer entries than the reply declares, and the uninitialised tail of the reply buffer is sent to the client.
+- An assertion failure at this line ended wineserver once during a Steam session on the `.42` runtime; the connection and filter involved were not captured, and it was not reproduced.
+- WineHQ bug 60097 reports the same assertion on macOS with Wine 11.0. WineHQ master (checked 2026-11-28) has the same code, and no upstream fix exists to backport.
+
+### Design
+
+- A first walk counts the TCP sockets (stream, `AF_INET` or `AF_INET6`) without reading their state; this cannot change during the request. The reply buffer holds that many entries, capped by the caller's buffer.
+- A second walk reads each socket's state once; the same result decides whether it is counted and what is filled. Matches beyond the allocated entries are only counted, so nothing is written out of bounds.
+- When all matches fit, `reply->count` is the number of matches and the reply holds exactly that many entries, through `set_reply_data_ptr()` on the same buffer. The reply length is also capped at the allocated entries.
+- When they do not, `STATUS_BUFFER_TOO_SMALL` with the total count and no data, as before. Windows returns `ERROR_INSUFFICIENT_BUFFER` and the needed size in this case.
+- Count-only calls, no matches and allocation failure keep their status and count. The buffer is allocated before the states are read, so the error of a failed allocation is cleared at once and `STATUS_NO_MEMORY` is set afterwards only when a match needed the buffer; with no match the result stays an empty success, as in the original. An nsiproxy without `0211` would turn such an error into a table of unfilled rows.
+- An error `get_unix_fd()` sets during the walk is kept, as before.
+- `0210` leaves the UDP endpoint handler, the wineserver protocol, nsiproxy and nsi unchanged.
+
+### Rejected alternatives
+
+- Deleting the assertion: the second pass then writes past the entries allocated for the first pass's count.
+- Truncating at the first pass's count: removes the assertion and the unfilled tail, but when a connection enumerated earlier becomes established, it takes the only slot and a connection established all along is dropped.
+- Skipping a first pass that found nothing: with no match no buffer is allocated and the second pass does not run, so it does not cover a count growing from one to two.
+
+### Server errors in nsiproxy (`0211`)
+
+- `tcp_conns_enumerate_all()` and `udp_endpoint_enumerate_all()` handled only `STATUS_SUCCESS` and `STATUS_BUFFER_TOO_SMALL` from `get_tcp_connections` and `get_udp_endpoints`. On any other status each kept the caller's capacity as the count, converted that many entries of a buffer the server did not fill and returned success.
+- With `0210`, a server allocation failure with matches returns `STATUS_NO_MEMORY`, as the unpatched server does; either way the caller of `GetExtendedTcpTable()` received a full table of uninitialised rows. `get_udp_endpoints` returns `STATUS_NO_MEMORY` the same way, and `GetExtendedUdpTable()` callers received the same. WineHQ master (checked 2026-11-28) has the same caller code.
+- `0211` frees the buffer and returns the status in both functions, with the count untouched. The success and buffer-too-small paths are unchanged.
+- The status propagates as a failure: the device completes the request with no data and does not write the count; `NsiEnumerateObjectsAllParametersEx()` copies nothing on an error other than `ERROR_MORE_DATA`; `NsiAllocateAndGetTable()` frees its buffers and returns the error without retrying; `GetExtendedTcpTable()` and `GetExtendedUdpTable()`, and `GetUdpTable()` through it, return it (`ERROR_NOT_ENOUGH_MEMORY` for `STATUS_NO_MEMORY`).
+- nsiproxy's own count-only UDP query in `udp_num_addrs()` ignores the status and keeps its zero count; a count-only call never allocates a server reply, so it does not reach the new path.
+- An error `get_unix_fd()` sets during the walk also reaches the caller now instead of a padded table. An initialised TCP socket always has a Unix fd, so this is not expected in practice.
+
+### Validation
+
+- `scripts/static-check.sh` and `scripts/integration-check.sh` pass for `.43`; the series applies with zero fuzz.
+- `tests/tcp-connections-single-sample-check.py`, run by `scripts/integration-check.sh`, compiles the patched handler with the system C compiler (clang locally; GCC runs first in CI) under AddressSanitizer and UndefinedBehaviorSanitizer and passes; its docstring lists the cases. Every case whose states do not change matches the unpatched handler byte for byte.
+- The same check runs the patched `tcp_conns_enumerate_all()` on top of the patched handler and the patched `udp_endpoint_enumerate_all()` on top of the unchanged `get_udp_endpoints`: server errors are returned with the count and the caller's buffers untouched, and the other results match the unpatched callers byte for byte. The unpatched callers return success with every row unfilled on an allocation failure.
+- Run with the patched-handler checks against the unpatched tree, it fails: the unpatched handler reads each state twice and fails the assertion on growth.
+- Not yet done: the check under GCC, a complete i386/x86_64 WoW64 build, a targeted `GetExtendedTcpTable()` check, the nsi and iphlpapi Wine tests on this patch set's runtime and a normal Steam start, compared with `.42`.

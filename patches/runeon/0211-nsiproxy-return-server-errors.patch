@@ -1,0 +1,50 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] nsiproxy: Return server errors from the TCP and UDP table enumerations.
+
+tcp_conns_enumerate_all() and udp_endpoint_enumerate_all() handled
+only STATUS_SUCCESS and STATUS_BUFFER_TOO_SMALL from
+get_tcp_connections and get_udp_endpoints. On any other status, such
+as STATUS_NO_MEMORY when wineserver cannot allocate the reply, *count
+kept the caller's capacity and the loop converted that many entries of
+a buffer the server did not fill, then returned success, so the caller
+received uninitialised rows. A count-only call returned success with
+the caller's count unchanged.
+
+Free the buffer and return the status instead, leaving *count alone.
+The device then completes the request with that status and no data,
+and NsiAllocateAndGetTable(), GetExtendedTcpTable() and
+GetExtendedUdpTable() return the mapped error, as they do for any other
+failure. The success and buffer-too-small paths are unchanged.
+
+diff --git a/dlls/nsiproxy.sys/tcp.c b/dlls/nsiproxy.sys/tcp.c
+--- a/dlls/nsiproxy.sys/tcp.c
++++ b/dlls/nsiproxy.sys/tcp.c
+@@ -336,6 +336,12 @@
+         }
+     }
+     SERVER_END_REQ;
++
++    if (ret)
++    {
++        free( connections );
++        return ret;
++    }
+ 
+     addr_scopes = get_ipv6_addr_scope_table( &addr_scopes_size );
+ 
+diff --git a/dlls/nsiproxy.sys/udp.c b/dlls/nsiproxy.sys/udp.c
+--- a/dlls/nsiproxy.sys/udp.c
++++ b/dlls/nsiproxy.sys/udp.c
+@@ -245,6 +245,12 @@
+         }
+     }
+     SERVER_END_REQ;
++
++    if (ret)
++    {
++        free( endpoints );
++        return ret;
++    }
+ 
+     addr_scopes = get_ipv6_addr_scope_table( &addr_scopes_size );
+ 

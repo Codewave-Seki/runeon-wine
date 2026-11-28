@@ -93,6 +93,14 @@ if grep -Fqx 'patches/runeon/0171-ntdll-keep-trailing-dots-in-unix-paths.patch' 
     || die "Unix path trailing dot check failed"
 fi
 
+# The TCP connection table handler (0210) and its nsiproxy caller (0211) are
+# checked from the patched tree, and against the unpatched one where their
+# results must not change.
+if grep -Fqx 'patches/runeon/0210-server-sample-tcp-state-once.patch' "$series_file"; then
+  python3 "$script_dir/../tests/tcp-connections-single-sample-check.py" "$candidate_root" "$input_source_root" >/dev/null \
+    || die "TCP connection table check failed"
+fi
+
 if "$script_dir/apply-series.sh" "$candidate_root" >"$temp_root/reapply.stdout" 2>"$temp_root/reapply.stderr"; then
   die "a second patch application unexpectedly succeeded"
 fi

@@ -1,0 +1,116 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] server: Read each socket's TCP state once in get_tcp_connections.
+
+With a state filter, get_tcp_connections enumerated the sockets twice
+and read each socket's TCP state again in the second pass, but trusted
+the number of matches found in the first pass. A connection reaching
+the filtered state between the passes made enum_tcp_connections() fail
+assert( info->count ), and wineserver exited. A connection leaving it
+made the reply declare more entries than were filled and send the
+uninitialised tail of the reply buffer.
+
+Windows returns a consistent table from GetExtendedTcpTable() and
+GetTcpTable(), and ERROR_INSUFFICIENT_BUFFER with the needed size when
+the buffer is too small.
+
+Size the reply from the TCP sockets, which does not depend on their
+state, capped by the caller's buffer. Then read each socket's state
+once: the same result decides whether it is counted and what is
+filled. Matches beyond the allocated entries are only counted. When
+all matches fit, the reply holds exactly that many entries; when they
+do not, STATUS_BUFFER_TOO_SMALL is returned with the total count and no
+data, as before. Count-only calls, no matches and allocation failure
+keep their original results. No protocol change.
+
+Wine-Bug: https://bugs.winehq.org/show_bug.cgi?id=60097
+
+diff --git a/server/sock.c b/server/sock.c
+--- a/server/sock.c
++++ b/server/sock.c
+@@ -4316,8 +4316,20 @@
+ {
+     MIB_TCP_STATE state_filter;
+     unsigned int count;
++    unsigned int max_count;
+     union tcp_connection *conn;
+ };
++
++static int count_tcp_sockets( struct process *process, struct object *obj, void *user )
++{
++    struct sock *sock = (struct sock *)obj;
++    unsigned int *count = user;
++
++    assert( obj->ops == &sock_ops );
++
++    if (is_tcp_socket( sock )) (*count)++;
++    return 0;
++}
+ 
+ static int enum_tcp_connections( struct process *process, struct object *obj, void *user )
+ {
+@@ -4335,13 +4347,10 @@
+     if (info->state_filter && socket_state != info->state_filter)
+         return 0;
+ 
+-    if (!info->conn)
+-    {
+-        info->count++;
++    /* count every match, but fill only the entries that were allocated */
++    if (info->count++ >= info->max_count)
+         return 0;
+-    }
+ 
+-    assert( info->count );
+     conn = info->conn++;
+     memset( conn, 0, sizeof(*conn) );
+ 
+@@ -4372,8 +4381,6 @@
+         }
+     }
+ 
+-    info->count--;
+-
+     return 0;
+ }
+ 
+@@ -4382,20 +4389,34 @@
+     struct enum_tcp_connection_info info;
+     union tcp_connection *conn;
+     data_size_t max_conns = get_reply_max_size() / sizeof(*conn);
++    unsigned int sockets = 0;
++    int alloc_failed;
+ 
+-    info.state_filter = req->state_filter;
+-    info.conn = NULL;
++    /* The TCP state of a socket can change between two reads, so read it once
++     * per socket: size the reply from the TCP sockets, then count and fill the
++     * matching ones in a single pass. */
++    enum_handles_of_type( &sock_ops, count_tcp_sockets, &sockets );
++    info.state_filter = req->state_filter;
+     info.count = 0;
++    info.max_count = min( sockets, max_conns );
++    info.conn = conn = set_reply_data_size( info.max_count * sizeof(*conn) );
++    /* report a failed allocation only if a match needed it, as before */
++    if ((alloc_failed = info.max_count && !conn))
++    {
++        info.max_count = 0;
++        clear_error();
++    }
+     enum_handles_of_type( &sock_ops, enum_tcp_connections, &info );
+     reply->count = info.count;
+ 
+     if (max_conns < info.count)
+-        set_error( STATUS_BUFFER_TOO_SMALL );
+-    else if ((conn = set_reply_data_size( info.count * sizeof(*conn) )))
+     {
+-        info.conn = conn;
+-        enum_handles_of_type( &sock_ops, enum_tcp_connections, &info );
++        set_error( STATUS_BUFFER_TOO_SMALL );
++        info.count = 0;
+     }
++    else if (alloc_failed && info.count)
++        set_error( STATUS_NO_MEMORY );
++    if (conn) set_reply_data_ptr( conn, min( info.count, info.max_count ) * sizeof(*conn) );
+ }
+ 
+ struct enum_udp_endpoint_info
