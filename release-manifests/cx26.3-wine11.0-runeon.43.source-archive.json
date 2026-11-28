@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "patchSetID": "cx26.3-wine11.0-runeon.43",
+  "commit": "dafa96256b8642b445f35111b3bb780478b931a3",
+  "repository": "Codewave-Seki/runeon-wine",
+  "repositoryVisibility": "public",
+  "availability": "public-release",
+  "releaseURL": "https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.43",
+  "releaseState": "stable",
+  "retention": "permanent",
+  "assets": {
+    "patch-set": {
+      "fileName": "runeon-wine-patchset-cx26.3-wine11.0-runeon.43.tar.gz",
+      "sha256": "1a76c0ce371edaecd674147960ee83836a623fc67573893dd3a9ce0018092bf2",
+      "sizeBytes": 806508
+    },
+    "corresponding-source": {
+      "fileName": "runeon-wine-source-cx26.3-wine11.0-runeon.43.tar.gz",
+      "sha256": "79d60f8f1467ecfab6dbbc3de9b4ad9a9a040034c634df8061a7c5886a2ac92a",
+      "sizeBytes": 55858309
+    }
+  }
+}
