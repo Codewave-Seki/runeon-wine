@@ -1705,3 +1705,101 @@ Patch set `cx26.3-wine11.0-runeon.43` is `.42` plus `patches/runeon/0210` and `0
 - CI runs the check under GCC and passes. A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.43` (tag on `dafa962`, with `0212`) succeeded and ships in seed `2026.11.29`.
 - Done in the maintainer's local testing: a `GetExtendedTcpTable()`/`GetExtendedUdpTable()` stress probe on clean prefixes, with four threads opening and closing loopback connections while the main thread lists the connection, listener and UDP tables for 30 seconds. On `.42` all four runs (i386 and x86_64, twice each) hit `assert( info->count )` within milliseconds and wineserver exited; on `.43` about 29,000 filtered enumerations completed with no assertion and no malformed rows, and the unfiltered tables behaved as on `.42`. A normal Steam start on `.43`.
 - Not done: the nsi and iphlpapi Wine tests on this runtime; the probe did not reach `0211`'s error path; IPv6 tables and `GetTcpTable2()` were not exercised.
+
+<a id="large-file-transfers"></a>
+
+## Regular file transfers of 2 GiB and more
+
+Patch set `cx26.3-wine11.0-runeon.44` is `.43` plus `patches/runeon/0213`. It changes the Unix side of `ntdll`, which is ABI-sensitive, and is not opt-in, so it needed the maintainer's individual approval, given on 2026-11-29 as a minimal control-flow alignment with the documented Windows interface. The approval covers this patch alone. Admission waits for a complete build and the maintainer's local testing.
+
+### Need
+
+- `ReadFile()` and `WriteFile()` take a DWORD length, so one request can be up to 4 GiB - 1 bytes.
+- `NtReadFile()` and `NtWriteFile()` pass the whole length of a regular file request to one `read()`, `write()`, `pread()` or `pwrite()` call.
+- macOS fails such a call with `EINVAL` when the length is larger than `INT_MAX` (measured on macOS 27.0.1, arm64 and x86_64: `0x7fffffff` succeeds, `0x80000000` and up fail).
+- On the `.43` runtime every such request fails with `ERROR_INVALID_PARAMETER`, before and after EOF alike.
+- WineHQ master (checked 2026-11-29 at `6a4bd25bb98d`) has the same code in `dlls/ntdll/unix/file.c`. No commit since wine-11.0, merge request or bug report about it was found, so there is nothing to backport. Merge request 3390 (closed) loops on short `pread()` results in the image and placeholder checks only.
+
+### Design
+
+- The patch header describes the split. Parts of 1 GiB keep the alignment of the request, and a length up to `INT_MAX` takes the same system calls as before.
+- Each part is read through `virtual_locked_pread()` or `virtual_locked_read()`, so the retry under the virtual lock after `EFAULT` covers write-watched and protected pages of that part.
+- With an explicit offset an error in any part fails the request with no bytes reported and the file pointer unmoved. Windows and a single macOS call fail as a whole too; a successful short transfer would go unnoticed by a caller that checks only the result, or look like EOF.
+- Without an offset the existing loop already continues after a short transfer of a regular file and stops at EOF, so only the length of each call is limited. Giving such a request an explicit position instead was rejected: it ends at a short part, where the loop completes the request on systems that limit a call to `0x7ffff000` bytes.
+
+### Limits
+
+- Without an offset, an error after the first part returns success with the bytes transferred and the pointer after them, as the loop did before for a short transfer followed by an error. A caller that ignores the count does not notice. An unsplit write to the full test volume failed as a whole instead.
+- Parts written before an error stay in the file, with its new size; a failed single call left the size unchanged where this was measured (APFS).
+- A transfer of 2 GiB or more is not atomic against concurrent access to the same range or through the same file pointer.
+- With an explicit offset, a last part longer than `0x7ffff000` is still short where the kernel limits a call to that, as on Linux.
+- As before, a request that fails at once sends a completion packet with the error and no bytes when the handle has a port; Windows sends none.
+- `ntdll` reads a file into memory with one `pread()` in places when a view cannot be mapped directly; that was not reviewed.
+
+### Validation
+
+- `scripts/static-check.sh` and `scripts/integration-check.sh` pass for `.44`; the series applies with zero fuzz.
+- `ntdll.so` (x86_64) was built from the base plus `.44` with the Runeon configuration's compiler and flags, with Wine's optional library features disabled. A control built the same way from `.43` exports the same symbols as the `.43` runtime's and has the same code size. The candidate is a copy of the `.43` runtime with only `ntdll.so` replaced; both copies used a wineserver rebuilt from the same source without launch validation, on fresh prefixes.
+- `tests/large-file-io-probe.c` builds with MinGW for x64 under `-Wall -Wextra -Werror`. It checks `0x7fffffff`, `0x80000000`, `0x80000001` and `0xffffffff` with data verification; its header lists the cases. On `.43` every `0x7fffffff` check passes and 149 checks of the longer lengths fail; with `0213` all 458 pass.
+- Its full-volume mode, on a 1.7 GiB volume: an overlapped write of `0x80000001` that fails after its first part reports `ERROR_DISK_FULL` and no bytes, like an unsplit one of `0x7fffffff`; one relative to the file pointer succeeds with `0x40000000` bytes and the pointer after them. The file keeps the first part. On `.43` the longer ones fail with `ERROR_INVALID_PARAMETER`.
+- Wine's `ntdll:file` and `kernel32:file` tests (x86_64, twice each on both runtimes): no new failures. `ntdll:file` has the same 7 failures on both, `kernel32:file` the same one.
+- Not done: a complete i386/x86_64 build, 32-bit processes, `EINTR` in a later part, media errors, unbuffered handles, file systems other than APFS, and a program that makes such requests.
+
+<a id="metal-shader-cache-own-directory"></a>
+
+## Metal shader cache directory per program
+
+Patch set `cx26.3-wine11.0-runeon.44` also adds `patches/runeon/0214` after `0213`. It is a downstream change, not a WineHQ commit. It changes the Unix side of `ntdll`, which is ABI-sensitive; the maintainer approved it individually on 2026-11-29. The approval covers this patch alone and is no precedent. Admission waits for a complete build and the maintainer's local testing.
+
+### Need
+
+- Metal's default cache directory follows the bundle identifier, which all Wine processes share. D3DMetal sets a directory per program itself; MoltenVK does not.
+- A process without the raised clamp of [`0165`](#metal-shader-cache-expand) trims the cache when it opens it, so raising the clamp for one program does not keep its cache.
+- While a process has the directory open, the next one uses a second, separate set of files and finds nothing of the first.
+
+### Design
+
+- Opt-in only: `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon`, DWORD `MetalShaderCacheOwnDirectory` = 1, read under Rosetta with the reader of `0157`. It is a value of its own so that programs that only use `MetalShaderCacheExpand` keep their directory. Both can be set.
+- `MTLSetShaderCachePath()` is exported by Metal but private. It takes effect only as the first call before the process touches a device, and `MTLGetShaderCachePath()` settles on the default path too. It cannot be called from a dyld add-image callback.
+- The call is made in `signal_init_process()`, after the `0165` callback is registered. The policy needs the registry, so it cannot be earlier than the server connection; the next step starts Windows code.
+  - The thread is the Wine main thread, still a plain pthread: `%gs` is the system's (`init_syscall_frame()` writes the TEB slots later), no Wine lock is held and the server's signals are blocked.
+  - Wine's fault handlers are not installed yet. They restore `%gs` from `pthread_teb`, which is not set at this point, so a fault here ends the process cleanly instead.
+  - CrossOver's code already calls `dlopen()` on this thread right before (`cxcompatdb.so`).
+- On macOS 27.0.1 Metal is already loaded and initialised before that: `DYLD_PRINT_LIBRARIES` lists it among the dependencies of `ntdll.so`. The `dlopen()` then only returns the handle.
+- The directory is `runeon-metal/<name>-<hash>` in `confstr(_CS_DARWIN_USER_CACHE_DIR)`, created with mode 0700. The hash (64-bit FNV-1a) covers `realpath()` of the prefix and of the Unix file of the program, with ASCII letters in lower case. `realpath()` restores the case on disk on APFS; on other volumes, such as ExFAT, it returns the spelling first looked up since the volume was mounted, and the ASCII folding covers that.
+- The path is read back. After any failure Metal keeps the directory it would have used.
+- If Metal ignored the path, the read-back settles on the default directory, so a path D3DMetal sets later in that process has no effect either. Only a process with this policy is affected.
+
+### Limits
+
+- A path set later by the process is ignored, D3DMetal's included: such a program compiles once more after the policy is turned on, and its old cache stays on disk. D3DMetal's own files next to it stay where they are.
+- Whether case variants with non-ASCII letters share a directory still depends on the volume. On a case-sensitive volume, two installations whose paths differ only in ASCII case share one.
+- Instances of the same program in the same prefix still share one directory. Directories are not removed with a program.
+- Both functions are undocumented; if they disappear the marker is `unavailable` and nothing changes.
+- The per-program lookup is by the name the program was started with, as for the other policies, so a short name does not match it.
+
+### Validation
+
+`ntdll.so` (x86_64) built from the base plus `.44`, in a copy of the `.43` runtime with a wineserver without launch validation; the control is the same copy with `ntdll.so` of `.44` without `0214`. The copies' loader had another bundle identifier, so that Metal's default directory was theirs alone. Probe: `tests/metal-shader-cache-path-probe.c`, macOS 27.0.1, Apple M3 Max.
+
+| Case | Result |
+|---|---|
+| Vulkan, policy on, no window and window first | Marker `active`; files in the new directory; eight pipelines 219 and 238 ms, second start 75 and 89 ms (own directory alone, window first: 228 and 86 ms) |
+| Policy off; `MetalShaderCacheExpand` alone | No marker; files in the previous directory; `DYLD_PRINT_LIBRARIES` output of 1416 lines (process IDs, UUIDs and the runtime's path removed) identical to the control's, in the same order |
+| Both policies | Both markers `active` |
+| D3DMetal compute and presentation, read back (before the final review changes to the path hash and the read-back comparison) | Correct in all four combinations; with `MetalShaderCacheExpand` alone its own directory is used, with `0214` the new one |
+| 32-bit process (WoW64) | `active`, 212 and 86 ms |
+| On APFS: case of the path, linked directory, linked prefix, Unix path, relative path, `start` | Same directory |
+| ExFAT image, remounted each time, path first looked up in lower, proper and upper case | Same directory, although `realpath()` returns three spellings |
+| Two prefixes, two installations | Different directories |
+| Non-ASCII path, file name over 80 bytes, path over 250 characters | `active`; names filtered and truncated |
+| `runeon-metal` not writable or a file; directory not writable or a file | `mkdir_failed`; default directory used; pipelines created |
+| Device created before the call (inserted library) | `not_applied`; default directory used |
+| Default directory held by another process without the policy | A second process without it misses (207 ms, warm 79 ms); with `0214` 76 ms |
+| Process without the policy and a 128 KiB limit | Trims the default directory; the new one is unchanged and hits |
+| Child processes of a process with the policy | Follow their own name's policy; exit codes unchanged |
+| Process start, 20 runs each, median (before the same changes) | Off 195 ms, on 200 ms, `MetalShaderCacheExpand` 208 ms, both 215 ms |
+
+- Wine tests (before the same changes; x86_64, with both policies on for the test programs, against the control without them): `ntdll` `thread`, `env` and `virtual`, `kernel32` `process` and `loader`, and `user32` `class` have identical counts, including 20 failures of `kernel32:loader` on both. `ntdll:exception` reports an illegal privilege level from Rosetta and does not finish on either.
+- `scripts/static-check.sh` and `scripts/integration-check.sh` pass for `.44`; the series applies with zero fuzz.
+- Not done: a complete i386/x86_64 build, games, a cache above 1 GiB in the new directory, missing Metal functions, a name with lone surrogates (APFS does not store one), other macOS versions and Intel Macs, where the policy has no effect.

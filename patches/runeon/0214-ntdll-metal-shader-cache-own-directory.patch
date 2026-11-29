@@ -1,0 +1,177 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Let a program have its own Metal shader cache directory, opt-in.
+
+Metal's default shader cache directory is shared by every Wine process.
+A process without the raised clamp of 0165 trims the cache to 1 GiB when
+it opens it, and while one process has it open the next one uses another,
+empty set of files and compiles everything again. Raising the clamp alone
+therefore does not keep the cache of a program that uses MoltenVK.
+
+This adds an opt-in policy, read at process start under Rosetta:
+HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon, DWORD
+MetalShaderCacheOwnDirectory = 1. Any other value or a failed lookup
+leaves it off, and without it nothing changes. It is independent of
+MetalShaderCacheExpand: programs that only set that keep their directory.
+It is never keyed on a program in Wine.
+
+With the policy on, Metal's MTLSetShaderCachePath() is called before any
+program code runs, with a directory in the macOS user cache directory,
+runeon-metal/<name>-<hash>. The hash covers the real paths of the prefix
+and of the program's file with ASCII letters in lower case, so the
+directory is the same on every start and however the path is spelled, and
+differs between prefixes and installations. Real paths restore the case
+on disk on APFS; ExFAT keeps the spelling first looked up, hence the
+folding. The name is the first 40 bytes of the program's file name, in
+lower case, with anything but ASCII letters, digits, '.', '_' and '-'
+replaced.
+
+Metal accepts only the first path, before it touches a device, so the
+call is made in signal_init_process(), after 0165's callback has been
+registered: the thread is still a plain pthread with the system's %gs,
+no lock is held, the server's signals are blocked and Wine's fault
+handlers are not installed yet. The path is read back and one marker per
+process is logged: RUNEON_METAL_SHADER_CACHE_PATH active, not_applied,
+unavailable or mkdir_failed, with the last path component only. After any
+failure Metal keeps the directory it would have used; if Metal ignored
+the path, reading it back settles on the default directory and a path
+D3DMetal sets later has no effect in that process.
+
+Both functions are private to Metal and were checked on macOS 27.0.1.
+There Metal is already loaded, as a dependency, before ntdll starts, so
+the dlopen() loads nothing new. A path set later by the program's
+graphics layer, as D3DMetal does, is ignored by Metal; such a program
+compiles once again after the policy is turned on.
+---
+diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
+index eb3b2b5..f0539cf 100644
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -28,6 +28,7 @@
+ 
+ #include <assert.h>
+ #include <dlfcn.h>
++#include <errno.h>
+ #include <pthread.h>
+ #include <signal.h>
+ #include <stdlib.h>
+@@ -63,6 +64,8 @@
+ # include <libunwind.h>
+ #endif
+ #ifdef __APPLE__
++# include <sys/stat.h>
++# include <CoreFoundation/CFString.h>
+ # include <mach/mach.h>
+ #endif
+ 
+@@ -1187,6 +1190,8 @@ static BOOL runeon_app_policy( const WCHAR *valueW )
+ static const WCHAR rosetta_cpu_fidelityW[] = {'R','o','s','e','t','t','a','C','p','u','F','i','d','e','l','i','t','y',0};
+ static const WCHAR metal_shader_cache_expandW[] =
+     {'M','e','t','a','l','S','h','a','d','e','r','C','a','c','h','e','E','x','p','a','n','d',0};
++static const WCHAR metal_shader_cache_own_directoryW[] =
++    {'M','e','t','a','l','S','h','a','d','e','r','C','a','c','h','e','O','w','n','D','i','r','e','c','t','o','r','y',0};
+ static const WCHAR d3dmetal_report_nvidiaW[] =
+     {'D','3','D','M','e','t','a','l','R','e','p','o','r','t','N','V','I','D','I','A',0};
+ 
+@@ -1295,6 +1300,88 @@ static void metal_shader_cache_expand( const struct mach_header *mh, intptr_t sl
+         ERR_(seh)( "RUNEON_METAL_SHADER_CACHE active cap=%#x\n", cap );
+ }
+ 
++static inline char ascii_lower( char c )
++{
++    return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c;
++}
++
++static UINT64 hash_path( UINT64 hash, const char *path )  /* FNV-1a, terminating null included */
++{
++    do hash = (hash ^ (BYTE)ascii_lower( *path )) * 0x100000001b3;
++    while (*path++);
++    return hash;
++}
++
++/* Metal shader cache directory (MetalShaderCacheOwnDirectory): give the program
++ * a shader cache directory of its own. Metal's default directory is shared by
++ * all Wine processes: one without the raised clamp trims the cache when it opens
++ * it, and while one process has it open the next one uses another, empty set of
++ * files. Independent of MetalShaderCacheExpand, which by itself changes neither
++ * the directory nor when Metal is loaded.
++ *
++ * MTLSetShaderCachePath() is private to Metal, which writes nothing to a
++ * directory that does not exist. Metal is normally loaded already, as a
++ * dependency of the frameworks ntdll uses; the dlopen() is for when it is not.
++ *
++ * ponytail: directories are never removed (macOS may purge them), instances of
++ * one program still contend for one directory, and moving the program or its
++ * prefix starts an empty cache. */
++static void metal_shader_cache_path(void)
++{
++    static const char metal[] = "/System/Library/Frameworks/Metal.framework/Versions/A/Metal";
++    const char *marker = "not_applied", *p;
++    char *exe_name = NULL, *exe = NULL, *prefix = NULL;
++    char path[PATH_MAX], name[64] = "";
++    void (*pMTLSetShaderCachePath)( CFStringRef );
++    CFStringRef (*pMTLGetShaderCachePath)(void), str, current;
++    UINT64 hash;
++    unsigned int i, len;
++    struct stat st;
++    void *handle;
++
++    /* Real paths do not depend on symlinks, short names or drive letters. Case is
++     * as on disk only on some volumes (APFS), so fold it.
++     * ponytail: ASCII only; a volume like ExFAT may spell other letters as first
++     * looked up, and programs that differ only in case share a directory. */
++    if (ntdll_get_unix_file_name( main_wargv[0], &exe_name, FILE_OPEN ) ||
++        !(exe = realpath( exe_name, NULL )) || !(prefix = realpath( config_dir, NULL )))
++        goto done;
++
++    hash = hash_path( hash_path( 0xcbf29ce484222325, prefix ), exe );
++
++    /* the program's name only makes the directory recognizable */
++    p = strrchr( exe, '/' ) + 1;
++    for (i = 0; i < 40 && p[i]; i++)
++        name[i] = isascii( p[i] ) && (isalnum( p[i] ) || strchr( "._-", p[i] )) ? ascii_lower( p[i] ) : '_';
++    snprintf( name + i, sizeof(name) - i, "-%016llx", (unsigned long long)hash );
++
++    len = confstr( _CS_DARWIN_USER_CACHE_DIR, path, sizeof(path) );  /* ends with a slash */
++    if (!len || len + sizeof("runeon-metal/") + sizeof(name) > sizeof(path)) goto done;
++    strcat( path, "runeon-metal" );
++    marker = "mkdir_failed";
++    if (mkdir( path, 0700 ) == -1 && errno != EEXIST) goto done;
++    strcat( path, "/" );
++    strcat( path, name );
++    if (mkdir( path, 0700 ) == -1 && errno != EEXIST) goto done;
++    if (stat( path, &st ) == -1 || !S_ISDIR( st.st_mode ) || access( path, W_OK | X_OK )) goto done;
++
++    marker = "unavailable";
++    if (!(handle = dlopen( metal, RTLD_LAZY | RTLD_LOCAL )) ||
++        !(pMTLSetShaderCachePath = dlsym( handle, "MTLSetShaderCachePath" )) ||
++        !(pMTLGetShaderCachePath = dlsym( handle, "MTLGetShaderCachePath" )) ||
++        !(str = CFStringCreateWithCString( NULL, path, kCFStringEncodingUTF8 )))
++        goto done;
++    pMTLSetShaderCachePath( str );
++    marker = (current = pMTLGetShaderCachePath()) && CFEqual( current, str ) ? "active" : "not_applied";
++    CFRelease( str );
++
++done:
++    ERR_(seh)( "RUNEON_METAL_SHADER_CACHE_PATH %s dir=%s\n", marker, name );
++    free( exe_name );
++    free( exe );
++    free( prefix );
++}
++
+ /* With Rosetta CPU fidelity, execution breakpoints a thread sets on itself are
+  * emulated by single-stepping it and comparing each next instruction with
+  * DR0-DR3. Index of an enabled execution breakpoint (R/W 00) at rip, or -1. */
+@@ -3685,6 +3772,13 @@ void signal_init_process(void)
+     }
+     if (is_rosetta2 && runeon_app_policy( metal_shader_cache_expandW ))
+         _dyld_register_func_for_add_image( metal_shader_cache_expand );
++    /* Metal accepts only the first path, before the process touches a device, as
++     * AppKit does for the first window. Here the callback above is registered, so
++     * the clamp is raised before any cache exists; the thread has not switched %gs
++     * to the TEB, the server's signals are blocked and the handlers below, which
++     * need the syscall frame, are not installed. */
++    if (is_rosetta2 && runeon_app_policy( metal_shader_cache_own_directoryW ))
++        metal_shader_cache_path();
+     /* before D3DMetal is loaded; it reads the variables when an adapter is created */
+     d3dmetal_adapter_policy();
+     {

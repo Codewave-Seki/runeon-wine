@@ -1,0 +1,140 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Split regular file transfers larger than INT_MAX.
+
+macOS fails read(), write(), pread() and pwrite() with EINVAL when the
+length is larger than INT_MAX, so NtReadFile() and NtWriteFile() of
+2 GiB or more fail with STATUS_INVALID_PARAMETER. Windows supports
+lengths up to 4 GiB - 1.
+
+Transfer such requests on regular files 1 GiB at a time until the rest
+fits in one call. Shorter requests and other file types are unchanged.
+
+With an explicit offset, a short part ends the transfer and an error in
+any part fails the whole request, as with a single call. Without one,
+the existing loop continues after each part and, as before, returns what
+was transferred if an error follows.
+
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -6044,6 +6044,12 @@ void file_complete_async( HANDLE handle, unsigned int 
+         add_completion( handle, (ULONG_PTR)apc_user, status, information, FALSE );
+ }
+ 
++/* size of the next chunk of a regular file transfer; some systems, e.g. macOS, fail
++ * requests larger than INT_MAX instead of transferring less, so split those */
++static UINT get_file_chunk_size( UINT size )
++{
++    return size > INT_MAX ? 0x40000000 : size;
++}
+ 
+ static unsigned int set_pending_write( HANDLE device )
+ {
+@@ -6118,22 +6124,32 @@ NTSTATUS WINAPI NtReadFile( HANDLE handle, HANDLE even
+ 
+         if (offset && offset->QuadPart != FILE_USE_FILE_POINTER_POSITION)
+         {
++            off_t off = offset->QuadPart;
++            UINT count;
++
+             /* async I/O doesn't make sense on regular files */
+-            while ((result = virtual_locked_pread( unix_handle, buffer, length, offset->QuadPart )) == -1)
++            do
+             {
+-                /* CrossOver hack 14664 */
+-                if (errno == EFAULT && is_quickenpatch() && virtual_check_buffer_for_write( buffer, length ))
+-                    continue;
+-                if (errno != EINTR)
++                count = get_file_chunk_size( length - total );
++                while ((result = virtual_locked_pread( unix_handle, (char *)buffer + total,
++                                                       count, off + total )) == -1)
+                 {
+-                    status = errno_to_status( errno );
+-                    goto done;
++                    /* CrossOver hack 14664 */
++                    if (errno == EFAULT && is_quickenpatch() && virtual_check_buffer_for_write( buffer, length ))
++                        continue;
++                    if (errno != EINTR)
++                    {
++                        status = errno_to_status( errno );
++                        total = 0;
++                        goto done;
++                    }
+                 }
+-            }
++                total += result;
++            } while (result == count && total < length);
++
+             if (!async_read) /* update file pointer position */
+-                lseek( unix_handle, offset->QuadPart + result, SEEK_SET );
++                lseek( unix_handle, off + total, SEEK_SET );
+ 
+-            total = result;
+             status = (total || !length) ? STATUS_SUCCESS : STATUS_END_OF_FILE;
+             goto done;
+         }
+@@ -6169,7 +6185,10 @@ NTSTATUS WINAPI NtReadFile( HANDLE handle, HANDLE even
+ 
+     for (;;)
+     {
+-        if ((result = virtual_locked_read( unix_handle, (char *)buffer + total, length - total )) >= 0)
++        UINT count = length - total;
++
++        if (type == FD_TYPE_FILE) count = get_file_chunk_size( count );
++        if ((result = virtual_locked_read( unix_handle, (char *)buffer + total, count )) >= 0)
+         {
+             total += result;
+             if (!result || total == length)
+@@ -6422,6 +6441,7 @@ NTSTATUS WINAPI NtWriteFile( HANDLE handle, HANDLE eve
+         if (offset && offset->QuadPart != FILE_USE_FILE_POINTER_POSITION)
+         {
+             off_t off = offset->QuadPart;
++            UINT count;
+ 
+             if (offset->QuadPart == FILE_WRITE_TO_END_OF_FILE)
+             {
+@@ -6441,20 +6461,25 @@ NTSTATUS WINAPI NtWriteFile( HANDLE handle, HANDLE eve
+             }
+ 
+             /* async I/O doesn't make sense on regular files */
+-            while ((result = pwrite( unix_handle, buffer, length, off )) == -1)
++            do
+             {
+-                if (errno != EINTR)
++                count = get_file_chunk_size( length - total );
++                while ((result = pwrite( unix_handle, (const char *)buffer + total, count, off + total )) == -1)
+                 {
+-                    if (errno == EFAULT) status = STATUS_INVALID_USER_BUFFER;
+-                    else status = errno_to_status( errno );
+-                    goto done;
++                    if (errno != EINTR)
++                    {
++                        if (errno == EFAULT) status = STATUS_INVALID_USER_BUFFER;
++                        else status = errno_to_status( errno );
++                        total = 0;
++                        goto done;
++                    }
+                 }
+-            }
++                total += result;
++            } while (result == count && total < length);
+ 
+             if (!async_write) /* update file pointer position */
+-                lseek( unix_handle, off + result, SEEK_SET );
++                lseek( unix_handle, off + total, SEEK_SET );
+ 
+-            total = result;
+             status = STATUS_SUCCESS;
+             goto done;
+         }
+@@ -6477,7 +6502,10 @@ NTSTATUS WINAPI NtWriteFile( HANDLE handle, HANDLE eve
+ 
+     for (;;)
+     {
+-        result = write( unix_handle, (const char *)buffer + total, length - total );
++        UINT count = length - total;
++
++        if (type == FD_TYPE_FILE) count = get_file_chunk_size( count );
++        result = write( unix_handle, (const char *)buffer + total, count );
+ 
+         if (result >= 0)
+         {
