@@ -5,12 +5,14 @@ is_wide() and wide_mode_list() are taken from the patched
 dlls/runeondxgi/driver.c and built with the system compiler, AddressSanitizer
 and UndefinedBehaviorSanitizer. A stub stands for the provider's
 GetDisplayModeList and GetOutputDesc. Cases: a list without a 16:9 mode
-gains the 16:9 sizes that fit the desktop, copied from its largest mode,
-for DXGI_MODE_DESC and DXGI_MODE_DESC1; the count query, an exact buffer, a
+gains the 16:9 sizes that fit both the desktop and its largest mode, copied
+from that mode and inserted before the first larger mode with the
+provider's order kept, for DXGI_MODE_DESC and DXGI_MODE_DESC1; the count query, an exact buffer, a
 larger one and one too small (DXGI_ERROR_MORE_DATA, count and buffer
 untouched); a list with any 16:9 mode (1366x768 included), an empty list, a
 failing provider and a NULL count are passed to the provider as given; a
-small desktop gains only the sizes that fit. The last error left by the
+small desktop, a desktop exactly one added size and a largest mode smaller
+than the desktop gain only the sizes that fit. The last error left by the
 provider's list call is kept. It does not run Wine, a DXGI provider or the
 vtable patching.
 """
@@ -33,6 +35,7 @@ typedef unsigned char BYTE; typedef unsigned int DWORD; typedef int HRESULT; typ
 #define DXGI_ERROR_MORE_DATA ((HRESULT)0x887a0003)
 #define DXGI_ERROR_INVALID_CALL ((HRESULT)0x887a0001)
 #define ARRAYSIZE(x) (sizeof(x) / sizeof((x)[0]))
+#define min(a, b) (((a) < (b)) ? (a) : (b))
 typedef int DXGI_FORMAT;
 typedef struct { LONG cx, cy; } SIZE;
 typedef struct { LONG left, top, right, bottom; } RECT;
@@ -79,12 +82,34 @@ static const DXGI_MODE_DESC1 mac[] =
     {1024, 768, {60, 1}, 28, 1, 0, 0},
 };
 
+/* Widths of the list with the 16:9 sizes inserted; the source modes are 0-3. */
+static void check_order(const BYTE *list, size_t size, const UINT *widths, UINT count)
+{
+    UINT i, next = 0;
+    for (i = 0; i < count; ++i)
+    {
+        const DXGI_MODE_DESC1 *mode = (const DXGI_MODE_DESC1 *)(list + i * size);
+        assert(mode->Width == widths[i]);
+        if (next < 4 && !memcmp(mode, &mac[next], size)) ++next;
+        else
+        {
+            DXGI_MODE_DESC1 expect = mac[2];
+            expect.Width = mode->Width;
+            expect.Height = mode->Height;
+            assert(is_wide(mode->Width, mode->Height) && !memcmp(mode, &expect, size));
+        }
+    }
+    assert(next == 4);
+}
+
 static void check_wide(size_t size)
 {
     struct output output = {mac, 4, size, S_OK, {0, 0, 2560, 1600}};
-    static const UINT sizes[][2] = {{1280, 720}, {1366, 768}, {1600, 900}, {1920, 1080}};
+    static const UINT all[] = {1280, 1366, 1440, 1600, 1680, 1920, 2560, 1024};
+    static const UINT small[] = {1280, 1366, 1440, 1680, 2560, 1024};
+    static const UINT exact[] = {1280, 1366, 1440, 1600, 1680, 2560, 1024};
     BYTE buffer[16 * sizeof(DXGI_MODE_DESC1)], copy[sizeof(buffer)];
-    UINT count = 0, i;
+    UINT count = 0;
     HRESULT hr;
 
     hr = wide_mode_list(&output, stub_list, 28, 0, &count, NULL, size);
@@ -103,26 +128,37 @@ static void check_wide(size_t size)
         last_error = 0;
         hr = wide_mode_list(&output, stub_list, 28, 0, &capacity, buffer, size);
         assert(hr == S_OK && capacity == 8 && last_error == 7);
-        for (i = 0; i < 4; ++i) assert(!memcmp(buffer + i * size, &mac[i], size));
-        for (i = 0; i < 4; ++i)
-        {
-            DXGI_MODE_DESC1 mode = mac[2];
-            mode.Width = sizes[i][0];
-            mode.Height = sizes[i][1];
-            assert(!memcmp(buffer + (4 + i) * size, &mode, size));
-        }
+        check_order(buffer, size, all, 8);
         assert(buffer[8 * size] == 0xa5);
     }
 
     output.desktop.right = 1440;
     output.desktop.bottom = 900;
-    hr = wide_mode_list(&output, stub_list, 28, 0, &count, NULL, size);
-    assert(hr == S_OK && count == 6);
     count = 6;
     hr = wide_mode_list(&output, stub_list, 28, 0, &count, buffer, size);
     assert(hr == S_OK && count == 6);
-    assert(((DXGI_MODE_DESC *)(buffer + 4 * size))->Width == 1280);
-    assert(((DXGI_MODE_DESC *)(buffer + 5 * size))->Width == 1366);
+    check_order(buffer, size, small, 6);
+
+    output.desktop.right = 1600;
+    output.desktop.bottom = 900;
+    count = 7;
+    hr = wide_mode_list(&output, stub_list, 28, 0, &count, buffer, size);
+    assert(hr == S_OK && count == 7);
+    check_order(buffer, size, exact, 7);
+
+    /* the largest mode, 1680x1050, bounds the sizes below a larger desktop */
+    output.count = 2;
+    output.desktop.right = 3840;
+    output.desktop.bottom = 2160;
+    count = 0;
+    hr = wide_mode_list(&output, stub_list, 28, 0, &count, NULL, size);
+    assert(hr == S_OK && count == 5);
+    hr = wide_mode_list(&output, stub_list, 28, 0, &count, buffer, size);
+    assert(hr == S_OK && count == 5);
+    assert(((DXGI_MODE_DESC *)buffer)->Width == 1280 && ((DXGI_MODE_DESC *)(buffer + size))->Width == 1366);
+    assert(!memcmp(buffer + 2 * size, &mac[0], size) && ((DXGI_MODE_DESC *)(buffer + 3 * size))->Width == 1600);
+    assert(((DXGI_MODE_DESC *)(buffer + 3 * size))->RefreshRate.Numerator == 120);
+    assert(!memcmp(buffer + 4 * size, &mac[1], size));
 }
 
 /* Each case must reach the provider with the caller's arguments and return
@@ -146,7 +182,7 @@ int main(void)
 {
     static const DXGI_MODE_DESC1 wide[] = {{1440, 900, {60, 1}, 28}, {1920, 1080, {60, 1}, 28}};
     static const DXGI_MODE_DESC1 wxga[] = {{1024, 768, {60, 1}, 28}, {1366, 768, {60, 1}, 28}};
-    UINT count, two = 2, one = 1;
+    UINT count = 0, two = 2, one = 1;
 
     assert(is_wide(1920, 1080) && is_wide(1366, 768) && is_wide(1280, 720) && is_wide(3840, 2160));
     assert(!is_wide(1440, 900) && !is_wide(2560, 1600) && !is_wide(0, 0) && !is_wide(1, 0) && !is_wide(2048, 1152 + 20));

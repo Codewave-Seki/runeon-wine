@@ -7,17 +7,21 @@ others). This adds an opt-in policy to the DXGI shim of 0105, read once
 when the first factory is prepared: HKCU\Software\Wine\AppDefaults\
 <app.exe>\Runeon, DWORD DXGIWideDisplayModes = 1. Any other value or a
 failed lookup leaves it off, and then no output is touched. It is never
-keyed on a program in Wine.
+keyed on a program in Wine. It takes effect only where runeondxgi is
+installed as dxgi; on routes where DXMT or DXVK provide dxgi it does
+nothing.
 
 With the policy on, IDXGIOutput::GetDisplayModeList() and
 IDXGIOutput1::GetDisplayModeList1() of the provider's outputs are wrapped
 the way 0105 wraps the adapters: the shared table slots are replaced once,
 under the same lock and page protection handling. The wrapper reads the
 provider's whole list first. Only if it has modes and none with an aspect
-ratio between 1.76 and 1.79 (exclusive; 1366x768 is 1.7786), it appends
-1280x720, 1366x768, 1600x900 and 1920x1080 where they fit the output's
-desktop size, each a copy of the largest listed mode (format, refresh
-rate, scanline order, scaling and stereo) with the new size. The count
+ratio between 1.76 and 1.79 (exclusive; 1366x768 is 1.7786), it adds
+1280x720, 1366x768, 1600x900 and 1920x1080 where they fit both the
+output's desktop and the largest listed mode, each a copy of that mode
+(format, refresh rate, scanline order, scaling and stereo) with the new
+size. Each is inserted before the first larger mode by width, then
+height; the provider's modes keep their order. The count
 query, DXGI_ERROR_MORE_DATA for a buffer too small, and the rule that a
 failure writes neither the count nor the buffer follow the documented
 contract; the last error of the provider's list call is kept. In every
@@ -49,7 +53,7 @@ mode itself is not added.
  #include <wchar.h>
  
  /* Wine's GPU LUID device property; see dlls/win32u/sysparams.c. */
-@@ -149,11 +150,180 @@
+@@ -149,11 +150,194 @@
      tables[table_count].original = (check_version_fn)*slot;
      if (InterlockedCompareExchangePointer(slot, (void *)check_version,
              (void *)tables[table_count].original) == (void *)tables[table_count].original) ++table_count;
@@ -134,16 +138,30 @@ mode itself is not added.
 +                largest = mode;
 +        }
 +        if (i == count && largest && SUCCEEDED(IDXGIOutput_GetDesc(output, &desc)))
++        {
++            DXGI_MODE_DESC1 copy;
++            LONG max_width = min((LONG)largest->Width, desc.DesktopCoordinates.right - desc.DesktopCoordinates.left);
++            LONG max_height = min((LONG)largest->Height, desc.DesktopCoordinates.bottom - desc.DesktopCoordinates.top);
++            UINT at;
++
++            memcpy(&copy, largest, size);
 +            for (i = 0; i < ARRAYSIZE(sizes); ++i)
 +            {
-+                DXGI_MODE_DESC *mode = (DXGI_MODE_DESC *)(list + (count + added) * size);
-+                if (sizes[i].cx > desc.DesktopCoordinates.right - desc.DesktopCoordinates.left
-+                        || sizes[i].cy > desc.DesktopCoordinates.bottom - desc.DesktopCoordinates.top) continue;
-+                memcpy(mode, largest, size);
-+                mode->Width = sizes[i].cx;
-+                mode->Height = sizes[i].cy;
++                if (sizes[i].cx > max_width || sizes[i].cy > max_height) continue;
++                /* before the first larger mode; the provider's order is kept */
++                for (at = 0; at < count + added; ++at)
++                {
++                    const DXGI_MODE_DESC *mode = (const DXGI_MODE_DESC *)(list + at * size);
++                    if (mode->Width > (UINT)sizes[i].cx
++                            || (mode->Width == (UINT)sizes[i].cx && mode->Height > (UINT)sizes[i].cy)) break;
++                }
++                memmove(list + (at + 1) * size, list + at * size, (count + added - at) * size);
++                copy.Width = sizes[i].cx;
++                copy.Height = sizes[i].cy;
++                memcpy(list + at * size, &copy, size);
 +                ++added;
 +            }
++        }
 +    }
 +    if (!added)
 +    {
@@ -230,7 +248,7 @@ mode itself is not added.
  static void prepare_factory(IUnknown *object)
  {
      static const IID *const interfaces[] = {&IID_IDXGIAdapter, &IID_IDXGIAdapter1,
-@@ -162,6 +332,7 @@
+@@ -162,6 +346,7 @@
      IDXGIAdapter *adapter;
      UINT index, i;
      if (!object || FAILED(IUnknown_QueryInterface(object, &IID_IDXGIFactory, (void **)&factory))) return;
@@ -238,7 +256,7 @@ mode itself is not added.
      for (index = 0; SUCCEEDED(IDXGIFactory_EnumAdapters(factory, index, &adapter)); ++index)
      {
          for (i = 0; i < sizeof(interfaces) / sizeof(interfaces[0]); ++i)
-@@ -173,6 +344,7 @@
+@@ -173,6 +358,7 @@
                  IDXGIAdapter_Release(view);
              }
          }

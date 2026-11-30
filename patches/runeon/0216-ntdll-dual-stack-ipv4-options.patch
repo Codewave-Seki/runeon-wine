@@ -2,9 +2,10 @@ From: Runeon Contributors <dev@runeon.com>
 Subject: [PATCH] ntdll: Apply IP_TTL and IP_DONTFRAGMENT to dual-stack sockets on macOS, opt-in.
 
 Windows applies IP_TTL and IP_DONTFRAGMENT on an AF_INET6 socket with
-IPV6_V6ONLY off to its IPv4 traffic. macOS fails every IPPROTO_IP option
-on an AF_INET6 socket with EINVAL, so the program gets WSAEINVAL, and a
-program that closes the socket on that error loses it.
+IPV6_V6ONLY off to its IPv4 traffic. macOS fails IP_TTL and IP_DONTFRAG
+on an AF_INET6 socket with EINVAL (measured with IPV6_V6ONLY on and off),
+so the program gets WSAEINVAL, and a program that closes the socket on
+that error loses it.
 
 This adds an opt-in policy, read at process start with the reader of
 0157: HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon, DWORD
@@ -89,9 +90,9 @@ value range and lengths.
 +}
  
 +/* Windows applies IP_TTL and IP_DONTFRAGMENT on a dual-stack AF_INET6 socket to
-+ * its IPv4 traffic; macOS fails IPPROTO_IP options on any AF_INET6 socket with
-+ * EINVAL. With the opt-in policy, on a socket whose IPV6_V6ONLY reads 0 (only an
-+ * AF_INET6 socket answers it), the IPv6 counterpart is used instead: macOS
++ * its IPv4 traffic; macOS fails both on any AF_INET6 socket with EINVAL. With
++ * the opt-in policy, on a socket whose IPV6_V6ONLY reads 0 (only an AF_INET6
++ * socket answers it), the IPv6 counterpart is used instead: macOS
 + * applies it to the IPv4-mapped traffic, and to the IPv6 traffic too, which the
 + * IPv4 option does not on Windows. Called after the IPv4 option failed; any
 + * other case keeps that error. Lengths and values behave as the IPv4 option does

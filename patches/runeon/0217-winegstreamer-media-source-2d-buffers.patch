@@ -2,9 +2,9 @@ From: Runeon Contributors <dev@runeon.com>
 Subject: [PATCH] winegstreamer: Give media source video samples 2D buffers, opt-in.
 
 Video samples from the media source carry plain memory buffers, which
-answer E_NOINTERFACE for IMF2DBuffer and IMF2DBuffer2. Windows gives them
-2D buffers, and some programs query the interface without checking the
-result. This adds an opt-in policy, read once when the first sample is
+answer E_NOINTERFACE for IMF2DBuffer and IMF2DBuffer2. The source project
+reports a program that queries the interface on such a sample without
+checking the result; what Windows returns here was not verified. This adds an opt-in policy, read once when the first sample is
 sent: HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon, DWORD
 MediaSource2DBuffers = 1. Any other value or a failed lookup leaves it
 off, and then samples are made as before. It is never keyed on a program
@@ -21,7 +21,8 @@ only when its contiguous length equals the frame size, which is checked
 before SetCurrentLength() and the copy. Then the copy fills the whole
 view and no uninitialized byte is exposed. Otherwise, as for audio and
 other formats, a plain buffer is used as before; that also covers a
-sample sent before the parser follows a change of the current type.
+sample sent before the parser follows a change of the current type to
+one with another frame size.
 Tokens, flushing and event handling are unchanged.
 
 Based on MacGameVideoFix mgvf-0001 "winegstreamer: 2D-capable buffers
@@ -46,7 +47,7 @@ black, which the size check makes unnecessary.
  UNIX_LIBS    = $(GSTREAMER_LIBS) $(PTHREAD_LIBS)
 --- a/dlls/winegstreamer/media_source.c
 +++ b/dlls/winegstreamer/media_source.c
-@@ -714,6 +714,69 @@
+@@ -714,6 +714,67 @@
          flush_token_queue(source->streams[i], FALSE);
  
      return IMFMediaEventQueue_QueueEventParamVar(source->event_queue, MESourceStopped, &GUID_NULL, S_OK, NULL);
@@ -102,12 +103,10 @@ black, which the size check makes unnecessary.
 +    if (!buffer)
 +        return NULL;
 +
-+    if (SUCCEEDED(IMFMediaBuffer_QueryInterface(buffer, &IID_IMF2DBuffer, (void **)&buffer_2d)))
-+    {
-+        if (FAILED(IMF2DBuffer_GetContiguousLength(buffer_2d, &length)))
-+            length = 0;
-+        IMF2DBuffer_Release(buffer_2d);
-+    }
++    /* always a 2D buffer for these subtypes with no minimum length */
++    IMFMediaBuffer_QueryInterface(buffer, &IID_IMF2DBuffer, (void **)&buffer_2d);
++    IMF2DBuffer_GetContiguousLength(buffer_2d, &length);
++    IMF2DBuffer_Release(buffer_2d);
 +    if (length == size)
 +        return buffer;
 +    TRACE("Plain buffer for a sample of %lu bytes, linear view %lu bytes.\n", size, length);
@@ -116,7 +115,7 @@ black, which the size check makes unnecessary.
  }
  
  static HRESULT media_stream_send_sample(struct media_stream *stream, const struct wg_parser_buffer *wg_buffer, IUnknown *token)
-@@ -723,7 +786,8 @@
+@@ -723,7 +784,8 @@
      HRESULT hr;
      BYTE *data;
  
