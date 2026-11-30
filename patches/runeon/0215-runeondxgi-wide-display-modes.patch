@@ -35,6 +35,10 @@ included. Not covered: outputs with another table, D3D9, DirectDraw and
 EnumDisplaySettings(), FindClosestMatchingMode(), and what the provider
 does when such a mode is chosen for a full-screen swap chain: the display
 mode itself is not added.
+
+The string "runeon-dxgi-wide-display-modes-1" is kept in the built
+module, logged when the policy is on, so a launcher can tell this build
+supports the policy.
 ---
 --- a/dlls/runeondxgi/Makefile.in
 +++ b/dlls/runeondxgi/Makefile.in
@@ -53,15 +57,10 @@ mode itself is not added.
  #include <wchar.h>
  
  /* Wine's GPU LUID device property; see dlls/win32u/sysparams.c. */
-@@ -149,11 +150,194 @@
-     tables[table_count].original = (check_version_fn)*slot;
-     if (InterlockedCompareExchangePointer(slot, (void *)check_version,
-             (void *)tables[table_count].original) == (void *)tables[table_count].original) ++table_count;
-+    VirtualProtect(slot, sizeof(*slot), protection, &ignored);
-+done:
-+    ReleaseSRWLockExclusive(&table_lock);
-+}
-+
+@@ -154,6 +155,192 @@
+     ReleaseSRWLockExclusive(&table_lock);
+ }
+ 
 +/* Optional DXGIWideDisplayModes: some programs offer only 16:9 resolutions and
 + * fail on a display whose mode list has none, as on many Mac panels. Read once
 + * from HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon, DWORD 1; anything
@@ -83,6 +82,9 @@ mode itself is not added.
 +    lstrcatW(key, L"\\Runeon");
 +    wide_modes = !RegGetValueW(HKEY_CURRENT_USER, key, L"DXGIWideDisplayModes", RRF_RT_REG_DWORD,
 +            NULL, &value, &size) && value == 1;
++    /* The string stays in the built module, so a launcher can tell this build
++     * supports the policy. */
++    if (wide_modes) OutputDebugStringA("runeon-dxgi-wide-display-modes-1");
 +    return TRUE;
 +}
 +
@@ -219,11 +221,11 @@ mode itself is not added.
 +    slots[*count].table = table;
 +    slots[*count].original = *slot;
 +    if (InterlockedCompareExchangePointer(slot, hook, slots[*count].original) == slots[*count].original) ++*count;
-     VirtualProtect(slot, sizeof(*slot), protection, &ignored);
- done:
-     ReleaseSRWLockExclusive(&table_lock);
- }
- 
++    VirtualProtect(slot, sizeof(*slot), protection, &ignored);
++done:
++    ReleaseSRWLockExclusive(&table_lock);
++}
++
 +/* Outputs of one provider share their table, so outputs reached later, from
 + * EnumOutputs() or a swap chain's GetContainingOutput(), go through it too. */
 +static void patch_outputs(IDXGIAdapter *adapter)
@@ -248,7 +250,7 @@ mode itself is not added.
  static void prepare_factory(IUnknown *object)
  {
      static const IID *const interfaces[] = {&IID_IDXGIAdapter, &IID_IDXGIAdapter1,
-@@ -162,6 +346,7 @@
+@@ -162,6 +349,7 @@
      IDXGIAdapter *adapter;
      UINT index, i;
      if (!object || FAILED(IUnknown_QueryInterface(object, &IID_IDXGIFactory, (void **)&factory))) return;
@@ -256,7 +258,7 @@ mode itself is not added.
      for (index = 0; SUCCEEDED(IDXGIFactory_EnumAdapters(factory, index, &adapter)); ++index)
      {
          for (i = 0; i < sizeof(interfaces) / sizeof(interfaces[0]); ++i)
-@@ -173,6 +358,7 @@
+@@ -173,6 +361,7 @@
                  IDXGIAdapter_Release(view);
              }
          }

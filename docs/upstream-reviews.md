@@ -1814,6 +1814,8 @@ Patch set `cx26.3-wine11.0-runeon.44` also adds `patches/runeon/0214` after `021
 
 Patch set `cx26.3-wine11.0-runeon.45` adds `patches/runeon/0215`, `0216` and `0217` after `0214`. They are downstream changes, not WineHQ commits. Each is off unless `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon` holds its DWORD value 1; any other value or a failed lookup keeps the `.44` code path. None identifies a program. The maintainer approved their development on 2026-11-30; `0216` changes `ntdll`, which is ABI-sensitive. Admission waits for review and a complete build.
 
+Each keeps a fixed string in its built module so a launcher can tell a build supports the policy: `runeon-dxgi-wide-display-modes-1` in `runeondxgi.dll`, `runeon-dual-stack-ipv4-options-1` in the Unix `ntdll.so`, `runeon-media-source-2d-buffers-1` in `winegstreamer.dll`.
+
 ### Sources
 
 - MacGameFix (`https://github.com/MathiasKowoll/MacGameFix`, commit `83c3130a4151818854c156a05a3c8bec79898664`) lists these problems. Its `fixes/` directory is GPL-3.0 and was not used.
@@ -1858,5 +1860,5 @@ Patch set `cx26.3-wine11.0-runeon.45` adds `patches/runeon/0215`, `0216` and `02
 - Syntax checks only, no build: `driver.c` and `media_source.c` with i686 and x86_64 MinGW against the patched tree and generated headers; `socket.c` and `signal_x86_64.c` with clang for macOS x86_64. Linking was not checked.
 - Probes `tests/dual-stack-ipv4-options-probe.c` and `tests/media-source-2d-buffer-probe.c` build with both MinGW compilers.
 - Baseline on the `.44` runtime (2026-11-30, x86_64 probes, fresh prefix): `dual-stack-ipv4-options-probe.exe off` passes 37 of 37, so every dual-stack case fails with `WSAEINVAL`; `on` fails 32 of 37, each with error 10022 where the `AF_INET` socket succeeds. The `0216` defect is reproduced on this base.
-- `media-source-2d-buffer-probe.exe off` passes 12 of 12: the 64x64 NV12 frame of the GStreamer media source comes in a plain buffer without `IMF2DBuffer`. `on` fails only the 2D buffer check. The `0217` defect is reproduced on this base. The 66x64 frame's checksum differed between the two runs.
+- `media-source-2d-buffer-probe.exe off` passes 12 of 12: the 64x64 NV12 frame of the GStreamer media source comes in a plain buffer without `IMF2DBuffer`. `on` fails only the 2D buffer check. The `0217` defect is reproduced on this base. The 66x64 frame's checksum over the whole buffer differed between the two runs; the probe now sums only the visible bytes of each row and compares them between modes, which was not run again.
 - Not done: a complete i386/x86_64 build, the probes against a `.45` runtime, 32-bit probes, Wine's own tests, and any program.

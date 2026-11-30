@@ -4,16 +4,20 @@
  * reads the first frame. The unpatched source hands out plain memory
  * buffers, which answer E_NOINTERFACE for IMF2DBuffer.
  *
- *   media-source-2d-buffer-probe.exe on    expects MediaSource2DBuffers = 1:
- *                                          64x64 frames have IMF2DBuffer
- *   media-source-2d-buffer-probe.exe off   expects plain buffers
+ *   media-source-2d-buffer-probe.exe off             expects plain buffers;
+ *                                                    prints both checksums
+ *   media-source-2d-buffer-probe.exe on [SUM64 SUM66] expects
+ *                                                    MediaSource2DBuffers = 1:
+ *                                                    64x64 frames have
+ *                                                    IMF2DBuffer; the sums
+ *                                                    printed by off must match
  *
  * In both modes a 66x64 frame, whose GStreamer row stride (68) differs from
  * the packed stride of mfplat's 2D buffer, must stay a plain buffer. For a 2D
  * buffer the linear view must match the rows read through Lock2D and the
- * contiguous length must equal the current length. Each frame's checksum is
- * printed; the 64x64 one must be the same in both modes. The 66x64 frame has
- * row padding, and its checksum varied between runs on the unpatched source. Does not cover other formats,
+ * contiguous length must equal the current length. The checksum covers the
+ * visible bytes of each row of the linear view at its stride, leaving out the
+ * row padding, whose content is not defined. Does not cover other formats,
  * audio streams, seeking or media type changes during playback. The AVI file
  * is deleted on exit. */
 #define COBJMACROS
@@ -152,7 +156,7 @@ static IMFMediaSource *open_source(const WCHAR *path)
 }
 
 /* Returns TRUE when the first NV12 frame came in a 2D buffer. */
-static BOOL read_frame(const char *name, const WCHAR *path, int width, int height)
+static BOOL read_frame(const char *name, const WCHAR *path, int width, int height, DWORD *sum)
 {
     IMFMediaSource *source = open_source(path);
     BYTE *data, *scanline0;
@@ -160,7 +164,7 @@ static BOOL read_frame(const char *name, const WCHAR *path, int width, int heigh
     IMFMediaBuffer *buffer;
     IMFMediaType *type;
     IMF2DBuffer *buffer_2d = NULL;
-    DWORD flags, length, contiguous, sum = 0, i, y;
+    DWORD flags, length, contiguous, stride, i, y;
     IMFSample *sample = NULL;
     LONGLONG time;
     LONG pitch;
@@ -204,10 +208,14 @@ static BOOL read_frame(const char *name, const WCHAR *path, int width, int heigh
         }
         if (SUCCEEDED(IMFMediaBuffer_Lock(buffer, &data, NULL, &length)))
         {
-            for (i = 0; i < length; ++i) sum = sum * 31 + data[i];
+            /* NV12: luma rows, then half as many chroma rows, at one stride */
+            stride = length / (height * 3 / 2);
+            CHECK(stride >= width && length == stride * (height * 3 / 2), "%s: length %lu", name, length);
+            for (y = 0; y < height * 3 / 2 && stride >= width; ++y)
+                for (i = 0; i < width; ++i) *sum = *sum * 31 + data[y * stride + i];
             IMFMediaBuffer_Unlock(buffer);
         }
-        printf("%s: %s buffer, checksum %08lx\n", name, buffer_2d ? "2D" : "plain", sum);
+        printf("%s: %s buffer, checksum %08lx\n", name, buffer_2d ? "2D" : "plain", *sum);
         if (buffer_2d) IMF2DBuffer_Release(buffer_2d);
         IMFMediaBuffer_Release(buffer);
     }
@@ -224,11 +232,12 @@ int main(int argc, char **argv)
     char dir[MAX_PATH], path[MAX_PATH + 16];
     WCHAR pathW[MAX_PATH];
     int on = argc > 1 && !strcmp(argv[1], "on");
+    DWORD sum64 = 0, sum66 = 0;
     BOOL is_2d;
 
     if (argc < 2 || (strcmp(argv[1], "on") && strcmp(argv[1], "off")))
     {
-        printf("usage: %s on|off\n", argv[0]);
+        printf("usage: %s off | on [SUM64 SUM66]\n", argv[0]);
         return 2;
     }
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
@@ -238,15 +247,20 @@ int main(int argc, char **argv)
     snprintf(path, sizeof(path), "%sms2db-64.avi", dir);
     MultiByteToWideChar(CP_ACP, 0, path, -1, pathW, ARRAYSIZE(pathW));
     CHECK(write_avi(path, 64, 64), "write %s", path);
-    is_2d = read_frame("64x64", pathW, 64, 64);
+    is_2d = read_frame("64x64", pathW, 64, 64, &sum64);
     CHECK(is_2d == on, "64x64: 2D buffer %d, expected %d", is_2d, on);
     DeleteFileA(path);
 
     snprintf(path, sizeof(path), "%sms2db-66.avi", dir);
     MultiByteToWideChar(CP_ACP, 0, path, -1, pathW, ARRAYSIZE(pathW));
     CHECK(write_avi(path, 66, 64), "write %s", path);
-    is_2d = read_frame("66x64", pathW, 66, 64);
-    CHECK(!is_2d, "66x64: 2D buffer");
+    is_2d = read_frame("66x64", pathW, 66, 64, &sum66);
+    CHECK(!is_2d, "66x64: 2D buffer, expected a plain buffer");
+    if (on && argc > 3)
+    {
+        CHECK(sum64 == strtoul(argv[2], NULL, 16), "64x64: checksum %08lx, off gave %s", sum64, argv[2]);
+        CHECK(sum66 == strtoul(argv[3], NULL, 16), "66x64: checksum %08lx, off gave %s", sum66, argv[3]);
+    }
     DeleteFileA(path);
 
     MFShutdown();

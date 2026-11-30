@@ -25,6 +25,10 @@ sample sent before the parser follows a change of the current type to
 one with another frame size.
 Tokens, flushing and event handling are unchanged.
 
+The string "runeon-media-source-2d-buffers-1" is kept in the built
+module, in the trace of the policy read, so a launcher can tell this
+build supports the policy.
+
 Based on MacGameVideoFix mgvf-0001 "winegstreamer: 2D-capable buffers
 from the media source too" (commit
 f79433a9f8a32d223b9ead56b36e2646d4549054,
@@ -47,11 +51,10 @@ black, which the size check makes unnecessary.
  UNIX_LIBS    = $(GSTREAMER_LIBS) $(PTHREAD_LIBS)
 --- a/dlls/winegstreamer/media_source.c
 +++ b/dlls/winegstreamer/media_source.c
-@@ -714,6 +714,67 @@
-         flush_token_queue(source->streams[i], FALSE);
+@@ -715,7 +715,71 @@
  
      return IMFMediaEventQueue_QueueEventParamVar(source->event_queue, MESourceStopped, &GUID_NULL, S_OK, NULL);
-+}
+ }
 +
 +/* Optional MediaSource2DBuffers: some programs query video samples of the media
 + * source for IMF2DBuffer, which plain memory buffers lack, and do not check the
@@ -64,7 +67,7 @@ black, which the size check makes unnecessary.
 +{
 +    WCHAR path[MAX_PATH], key[MAX_PATH + 40], *name;
 +    DWORD value = 0, size = sizeof(value), len;
-+
+ 
 +    len = GetModuleFileNameW(NULL, path, ARRAY_SIZE(path));
 +    if (!len || len >= ARRAY_SIZE(path))
 +        return TRUE;
@@ -75,6 +78,9 @@ black, which the size check makes unnecessary.
 +    wcscat(key, L"\\Runeon");
 +    use_2d_buffers = !RegGetValueW(HKEY_CURRENT_USER, key, L"MediaSource2DBuffers", RRF_RT_REG_DWORD,
 +            NULL, &value, &size) && value == 1;
++    /* The string stays in the built module, so a launcher can tell this build
++     * supports the policy. */
++    TRACE("runeon-media-source-2d-buffers-1: %d\n", use_2d_buffers);
 +    return TRUE;
 +}
 +
@@ -112,10 +118,12 @@ black, which the size check makes unnecessary.
 +    TRACE("Plain buffer for a sample of %lu bytes, linear view %lu bytes.\n", size, length);
 +    IMFMediaBuffer_Release(buffer);
 +    return NULL;
- }
- 
++}
++
  static HRESULT media_stream_send_sample(struct media_stream *stream, const struct wg_parser_buffer *wg_buffer, IUnknown *token)
-@@ -723,7 +784,8 @@
+ {
+     IMFSample *sample = NULL;
+@@ -723,7 +787,8 @@
      HRESULT hr;
      BYTE *data;
  

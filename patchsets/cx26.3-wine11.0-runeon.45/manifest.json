@@ -4948,11 +4948,11 @@
     {
       "order": 245,
       "path": "patches/runeon/0215-runeondxgi-wide-display-modes.patch",
-      "sha256": "32df4d24c426fcb403673e8088b5e3b76e00df9158058ee054d687cfa39fcdd0",
+      "sha256": "5c3e09b03b2c460f9c80cf78fb512f2c53f658ce74b70f2ccc113e72a2a4d61a",
       "kind": "runeon-product",
       "status": "active",
       "risk": "high",
-      "summary": "With the opt-in policy DXGIWideDisplayModes = 1 (AppDefaults\\<app.exe>\\Runeon, read once when the first factory is prepared), the DXGI shim of 0105 wraps GetDisplayModeList() and GetDisplayModeList1() of the provider's outputs through the shared table slots, as 0105 does for the adapters. A list that has modes but none with an aspect ratio in (1.76, 1.79) gains 1280x720, 1366x768, 1600x900 and 1920x1080 where they fit both the output's desktop and the largest listed mode, each copied from that mode with the new size and inserted before the first larger mode, the provider's modes keeping their order. The count query, DXGI_ERROR_MORE_DATA and untouched outputs on failure follow the documented contract, and the last error of the provider's list call is kept; any other case calls the provider with the caller's arguments. Covers outputs sharing a table with those of the factory's adapters, including ones reached later; not other tables, D3D9, DirectDraw, EnumDisplaySettings, FindClosestMatchingMode or the display mode set for full screen. Independent implementation from the public DXGI documentation. Takes effect only where runeondxgi is installed as dxgi; on routes where DXMT or DXVK provide dxgi it does nothing. Without the policy no output is touched. Approved for development by the maintainer on 2026-11-30; admission pending review and a build.",
+      "summary": "With the opt-in policy DXGIWideDisplayModes = 1 (AppDefaults\\<app.exe>\\Runeon, read once when the first factory is prepared), the DXGI shim of 0105 wraps GetDisplayModeList() and GetDisplayModeList1() of the provider's outputs through the shared table slots, as 0105 does for the adapters. A list that has modes but none with an aspect ratio in (1.76, 1.79) gains 1280x720, 1366x768, 1600x900 and 1920x1080 where they fit both the output's desktop and the largest listed mode, each copied from that mode with the new size and inserted before the first larger mode, the provider's modes keeping their order. The count query, DXGI_ERROR_MORE_DATA and untouched outputs on failure follow the documented contract, and the last error of the provider's list call is kept; any other case calls the provider with the caller's arguments. Covers outputs sharing a table with those of the factory's adapters, including ones reached later; not other tables, D3D9, DirectDraw, EnumDisplaySettings, FindClosestMatchingMode or the display mode set for full screen. Independent implementation from the public DXGI documentation. Takes effect only where runeondxgi is installed as dxgi; on routes where DXMT or DXVK provide dxgi it does nothing. Without the policy no output is touched. Approved for development by the maintainer on 2026-11-30; admission pending review and a build. Keeps the string runeon-dxgi-wide-display-modes-1 in runeondxgi.dll so a launcher can tell this build supports the policy.",
       "testStrategy": "tests/dxgi-wide-display-modes-check.py compiles the patched is_wide() and wide_mode_list() with a stub provider under AddressSanitizer and UndefinedBehaviorSanitizer: added sizes, their sorted insertion with the provider's order kept and inherited fields for both structure versions, the largest mode and a desktop exactly one added size as bounds, count query, exact, larger and too small buffers, a small desktop, and passthrough for lists with a 16:9 mode (1366x768 included), empty lists, provider failure and a NULL count. PE syntax check of driver.c with i686 and x86_64 MinGW against the patched tree. Not built, not run through Wine or a DXGI provider; vtable patching of outputs unverified.",
       "verification": [
         {
@@ -4969,17 +4969,22 @@
           "path": "dlls/runeondxgi/Makefile.in",
           "contains": "IMPORTS = advapi32 setupapi uuid",
           "occurrences": 1
+        },
+        {
+          "path": "dlls/runeondxgi/driver.c",
+          "contains": "if (wide_modes) OutputDebugStringA(\"runeon-dxgi-wide-display-modes-1\");",
+          "occurrences": 1
         }
       ]
     },
     {
       "order": 246,
       "path": "patches/runeon/0216-ntdll-dual-stack-ipv4-options.patch",
-      "sha256": "e59de3307e5f4cb6bf08f557f44e83797b277a87c51a5547bc8a2102434d28bf",
+      "sha256": "54b078715f588bc25a8b639e50ce701ef712c5fa08db8160e1b044cedcd34519",
       "kind": "runeon-product",
       "status": "active",
       "risk": "high",
-      "summary": "macOS fails IP_TTL and IP_DONTFRAG on an AF_INET6 socket with EINVAL, where Windows applies IP_TTL and IP_DONTFRAGMENT on a dual-stack socket to its IPv4 traffic. With the opt-in policy DualStackIPv4Options = 1 (AppDefaults\\<app.exe>\\Runeon, read at process start with the reader of 0157), on macOS only, for the IOCTLs of those two options only, after the IPv4 option failed with EINVAL and only on a socket whose IPV6_V6ONLY reads 0, IPV6_UNICAST_HOPS or IPV6_DONTFRAG is set or read instead; macOS applies them to IPv4-mapped traffic. Lengths and values follow the IPv4 option on an AF_INET socket (four bytes to set, negative TTLs keep their low byte, above 255 fails, reads up to four bytes); a hop limit never set reads as net.inet.ip.ttl. Buffers are checked before they are copied; every other case keeps the original error; multicast is unchanged. Known difference: the IPv6 options also apply to the socket's IPv6 traffic. Without the policy no code path changes. ABI-sensitive ntdll change, approved for development by the maintainer on 2026-11-30; admission pending review and a build.",
+      "summary": "macOS fails IP_TTL and IP_DONTFRAG on an AF_INET6 socket with EINVAL, where Windows applies IP_TTL and IP_DONTFRAGMENT on a dual-stack socket to its IPv4 traffic. With the opt-in policy DualStackIPv4Options = 1 (AppDefaults\\<app.exe>\\Runeon, read at process start with the reader of 0157), on macOS only, for the IOCTLs of those two options only, after the IPv4 option failed with EINVAL and only on a socket whose IPV6_V6ONLY reads 0, IPV6_UNICAST_HOPS or IPV6_DONTFRAG is set or read instead; macOS applies them to IPv4-mapped traffic. Lengths and values follow the IPv4 option on an AF_INET socket (four bytes to set, negative TTLs keep their low byte, above 255 fails, reads up to four bytes); a hop limit never set reads as net.inet.ip.ttl. Buffers are checked before they are copied; every other case keeps the original error; multicast is unchanged. Known difference: the IPv6 options also apply to the socket's IPv6 traffic. Without the policy no code path changes. ABI-sensitive ntdll change, approved for development by the maintainer on 2026-11-30; admission pending review and a build. Keeps the string runeon-dual-stack-ipv4-options-1 in the Unix ntdll so a launcher can tell this build supports the policy.",
       "testStrategy": "Host behaviour measured with a native x86_64 program on macOS 27: IPPROTO_IP options fail with EINVAL on AF_INET6 sockets with and without IPV6_V6ONLY; IPV6_UNICAST_HOPS sets the TTL of IPv4-mapped datagrams; IP_TTL value and length behaviour on AF_INET recorded for the comparison. tests/dual-stack-ipv4-options-probe.c compares AF_INET and dual-stack results case by case (on) or expects WSAEINVAL (off). Unix-side syntax check of socket.c and signal_x86_64.c with clang for macOS x86_64. On the previous patch set's runtime (x86_64, fresh prefix) the probe reproduces the defect: off passes, on fails 32 of 37 checks with WSAEINVAL. Not built; not run against a patched runtime.",
       "provenance": {
         "repository": "https://github.com/MathiasKowoll/MacGameFix",
@@ -5002,18 +5007,23 @@
           "path": "dlls/ntdll/unix/signal_x86_64.c",
           "contains": "dual_stack_ipv4_options = runeon_app_policy( dual_stack_ipv4_optionsW );",
           "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/socket.c",
+          "contains": "TRACE( \"runeon-dual-stack-ipv4-options-1: option %d, fd %d",
+          "occurrences": 1
         }
       ]
     },
     {
       "order": 247,
       "path": "patches/runeon/0217-winegstreamer-media-source-2d-buffers.patch",
-      "sha256": "6f612850f4123c3f66173757cbd03adddadf124a114be9eb6392a08a006374e5",
+      "sha256": "474bef523eccdfc0adb0c0d244b3de3fef889e69419e5c561fbc741ad11e70cb",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
-      "summary": "Video samples of the winegstreamer media source carry plain memory buffers, which answer E_NOINTERFACE for IMF2DBuffer and IMF2DBuffer2; the source project reports a program that queries the interface without checking the result, and what Windows returns was not verified. With the opt-in policy MediaSource2DBuffers = 1 (AppDefaults\\<app.exe>\\Runeon, read once when the first sample is sent), a sample of an NV12, YV12, I420, IYUV or YUY2 stream gets a buffer from MFCreateMediaBufferFromMediaType(), kept only when its contiguous length equals the parser's frame size, checked before SetCurrentLength() and the copy. For these formats equal sizes mean the parser's default GStreamer layout matches the packed linear view, which the copy then fills completely. Otherwise, and for audio and other formats, a plain buffer is used as before. Tokens, flushing and events are unchanged. Without the policy samples are made as before.",
-      "testStrategy": "tests/media-source-2d-buffer-probe.c writes uncompressed AVI files, opens them with the GStreamer byte stream handler, selects NV12 through a source reader and checks the first frame: a 2D buffer for 64x64 with the policy (linear view equal to the Lock2D rows, contiguous length equal to the current length), a plain buffer without it, and a plain buffer for 66x64 in both modes; the 64x64 checksum must match between modes. PE syntax check of media_source.c with i686 and x86_64 MinGW against the patched tree. On the previous patch set's runtime (x86_64, fresh prefix) the probe reproduces the defect: off passes, on fails only the 2D buffer check. Not built; not run against a patched runtime.",
+      "summary": "Video samples of the winegstreamer media source carry plain memory buffers, which answer E_NOINTERFACE for IMF2DBuffer and IMF2DBuffer2; the source project reports a program that queries the interface without checking the result, and what Windows returns was not verified. With the opt-in policy MediaSource2DBuffers = 1 (AppDefaults\\<app.exe>\\Runeon, read once when the first sample is sent), a sample of an NV12, YV12, I420, IYUV or YUY2 stream gets a buffer from MFCreateMediaBufferFromMediaType(), kept only when its contiguous length equals the parser's frame size, checked before SetCurrentLength() and the copy. For these formats equal sizes mean the parser's default GStreamer layout matches the packed linear view, which the copy then fills completely. Otherwise, and for audio and other formats, a plain buffer is used as before. Tokens, flushing and events are unchanged. Without the policy samples are made as before. Keeps the string runeon-media-source-2d-buffers-1 in winegstreamer.dll so a launcher can tell this build supports the policy.",
+      "testStrategy": "tests/media-source-2d-buffer-probe.c writes uncompressed AVI files, opens them with the GStreamer byte stream handler, selects NV12 through a source reader and checks the first frame: a 2D buffer for 64x64 with the policy (linear view equal to the Lock2D rows, contiguous length equal to the current length), a plain buffer without it, and a plain buffer for 66x64 in both modes; checksums of the visible bytes of each row, at the buffer's stride, must match between modes. PE syntax check of media_source.c with i686 and x86_64 MinGW against the patched tree. On the previous patch set's runtime (x86_64, fresh prefix) the probe reproduces the defect: off passes, on fails only the 2D buffer check. Not built; not run against a patched runtime.",
       "provenance": {
         "repository": "https://github.com/MathiasKowoll/MacGameVideoFix",
         "commit": "f79433a9f8a32d223b9ead56b36e2646d4549054",
@@ -5034,6 +5044,11 @@
         {
           "path": "dlls/winegstreamer/Makefile.in",
           "contains": "IMPORTS   = strmbase advapi32 ole32",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winegstreamer/media_source.c",
+          "contains": "TRACE(\"runeon-media-source-2d-buffers-1: %d",
           "occurrences": 1
         }
       ]
