@@ -1710,7 +1710,7 @@ Patch set `cx26.3-wine11.0-runeon.43` is `.42` plus `patches/runeon/0210` and `0
 
 ## Regular file transfers of 2 GiB and more
 
-Patch set `cx26.3-wine11.0-runeon.44` is `.43` plus `patches/runeon/0213`. It changes the Unix side of `ntdll`, which is ABI-sensitive, and is not opt-in, so it needed the maintainer's individual approval, given on 2026-11-29 as a minimal control-flow alignment with the documented Windows interface. The approval covers this patch alone. Admission waits for a complete build and the maintainer's local testing.
+Patch set `cx26.3-wine11.0-runeon.44` is `.43` plus `patches/runeon/0213`. It changes the Unix side of `ntdll`, which is ABI-sensitive, and is not opt-in, so it needed the maintainer's individual approval, given on 2026-11-29 as a minimal control-flow alignment with the documented Windows interface. The approval covers this patch alone. It is in the complete `.44` build; see Validation.
 
 ### Need
 
@@ -1743,13 +1743,14 @@ Patch set `cx26.3-wine11.0-runeon.44` is `.43` plus `patches/runeon/0213`. It ch
 - `tests/large-file-io-probe.c` builds with MinGW for x64 under `-Wall -Wextra -Werror`. It checks `0x7fffffff`, `0x80000000`, `0x80000001` and `0xffffffff` with data verification; its header lists the cases. On `.43` every `0x7fffffff` check passes and 149 checks of the longer lengths fail; with `0213` all 458 pass.
 - Its full-volume mode, on a 1.7 GiB volume: an overlapped write of `0x80000001` that fails after its first part reports `ERROR_DISK_FULL` and no bytes, like an unsplit one of `0x7fffffff`; one relative to the file pointer succeeds with `0x40000000` bytes and the pointer after them. The file keeps the first part. On `.43` the longer ones fail with `ERROR_INVALID_PARAMETER`.
 - Wine's `ntdll:file` and `kernel32:file` tests (x86_64, twice each on both runtimes): no new failures. `ntdll:file` has the same 7 failures on both, `kernel32:file` the same one.
-- Not done: a complete i386/x86_64 build, 32-bit processes, `EINTR` in a later part, media errors, unbuffered handles, file systems other than APFS, and a program that makes such requests.
+- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.44` (tag on `6b5d443`) succeeded. Its runtime is in seed `2026.11.30`, released to Dev on 2026-11-30 and not in Production when this was written.
+- Not done: 32-bit processes, `EINTR` in a later part, media errors, unbuffered handles, file systems other than APFS, and a program that makes such requests.
 
 <a id="metal-shader-cache-own-directory"></a>
 
 ## Metal shader cache directory per program
 
-Patch set `cx26.3-wine11.0-runeon.44` also adds `patches/runeon/0214` after `0213`. It is a downstream change, not a WineHQ commit. It changes the Unix side of `ntdll`, which is ABI-sensitive; the maintainer approved it individually on 2026-11-29. The approval covers this patch alone and is no precedent. Admission waits for a complete build and the maintainer's local testing.
+Patch set `cx26.3-wine11.0-runeon.44` also adds `patches/runeon/0214` after `0213`. It is a downstream change, not a WineHQ commit. It changes the Unix side of `ntdll`, which is ABI-sensitive; the maintainer approved it individually on 2026-11-29. The approval covers this patch alone and is no precedent. It is in the complete `.44` build; see Validation.
 
 ### Need
 
@@ -1803,4 +1804,6 @@ Patch set `cx26.3-wine11.0-runeon.44` also adds `patches/runeon/0214` after `021
 
 - Wine tests (before the same changes; x86_64, with both policies on for the test programs, against the control without them): `ntdll` `thread`, `env` and `virtual`, `kernel32` `process` and `loader`, and `user32` `class` have identical counts, including 20 failures of `kernel32:loader` on both. `ntdll:exception` reports an illegal privilege level from Rosetta and does not finish on either.
 - `scripts/static-check.sh` and `scripts/integration-check.sh` pass for `.44`; the series applies with zero fuzz.
-- Not done: a complete i386/x86_64 build, games, a cache above 1 GiB in the new directory, missing Metal functions, a name with lone surrogates (APFS does not store one), other macOS versions and Intel Macs, where the policy has no effect.
+- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.44` (tag on `6b5d443`) succeeded. Its runtime is in seed `2026.11.30`, released to Dev on 2026-11-30 and not in Production when this was written.
+- Done in the maintainer's Dev acceptance on 2026-11-30, on that seed: one program with this policy and one with only `MetalShaderCacheExpand`. Both ran normally.
+- Not done: other programs, a cache above 1 GiB in the new directory, missing Metal functions, a name with lone surrogates (APFS does not store one), other macOS versions and Intel Macs, where the policy has no effect.
