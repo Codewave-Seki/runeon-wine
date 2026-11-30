@@ -18,9 +18,11 @@ under the same lock and page protection handling. The wrapper reads the
 provider's whole list first. Only if it has modes and none with an aspect
 ratio between 1.76 and 1.79 (exclusive; 1366x768 is 1.7786), it adds
 1280x720, 1366x768, 1600x900 and 1920x1080 where they fit both the
-output's desktop and the largest listed mode, each a copy of that mode
-(format, refresh rate, scanline order, scaling and stereo) with the new
-size. Each is inserted before the first larger mode by width, then
+output's desktop and the largest listed mode, each a copy of the mode of
+that size with the highest refresh rate, the first listed on a tie
+(format, refresh rate, scanline order, scaling and stereo), with the new
+size. A listed mode of that size may have an uncommon rate, such as
+47 Hz, which programs that look for 60 or 120 Hz skip. Each is inserted before the first larger mode by width, then
 height; the provider's modes keep their order. The count
 query, DXGI_ERROR_MORE_DATA for a buffer too small, and the rule that a
 failure writes neither the count nor the buffer follow the documented
@@ -57,10 +59,15 @@ supports the policy.
  #include <wchar.h>
  
  /* Wine's GPU LUID device property; see dlls/win32u/sysparams.c. */
-@@ -154,6 +155,192 @@
-     ReleaseSRWLockExclusive(&table_lock);
- }
- 
+@@ -149,11 +150,206 @@
+     tables[table_count].original = (check_version_fn)*slot;
+     if (InterlockedCompareExchangePointer(slot, (void *)check_version,
+             (void *)tables[table_count].original) == (void *)tables[table_count].original) ++table_count;
++    VirtualProtect(slot, sizeof(*slot), protection, &ignored);
++done:
++    ReleaseSRWLockExclusive(&table_lock);
++}
++
 +/* Optional DXGIWideDisplayModes: some programs offer only 16:9 resolutions and
 + * fail on a display whose mode list has none, as on many Mac panels. Read once
 + * from HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon, DWORD 1; anything
@@ -114,6 +121,13 @@ supports the policy.
 +    return 100ull * width > 176ull * height && 100ull * width < 179ull * height;
 +}
 +
++/* A rate with a zero denominator counts as zero. */
++static BOOL is_faster(const DXGI_RATIONAL *a, const DXGI_RATIONAL *b)
++{
++    if (!a->Denominator || !b->Denominator) return a->Denominator && a->Numerator;
++    return (UINT64)a->Numerator * b->Denominator > (UINT64)b->Numerator * a->Denominator;
++}
++
 +static HRESULT wide_mode_list(IDXGIOutput *output, mode_list_fn original, DXGI_FORMAT format,
 +        UINT flags, UINT *mode_count, void *modes, size_t size)
 +{
@@ -136,7 +150,9 @@ supports the policy.
 +        {
 +            const DXGI_MODE_DESC *mode = (const DXGI_MODE_DESC *)(list + i * size);
 +            if (is_wide(mode->Width, mode->Height)) break;
-+            if (!largest || (UINT64)mode->Width * mode->Height > (UINT64)largest->Width * largest->Height)
++            if (!largest || (UINT64)mode->Width * mode->Height > (UINT64)largest->Width * largest->Height
++                    || (mode->Width == largest->Width && mode->Height == largest->Height
++                    && is_faster(&mode->RefreshRate, &largest->RefreshRate)))
 +                largest = mode;
 +        }
 +        if (i == count && largest && SUCCEEDED(IDXGIOutput_GetDesc(output, &desc)))
@@ -221,11 +237,11 @@ supports the policy.
 +    slots[*count].table = table;
 +    slots[*count].original = *slot;
 +    if (InterlockedCompareExchangePointer(slot, hook, slots[*count].original) == slots[*count].original) ++*count;
-+    VirtualProtect(slot, sizeof(*slot), protection, &ignored);
-+done:
-+    ReleaseSRWLockExclusive(&table_lock);
-+}
-+
+     VirtualProtect(slot, sizeof(*slot), protection, &ignored);
+ done:
+     ReleaseSRWLockExclusive(&table_lock);
+ }
+ 
 +/* Outputs of one provider share their table, so outputs reached later, from
 + * EnumOutputs() or a swap chain's GetContainingOutput(), go through it too. */
 +static void patch_outputs(IDXGIAdapter *adapter)
@@ -250,7 +266,7 @@ supports the policy.
  static void prepare_factory(IUnknown *object)
  {
      static const IID *const interfaces[] = {&IID_IDXGIAdapter, &IID_IDXGIAdapter1,
-@@ -162,6 +349,7 @@
+@@ -162,6 +358,7 @@
      IDXGIAdapter *adapter;
      UINT index, i;
      if (!object || FAILED(IUnknown_QueryInterface(object, &IID_IDXGIFactory, (void **)&factory))) return;
@@ -258,7 +274,7 @@ supports the policy.
      for (index = 0; SUCCEEDED(IDXGIFactory_EnumAdapters(factory, index, &adapter)); ++index)
      {
          for (i = 0; i < sizeof(interfaces) / sizeof(interfaces[0]); ++i)
-@@ -173,6 +361,7 @@
+@@ -173,6 +370,7 @@
                  IDXGIAdapter_Release(view);
              }
          }

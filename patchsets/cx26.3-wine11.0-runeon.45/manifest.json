@@ -4948,12 +4948,12 @@
     {
       "order": 245,
       "path": "patches/runeon/0215-runeondxgi-wide-display-modes.patch",
-      "sha256": "5c3e09b03b2c460f9c80cf78fb512f2c53f658ce74b70f2ccc113e72a2a4d61a",
+      "sha256": "2212af3d9bb81969247a299b5fe8422ff479ed0ec1e56f50d61d96a424187a4b",
       "kind": "runeon-product",
       "status": "active",
       "risk": "high",
-      "summary": "With the opt-in policy DXGIWideDisplayModes = 1 (AppDefaults\\<app.exe>\\Runeon, read once when the first factory is prepared), the DXGI shim of 0105 wraps GetDisplayModeList() and GetDisplayModeList1() of the provider's outputs through the shared table slots, as 0105 does for the adapters. A list that has modes but none with an aspect ratio in (1.76, 1.79) gains 1280x720, 1366x768, 1600x900 and 1920x1080 where they fit both the output's desktop and the largest listed mode, each copied from that mode with the new size and inserted before the first larger mode, the provider's modes keeping their order. The count query, DXGI_ERROR_MORE_DATA and untouched outputs on failure follow the documented contract, and the last error of the provider's list call is kept; any other case calls the provider with the caller's arguments. Covers outputs sharing a table with those of the factory's adapters, including ones reached later; not other tables, D3D9, DirectDraw, EnumDisplaySettings, FindClosestMatchingMode or the display mode set for full screen. Independent implementation from the public DXGI documentation. Takes effect only where runeondxgi is installed as dxgi; on routes where DXMT or DXVK provide dxgi it does nothing. Without the policy no output is touched. Approved for development by the maintainer on 2026-11-30; admission pending review and a build. Keeps the string runeon-dxgi-wide-display-modes-1 in runeondxgi.dll so a launcher can tell this build supports the policy.",
-      "testStrategy": "tests/dxgi-wide-display-modes-check.py compiles the patched is_wide() and wide_mode_list() with a stub provider under AddressSanitizer and UndefinedBehaviorSanitizer: added sizes, their sorted insertion with the provider's order kept and inherited fields for both structure versions, the largest mode and a desktop exactly one added size as bounds, count query, exact, larger and too small buffers, a small desktop, and passthrough for lists with a 16:9 mode (1366x768 included), empty lists, provider failure and a NULL count. PE syntax check of driver.c with i686 and x86_64 MinGW against the patched tree. Not built, not run through Wine or a DXGI provider; vtable patching of outputs unverified.",
+      "summary": "With the opt-in policy DXGIWideDisplayModes = 1 (AppDefaults\\<app.exe>\\Runeon, read once when the first factory is prepared), the DXGI shim of 0105 wraps GetDisplayModeList() and GetDisplayModeList1() of the provider's outputs through the shared table slots, as 0105 does for the adapters. A list that has modes but none with an aspect ratio in (1.76, 1.79) gains 1280x720, 1366x768, 1600x900 and 1920x1080 where they fit both the output's desktop and the largest listed mode, each copied, with the new size, from the mode of that largest size with the highest refresh rate (the first listed on a tie) and inserted before the first larger mode, the provider's modes keeping their order. The count query, DXGI_ERROR_MORE_DATA and untouched outputs on failure follow the documented contract, and the last error of the provider's list call is kept; any other case calls the provider with the caller's arguments. Covers outputs sharing a table with those of the factory's adapters, including ones reached later; not other tables, D3D9, DirectDraw, EnumDisplaySettings, FindClosestMatchingMode or the display mode set for full screen. Independent implementation from the public DXGI documentation. Takes effect only where runeondxgi is installed as dxgi; on routes where DXMT or DXVK provide dxgi it does nothing. Without the policy no output is touched. Approved for development by the maintainer on 2026-11-30; admission pending review and a build. Keeps the string runeon-dxgi-wide-display-modes-1 in runeondxgi.dll so a launcher can tell this build supports the policy.",
+      "testStrategy": "tests/dxgi-wide-display-modes-check.py compiles the patched is_wide(), is_faster() and wide_mode_list() with a stub provider under AddressSanitizer and UndefinedBehaviorSanitizer: added sizes, their sorted insertion with the provider's order kept and inherited fields for both structure versions, the refresh rate chosen among several of the largest size (47 Hz first, fractions, zero denominators, values overflowing 32 bits, ties), the largest mode and a desktop exactly one added size as bounds, count query, exact, larger and too small buffers, a small desktop, and passthrough for lists with a 16:9 mode (1366x768 included), empty lists, provider failure and a NULL count. PE syntax check of driver.c with i686 and x86_64 MinGW against the patched tree. Not built, not run through Wine or a DXGI provider; vtable patching of outputs unverified.",
       "verification": [
         {
           "path": "dlls/runeondxgi/driver.c",
@@ -4973,6 +4973,11 @@
         {
           "path": "dlls/runeondxgi/driver.c",
           "contains": "if (wide_modes) OutputDebugStringA(\"runeon-dxgi-wide-display-modes-1\");",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/runeondxgi/driver.c",
+          "contains": "static BOOL is_faster(const DXGI_RATIONAL *a, const DXGI_RATIONAL *b)",
           "occurrences": 1
         }
       ]

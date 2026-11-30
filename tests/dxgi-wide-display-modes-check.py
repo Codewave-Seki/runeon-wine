@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """Compile the patched runeondxgi mode list filter against a stub output (0215).
 
-is_wide() and wide_mode_list() are taken from the patched
+is_wide(), is_faster() and wide_mode_list() are taken from the patched
 dlls/runeondxgi/driver.c and built with the system compiler, AddressSanitizer
 and UndefinedBehaviorSanitizer. A stub stands for the provider's
 GetDisplayModeList and GetOutputDesc. Cases: a list without a 16:9 mode
 gains the 16:9 sizes that fit both the desktop and its largest mode, copied
-from that mode and inserted before the first larger mode with the
-provider's order kept, for DXGI_MODE_DESC and DXGI_MODE_DESC1; the count query, an exact buffer, a
-larger one and one too small (DXGI_ERROR_MORE_DATA, count and buffer
-untouched); a list with any 16:9 mode (1366x768 included), an empty list, a
+from the fastest mode of that largest size and inserted before the first
+larger mode with the provider's order kept, for DXGI_MODE_DESC and
+DXGI_MODE_DESC1; the count query, an exact buffer, a larger one and one too
+small (DXGI_ERROR_MORE_DATA, count and buffer untouched); a list with any 16:9 mode (1366x768 included), an empty list, a
 failing provider and a NULL count are passed to the provider as given; a
-small desktop, a desktop exactly one added size and a largest mode smaller
-than the desktop gain only the sizes that fit. The last error left by the
+list whose largest size is listed at several refresh rates (47 Hz first,
+fractions, a zero denominator, values that overflow 32 bits) gives the
+fastest one, the first listed on a tie, and a later mode of the same area
+but another size is not taken; a small desktop, a desktop exactly one added
+size and a largest mode smaller than the desktop gain only the sizes that
+fit. The last error left by the
 provider's list call is kept. It does not run Wine, a DXGI provider or the
 vtable patching.
 """
@@ -161,6 +165,52 @@ static void check_wide(size_t size)
     assert(!memcmp(buffer + 4 * size, &mac[1], size));
 }
 
+/* The added sizes copy the largest size's fastest mode, modes[best]. */
+static void check_refresh(const DXGI_MODE_DESC1 *modes, UINT n, UINT best, size_t size)
+{
+    struct output output = {modes, n, size, S_OK, {0, 0, 2560, 1600}};
+    BYTE buffer[16 * sizeof(DXGI_MODE_DESC1)];
+    DXGI_MODE_DESC1 expect = modes[best];
+    UINT count = 16;
+
+    assert(wide_mode_list(&output, stub_list, 28, 0, &count, buffer, size) == S_OK && count == n + 4);
+    expect.Width = 1920;
+    expect.Height = 1080;
+    assert(!memcmp(buffer + 3 * size, &expect, size));
+    expect.Width = 1280;
+    expect.Height = 720;
+    assert(!memcmp(buffer, &expect, size));
+    assert(!memcmp(buffer + 4 * size, modes, size));
+}
+
+static void check_refresh_rates(size_t size)
+{
+    /* ScanlineOrdering tells modes of one rate apart */
+    static const DXGI_MODE_DESC1 rates[] =
+    {
+        {2560, 1600, {47, 1}, 28, 1}, {2560, 1600, {60000, 1001}, 28, 2}, {2560, 1600, {120, 1}, 28, 3},
+        {2560, 1600, {240, 2}, 28, 4}, {2560, 1600, {60, 1}, 28, 5},
+    };
+    static const DXGI_MODE_DESC1 zero[] =
+    {
+        {2560, 1600, {500, 0}, 28, 1}, {2560, 1600, {60, 1}, 28, 2}, {2560, 1600, {900, 0}, 28, 3},
+    };
+    static const DXGI_MODE_DESC1 wrap[] =
+    {
+        {2560, 1600, {0x10000000, 0x400000}, 28, 1}, {2560, 1600, {0x78000000, 0x1000000}, 28, 2},
+    };
+    /* the same area, but another size: the first stays, whatever its rate */
+    static const DXGI_MODE_DESC1 area[] =
+    {
+        {2560, 1600, {47, 1}, 28, 1}, {2048, 2000, {240, 1}, 28, 2},
+    };
+
+    check_refresh(rates, 5, 2, size);
+    check_refresh(zero, 3, 1, size);
+    check_refresh(wrap, 2, 1, size);
+    check_refresh(area, 2, 0, size);
+}
+
 /* Each case must reach the provider with the caller's arguments and return
  * exactly its result. */
 static void check_passthrough(const DXGI_MODE_DESC1 *modes, UINT n, HRESULT fail, UINT *count, int with_buffer)
@@ -188,6 +238,8 @@ int main(void)
     assert(!is_wide(1440, 900) && !is_wide(2560, 1600) && !is_wide(0, 0) && !is_wide(1, 0) && !is_wide(2048, 1152 + 20));
     check_wide(sizeof(DXGI_MODE_DESC));
     check_wide(sizeof(DXGI_MODE_DESC1));
+    check_refresh_rates(sizeof(DXGI_MODE_DESC));
+    check_refresh_rates(sizeof(DXGI_MODE_DESC1));
     check_passthrough(wide, 2, S_OK, &count, 0);
     check_passthrough(wide, 2, S_OK, &two, 1);
     check_passthrough(wide, 2, S_OK, &one, 1);
@@ -211,7 +263,7 @@ def main():
     if len(sys.argv) != 2:
         sys.exit('usage: dxgi-wide-display-modes-check.py PATCHED_WINE_SOURCE_ROOT')
     source = (Path(sys.argv[1]) / 'dlls/runeondxgi/driver.c').read_text()
-    body = extract(source, 'static BOOL is_wide(') + extract(source, 'static HRESULT wide_mode_list(')
+    body = extract(source, 'static BOOL is_wide(') + extract(source, 'static BOOL is_faster(') + extract(source, 'static HRESULT wide_mode_list(')
     with tempfile.TemporaryDirectory() as tmp:
         c = Path(tmp) / 'check.c'
         exe = Path(tmp) / 'check'
