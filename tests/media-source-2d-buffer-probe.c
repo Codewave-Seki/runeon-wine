@@ -12,7 +12,8 @@
  * the packed stride of mfplat's 2D buffer, must stay a plain buffer. For a 2D
  * buffer the linear view must match the rows read through Lock2D and the
  * contiguous length must equal the current length. Each frame's checksum is
- * printed; it must be the same in both modes. Does not cover other formats,
+ * printed; the 64x64 one must be the same in both modes. The 66x64 frame has
+ * row padding, and its checksum varied between runs on the unpatched source. Does not cover other formats,
  * audio streams, seeking or media type changes during playback. The AVI file
  * is deleted on exit. */
 #define COBJMACROS
