@@ -1807,3 +1807,54 @@ Patch set `cx26.3-wine11.0-runeon.44` also adds `patches/runeon/0214` after `021
 - A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.44` (tag on `6b5d443`) succeeded. Its runtime is in seed `2026.11.30`, released to Dev on 2026-11-30 and not in Production when this was written.
 - Done in the maintainer's Dev acceptance on 2026-11-30, on that seed: one program with this policy and one with only `MetalShaderCacheExpand`. Both ran normally.
 - Not done: other programs, a cache above 1 GiB in the new directory, missing Metal functions, a name with lone surrogates (APFS does not store one), other macOS versions and Intel Macs, where the policy has no effect.
+
+<a id="macgamefix-opt-in-policies"></a>
+
+## Opt-in policies after MacGameFix
+
+Patch set `cx26.3-wine11.0-runeon.45` adds `patches/runeon/0215`, `0216` and `0217` after `0214`. They are downstream changes, not WineHQ commits. Each is off unless `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon` holds its DWORD value 1; any other value or a failed lookup keeps the `.44` code path. None identifies a program. The maintainer approved their development on 2026-11-30; `0216` changes `ntdll`, which is ABI-sensitive. Admission waits for review and a complete build.
+
+### Sources
+
+- MacGameFix (`https://github.com/MathiasKowoll/MacGameFix`, commit `83c3130a4151818854c156a05a3c8bec79898664`) lists these problems. Its `fixes/` directory is GPL-3.0 and was not used.
+- `0215` is written from the public DXGI documentation.
+- `0216` adapts MacGameFix `engine/patches/0026-ntdll-dualstack-ipv4-options.patch` (LGPL-2.1-or-later).
+- `0217` adapts MacGameVideoFix `mgvf-0001` (`https://github.com/MathiasKowoll/MacGameVideoFix`, commit `f79433a9f8a32d223b9ead56b36e2646d4549054`, LGPL-2.1-or-later).
+- Results reported by those projects come from other bases and were not taken as evidence for this one.
+
+### `0215` DXGIWideDisplayModes (runeondxgi)
+
+- Need: some programs offer only 16:9 resolutions and fail when the DXGI mode list has none, as on many Mac panels.
+- Design: `0105` is unchanged. When a factory is prepared and the policy is on, `GetDisplayModeList()` and `GetDisplayModeList1()` are replaced in the provider's shared output tables, with the slot, lock and page protection handling of `0105`.
+- A list with modes but none with an aspect ratio in (1.76, 1.79) gains 1280x720, 1366x768, 1600x900 and 1920x1080 where they fit the output's desktop, copied from its largest mode with the new size. Any other list, and any failure while reading it, goes to the provider with the caller's arguments.
+- The count query, `DXGI_ERROR_MORE_DATA` with the count and buffer untouched, and the last error of the provider's call follow the documented contract.
+- Covered: outputs sharing a table with those of the factory's adapters, also when reached later (`EnumOutputs()`, `GetContainingOutput()`). Not covered: other tables, D3D9, DirectDraw, `EnumDisplaySettings()`, `FindClosestMatchingMode()`.
+- Limit: only the list changes. What the provider does when a program picks such a mode for full screen is not known.
+- Only programs that load the `0105` shim are reached.
+
+### `0216` DualStackIPv4Options (ntdll)
+
+- Defect, reproduced on the host: macOS fails every `IPPROTO_IP` option on an `AF_INET6` socket with `EINVAL`, with `IPV6_V6ONLY` 0 or 1 (native x86_64 program, macOS 27). Windows applies `IP_TTL` and `IP_DONTFRAGMENT` on a dual-stack socket to its IPv4 traffic. The unpatched `do_setsockopt()` passes the host call through, so the program sees `WSAEINVAL`.
+- Measured on the host: `IPV6_UNICAST_HOPS` 200 on a dual-stack socket gives IPv4-mapped datagrams a TTL of 200, and `IPV6_DONTFRAG` makes a large IPv4-mapped datagram fail with `EMSGSIZE`. An unset hop limit reads -1 while such datagrams carry the default TTL of 64.
+- Design: macOS only; only the IOCTLs of those two options; only after the IPv4 option failed with `EINVAL` and only when `IPV6_V6ONLY` reads 0. The policy is read at process start with the reader of `0157`; WoW64 and 64-bit processes share the Unix side.
+- Values follow the IPv4 option on an `AF_INET` socket on macOS: four bytes or more to set, fewer fail with `EINVAL`; a negative TTL keeps its low byte, where `IPV6_UNICAST_HOPS` treats -1 as a reset and rejects other negatives; above 255 fails; a read returns up to four bytes; an unset hop limit reads as `net.inet.ip.ttl`.
+- Buffers are checked with `virtual_check_buffer_for_read()` and `_for_write()` before they are copied. Every other case keeps the original error.
+- Differences from the source: multicast options are left out, value range and lengths follow the IPv4 option instead of passing the value through, and the policy makes it opt-in.
+- Known difference from Windows: the IPv6 options also apply to the socket's IPv6 traffic.
+
+### `0217` MediaSource2DBuffers (winegstreamer)
+
+- Defect: video samples of the media source carry buffers from `MFCreateMemoryBuffer()`, whose `QueryInterface()` in mfplat answers only `IMFMediaBuffer` and `IUnknown`. Windows gives 2D buffers.
+- Design: for a stream whose current type is NV12, YV12, I420, IYUV or YUY2, the buffer comes from `MFCreateMediaBufferFromMediaType()`. It is kept only when its contiguous length equals the parser's frame size, checked before `SetCurrentLength()` and the copy; otherwise a plain buffer is used as before.
+- Why the size check is enough: the parser offers GStreamer no video meta, so frames have GStreamer's default layout. For these formats that layout is never smaller than mfplat's packed linear view and has the same size only when strides and plane offsets match. The copy then fills the whole view, so no uninitialized byte is exposed and no fill is needed.
+- A sample sent before the parser follows a change of the current type fails the size check and keeps a plain buffer. Tokens, flushing and events are unchanged.
+- Corrected from the source: it set the current length before comparing sizes, so a frame larger than the 2D buffer failed instead of falling back; it accepted every format; it filled a larger view with black.
+- Cost: the linear view of a 2D buffer is copied once more when it is unlocked.
+
+### Validation
+
+- Patch application: `scripts/static-check.sh` and `scripts/integration-check.sh` pass for `.45`, with zero fuzz.
+- `0215`: `tests/dxgi-wide-display-modes-check.py` (run by the integration check) passes. Two mutations, keeping the list with a 16:9 mode and writing on `DXGI_ERROR_MORE_DATA`, make it fail.
+- Syntax checks only, no build: `driver.c` and `media_source.c` with i686 and x86_64 MinGW against the patched tree and generated headers; `socket.c` and `signal_x86_64.c` with clang for macOS x86_64. Linking was not checked.
+- Probes `tests/dual-stack-ipv4-options-probe.c` and `tests/media-source-2d-buffer-probe.c` build with both MinGW compilers.
+- Not done: a complete i386/x86_64 build, the probes against `.44` and `.45` runtimes, Wine's own tests, and any program. The `0217` defect is shown from the mfplat source, not reproduced with the probe.

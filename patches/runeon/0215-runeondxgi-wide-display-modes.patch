@@ -1,0 +1,248 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] runeondxgi: Add 16:9 display modes to a list without any, opt-in.
+
+Some programs offer only 16:9 resolutions and fail to start on a display
+whose DXGI mode list has none, as is common for Mac panels (16:10 and
+others). This adds an opt-in policy to the DXGI shim of 0105, read once
+when the first factory is prepared: HKCU\Software\Wine\AppDefaults\
+<app.exe>\Runeon, DWORD DXGIWideDisplayModes = 1. Any other value or a
+failed lookup leaves it off, and then no output is touched. It is never
+keyed on a program in Wine.
+
+With the policy on, IDXGIOutput::GetDisplayModeList() and
+IDXGIOutput1::GetDisplayModeList1() of the provider's outputs are wrapped
+the way 0105 wraps the adapters: the shared table slots are replaced once,
+under the same lock and page protection handling. The wrapper reads the
+provider's whole list first. Only if it has modes and none with an aspect
+ratio between 1.76 and 1.79 (exclusive; 1366x768 is 1.7786), it appends
+1280x720, 1366x768, 1600x900 and 1920x1080 where they fit the output's
+desktop size, each a copy of the largest listed mode (format, refresh
+rate, scanline order, scaling and stereo) with the new size. The count
+query, DXGI_ERROR_MORE_DATA for a buffer too small, and the rule that a
+failure writes neither the count nor the buffer follow the documented
+contract; the last error of the provider's list call is kept. In every
+other case, including any failure while reading, the provider is called
+with the caller's arguments and its result is returned as is.
+
+Covered: outputs that share a table with those enumerated from the
+factory's adapters when the factory is created, so outputs reached later
+through EnumOutputs() or a swap chain's GetContainingOutput() are
+included. Not covered: outputs with another table, D3D9, DirectDraw and
+EnumDisplaySettings(), FindClosestMatchingMode(), and what the provider
+does when such a mode is chosen for a full-screen swap chain: the display
+mode itself is not added.
+---
+--- a/dlls/runeondxgi/Makefile.in
++++ b/dlls/runeondxgi/Makefile.in
+@@ -1,3 +1,3 @@
+ MODULE = runeondxgi.dll
+-IMPORTS = setupapi uuid
++IMPORTS = advapi32 setupapi uuid
+ SOURCES = driver.c
+--- a/dlls/runeondxgi/driver.c
++++ b/dlls/runeondxgi/driver.c
+@@ -14,6 +14,7 @@
+ #include <devguid.h>
+ #include <devpropdef.h>
+ #include <stddef.h>
++#include <stdlib.h>
+ #include <wchar.h>
+ 
+ /* Wine's GPU LUID device property; see dlls/win32u/sysparams.c. */
+@@ -149,11 +150,180 @@
+     tables[table_count].original = (check_version_fn)*slot;
+     if (InterlockedCompareExchangePointer(slot, (void *)check_version,
+             (void *)tables[table_count].original) == (void *)tables[table_count].original) ++table_count;
++    VirtualProtect(slot, sizeof(*slot), protection, &ignored);
++done:
++    ReleaseSRWLockExclusive(&table_lock);
++}
++
++/* Optional DXGIWideDisplayModes: some programs offer only 16:9 resolutions and
++ * fail on a display whose mode list has none, as on many Mac panels. Read once
++ * from HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon, DWORD 1; anything
++ * else, or a failed lookup, leaves the mode lists untouched. */
++static INIT_ONCE wide_modes_once = INIT_ONCE_STATIC_INIT;
++static BOOL wide_modes;
++
++static BOOL CALLBACK read_wide_modes(INIT_ONCE *once, void *parameter, void **context)
++{
++    WCHAR path[MAX_PATH], key[MAX_PATH + 40], *name;
++    DWORD value = 0, size = sizeof(value), length;
++    (void)once; (void)parameter; (void)context;
++    length = GetModuleFileNameW(NULL, path, ARRAYSIZE(path));
++    if (!length || length >= ARRAYSIZE(path)) return TRUE;
++    name = wcsrchr(path, '\\');
++    name = name ? name + 1 : path;
++    lstrcpyW(key, L"Software\\Wine\\AppDefaults\\");
++    lstrcatW(key, name);
++    lstrcatW(key, L"\\Runeon");
++    wide_modes = !RegGetValueW(HKEY_CURRENT_USER, key, L"DXGIWideDisplayModes", RRF_RT_REG_DWORD,
++            NULL, &value, &size) && value == 1;
++    return TRUE;
++}
++
++struct hooked_slot { const void *table; void *original; };
++/* ponytail: bounded output tables, as for adapters. */
++static struct hooked_slot mode_lists[32], mode_lists1[32];
++static unsigned int mode_list_count, mode_list1_count;
++
++/* GetDisplayModeList and GetDisplayModeList1 differ only in the element type;
++ * DXGI_MODE_DESC1 starts with the fields of DXGI_MODE_DESC. */
++typedef HRESULT (WINAPI *mode_list_fn)(void *, DXGI_FORMAT, UINT, UINT *, void *);
++
++static mode_list_fn original_mode_list(const struct hooked_slot *slots, const unsigned int *count, const void *table)
++{
++    mode_list_fn original = NULL;
++    unsigned int i;
++    AcquireSRWLockShared(&table_lock);
++    for (i = 0; i < *count; ++i)
++        if (slots[i].table == table) { original = (mode_list_fn)slots[i].original; break; }
++    ReleaseSRWLockShared(&table_lock);
++    return original;
++}
++
++static BOOL is_wide(UINT width, UINT height)
++{
++    /* 16:9 within (1.76, 1.79); 1366x768 is 1.7786 */
++    return 100ull * width > 176ull * height && 100ull * width < 179ull * height;
++}
++
++static HRESULT wide_mode_list(IDXGIOutput *output, mode_list_fn original, DXGI_FORMAT format,
++        UINT flags, UINT *mode_count, void *modes, size_t size)
++{
++    static const SIZE sizes[] = {{1280, 720}, {1366, 768}, {1600, 900}, {1920, 1080}};
++    const DXGI_MODE_DESC *largest = NULL;
++    DXGI_OUTPUT_DESC desc;
++    UINT count = 0, i, added = 0;
++    BYTE *list = NULL;
++    DWORD error = 0;
++    HRESULT hr;
++
++    /* Read the whole list privately; the caller's count and buffer are only
++     * written once the result is known. */
++    if (mode_count && SUCCEEDED(original(output, format, flags, &count, NULL)) && count
++            && (list = calloc(count + ARRAYSIZE(sizes), size))
++            && SUCCEEDED(original(output, format, flags, &count, list)))
++    {
++        error = GetLastError();
++        for (i = 0; i < count; ++i)
++        {
++            const DXGI_MODE_DESC *mode = (const DXGI_MODE_DESC *)(list + i * size);
++            if (is_wide(mode->Width, mode->Height)) break;
++            if (!largest || (UINT64)mode->Width * mode->Height > (UINT64)largest->Width * largest->Height)
++                largest = mode;
++        }
++        if (i == count && largest && SUCCEEDED(IDXGIOutput_GetDesc(output, &desc)))
++            for (i = 0; i < ARRAYSIZE(sizes); ++i)
++            {
++                DXGI_MODE_DESC *mode = (DXGI_MODE_DESC *)(list + (count + added) * size);
++                if (sizes[i].cx > desc.DesktopCoordinates.right - desc.DesktopCoordinates.left
++                        || sizes[i].cy > desc.DesktopCoordinates.bottom - desc.DesktopCoordinates.top) continue;
++                memcpy(mode, largest, size);
++                mode->Width = sizes[i].cx;
++                mode->Height = sizes[i].cy;
++                ++added;
++            }
++    }
++    if (!added)
++    {
++        free(list);
++        return original(output, format, flags, mode_count, modes);
++    }
++    count += added;
++    if (!modes) hr = S_OK;
++    else if (*mode_count < count) hr = DXGI_ERROR_MORE_DATA;
++    else
++    {
++        memcpy(modes, list, count * size);
++        hr = S_OK;
++    }
++    if (hr == S_OK) *mode_count = count;
++    free(list);
++    SetLastError(error);
++    return hr;
++}
++
++static HRESULT WINAPI get_display_mode_list(IDXGIOutput *output, DXGI_FORMAT format, UINT flags,
++        UINT *mode_count, DXGI_MODE_DESC *modes)
++{
++    mode_list_fn original = original_mode_list(mode_lists, &mode_list_count, output->lpVtbl);
++    if (!original) return E_UNEXPECTED; /* Only registered tables can point here. */
++    return wide_mode_list(output, original, format, flags, mode_count, modes, sizeof(*modes));
++}
++
++static HRESULT WINAPI get_display_mode_list1(IDXGIOutput1 *output, DXGI_FORMAT format, UINT flags,
++        UINT *mode_count, DXGI_MODE_DESC1 *modes)
++{
++    mode_list_fn original = original_mode_list(mode_lists1, &mode_list1_count, output->lpVtbl);
++    if (!original) return E_UNEXPECTED;
++    return wide_mode_list((IDXGIOutput *)output, original, format, flags, mode_count, modes, sizeof(*modes));
++}
++
++/* Same as patch_adapter(), for one slot of an output table. */
++static void patch_slot(struct hooked_slot *slots, unsigned int *count, const void *table, size_t offset, void *hook)
++{
++    void **slot = (void **)((char *)table + offset);
++    HMODULE pinned;
++    DWORD protection, writable, ignored;
++    MEMORY_BASIC_INFORMATION memory;
++    unsigned int i;
++    AcquireSRWLockExclusive(&table_lock);
++    for (i = 0; i < *count; ++i) if (slots[i].table == table) goto done;
++    if (*count == ARRAYSIZE(mode_lists) || *slot == hook) goto done;
++    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
++            (const WCHAR *)hook, &pinned)) goto done;
++    if (!VirtualQuery(slot, &memory, sizeof(memory)) || memory.Protect & (PAGE_GUARD | PAGE_NOACCESS)) goto done;
++    writable = memory.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)
++            ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE;
++    writable |= memory.Protect & (PAGE_NOCACHE | PAGE_WRITECOMBINE);
++    if (!VirtualProtect(slot, sizeof(*slot), writable, &protection)) goto done;
++    slots[*count].table = table;
++    slots[*count].original = *slot;
++    if (InterlockedCompareExchangePointer(slot, hook, slots[*count].original) == slots[*count].original) ++*count;
+     VirtualProtect(slot, sizeof(*slot), protection, &ignored);
+ done:
+     ReleaseSRWLockExclusive(&table_lock);
+ }
+ 
++/* Outputs of one provider share their table, so outputs reached later, from
++ * EnumOutputs() or a swap chain's GetContainingOutput(), go through it too. */
++static void patch_outputs(IDXGIAdapter *adapter)
++{
++    IDXGIOutput *output;
++    IDXGIOutput1 *output1;
++    UINT index;
++    for (index = 0; SUCCEEDED(IDXGIAdapter_EnumOutputs(adapter, index, &output)); ++index)
++    {
++        patch_slot(mode_lists, &mode_list_count, output->lpVtbl,
++                offsetof(IDXGIOutputVtbl, GetDisplayModeList), (void *)get_display_mode_list);
++        if (SUCCEEDED(IDXGIOutput_QueryInterface(output, &IID_IDXGIOutput1, (void **)&output1)))
++        {
++            patch_slot(mode_lists1, &mode_list1_count, output1->lpVtbl,
++                    offsetof(IDXGIOutput1Vtbl, GetDisplayModeList1), (void *)get_display_mode_list1);
++            IDXGIOutput1_Release(output1);
++        }
++        IDXGIOutput_Release(output);
++    }
++}
++
+ static void prepare_factory(IUnknown *object)
+ {
+     static const IID *const interfaces[] = {&IID_IDXGIAdapter, &IID_IDXGIAdapter1,
+@@ -162,6 +332,7 @@
+     IDXGIAdapter *adapter;
+     UINT index, i;
+     if (!object || FAILED(IUnknown_QueryInterface(object, &IID_IDXGIFactory, (void **)&factory))) return;
++    InitOnceExecuteOnce(&wide_modes_once, read_wide_modes, NULL, NULL);
+     for (index = 0; SUCCEEDED(IDXGIFactory_EnumAdapters(factory, index, &adapter)); ++index)
+     {
+         for (i = 0; i < sizeof(interfaces) / sizeof(interfaces[0]); ++i)
+@@ -173,6 +344,7 @@
+                 IDXGIAdapter_Release(view);
+             }
+         }
++        if (wide_modes) patch_outputs(adapter);
+         IDXGIAdapter_Release(adapter);
+     }
+     IDXGIFactory_Release(factory);

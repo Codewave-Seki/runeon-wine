@@ -1,0 +1,207 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Apply IP_TTL and IP_DONTFRAGMENT to dual-stack sockets on macOS, opt-in.
+
+Windows applies IP_TTL and IP_DONTFRAGMENT on an AF_INET6 socket with
+IPV6_V6ONLY off to its IPv4 traffic. macOS fails every IPPROTO_IP option
+on an AF_INET6 socket with EINVAL, so the program gets WSAEINVAL, and a
+program that closes the socket on that error loses it.
+
+This adds an opt-in policy, read at process start with the reader of
+0157: HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon, DWORD
+DualStackIPv4Options = 1. Any other value or a failed lookup leaves it
+off, and then no code path changes. It is never keyed on a program in
+Wine. On macOS the WoW64 and 64-bit processes share the Unix side, so
+both are covered.
+
+With the policy on, and only on macOS, only for the IOCTLs behind IP_TTL
+and IP_DONTFRAGMENT, only after the host failed the IPv4 option with
+EINVAL, and only for a socket whose IPV6_V6ONLY reads 0 (an AF_INET6
+socket; an AF_INET one does not answer it), the IPv6 counterpart is set
+or read instead: IPV6_UNICAST_HOPS and IPV6_DONTFRAG. macOS applies them
+to the IPv4-mapped traffic. Lengths and values follow the IPv4 option on
+an AF_INET socket on macOS: four bytes or more to set, fewer is EINVAL;
+a negative TTL keeps its low byte, as IP_TTL does, where
+IPV6_UNICAST_HOPS would take -1 as a reset and reject the others; above
+255 is EINVAL; a read returns up to four bytes. A hop limit that was
+never set reads -1 and is reported as the system default TTL
+(net.inet.ip.ttl), which IPv4-mapped traffic carries. Buffers are checked
+before they are copied. Every other case keeps the original error.
+Multicast options are not changed.
+
+Known difference from Windows: the IPv6 options also apply to the
+socket's IPv6 traffic, which the IPv4 option does not touch on Windows.
+
+Based on MacGameFix engine/patches/0026-ntdll-dualstack-ipv4-options.patch
+(commit 83c3130a4151818854c156a05a3c8bec79898664,
+https://github.com/MathiasKowoll/MacGameFix, LGPL-2.1-or-later), reduced
+to these two options, made opt-in, and changed to keep the IPv4 option's
+value range and lengths.
+---
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -1192,6 +1192,8 @@
+     {'M','e','t','a','l','S','h','a','d','e','r','C','a','c','h','e','E','x','p','a','n','d',0};
+ static const WCHAR metal_shader_cache_own_directoryW[] =
+     {'M','e','t','a','l','S','h','a','d','e','r','C','a','c','h','e','O','w','n','D','i','r','e','c','t','o','r','y',0};
++static const WCHAR dual_stack_ipv4_optionsW[] =
++    {'D','u','a','l','S','t','a','c','k','I','P','v','4','O','p','t','i','o','n','s',0};
+ static const WCHAR d3dmetal_report_nvidiaW[] =
+     {'D','3','D','M','e','t','a','l','R','e','p','o','r','t','N','V','I','D','I','A',0};
+ 
+@@ -3781,6 +3783,8 @@
+         metal_shader_cache_path();
+     /* before D3DMetal is loaded; it reads the variables when an adapter is created */
+     d3dmetal_adapter_policy();
++    /* see use_dual_stack_option() */
++    dual_stack_ipv4_options = runeon_app_policy( dual_stack_ipv4_optionsW );
+     {
+         const char *env = getenv( "WINE_CRASH_ON_FOREIGN_FAULTS" );
+         crash_on_foreign_faults = env && !strcmp( env, "1" );
+--- a/dlls/ntdll/unix/socket.c
++++ b/dlls/ntdll/unix/socket.c
+@@ -29,6 +29,9 @@
+ #include <sys/socket.h>
+ #include <sys/ioctl.h>
+ #include <unistd.h>
++#ifdef __APPLE__
++# include <sys/sysctl.h>
++#endif
+ #ifdef HAVE_IFADDRS_H
+ # include <ifaddrs.h>
+ #endif
+@@ -1551,8 +1554,86 @@
+     if (wait_handle) status = wait_async( wait_handle, options & FILE_SYNCHRONOUS_IO_ALERT );
+     return status;
+ }
++
++
++#ifdef __APPLE__
++
++BOOL dual_stack_ipv4_options = FALSE;  /* DualStackIPv4Options, see runeon_app_policy() */
+ 
++static int get_dual_stack_option( int option )
++{
++    if (option == IP_TTL) return IPV6_UNICAST_HOPS;
++#if defined(IP_DONTFRAG) && defined(IPV6_DONTFRAG)
++    if (option == IP_DONTFRAG) return IPV6_DONTFRAG;
++#endif
++    return -1;
++}
+ 
++/* Windows applies IP_TTL and IP_DONTFRAGMENT on a dual-stack AF_INET6 socket to
++ * its IPv4 traffic; macOS fails IPPROTO_IP options on any AF_INET6 socket with
++ * EINVAL. With the opt-in policy, on a socket whose IPV6_V6ONLY reads 0 (only an
++ * AF_INET6 socket answers it), the IPv6 counterpart is used instead: macOS
++ * applies it to the IPv4-mapped traffic, and to the IPv6 traffic too, which the
++ * IPv4 option does not on Windows. Called after the IPv4 option failed; any
++ * other case keeps that error. Lengths and values behave as the IPv4 option does
++ * on an AF_INET socket on macOS. */
++static BOOL use_dual_stack_option( int fd, int level, int option )
++{
++    int v6only;
++    socklen_t len = sizeof(v6only);
++
++    if (!dual_stack_ipv4_options || errno != EINVAL || level != IPPROTO_IP) return FALSE;
++    if (get_dual_stack_option( option ) != -1 &&
++        !getsockopt( fd, IPPROTO_IPV6, IPV6_V6ONLY, &v6only, &len ) && !v6only) return TRUE;
++    errno = EINVAL;
++    return FALSE;
++}
++
++static int getsockopt_dual_stack( int fd, int option, void *optval, socklen_t *optlen )
++{
++    int value;
++    socklen_t len = sizeof(value);
++
++    if (getsockopt( fd, IPPROTO_IPV6, get_dual_stack_option( option ), &value, &len )) return -1;
++    if (option == IP_TTL && value < 0)  /* not set: the system default */
++    {
++        size_t size = sizeof(value);
++        if (sysctlbyname( "net.inet.ip.ttl", &value, &size, NULL, 0 )) return -1;
++    }
++    *optlen = min( *optlen, sizeof(value) );
++    if (!virtual_check_buffer_for_write( optval, *optlen ))
++    {
++        errno = EFAULT;
++        return -1;
++    }
++    memcpy( optval, &value, *optlen );
++    return 0;
++}
++
++static int setsockopt_dual_stack( int fd, int option, const void *optval, socklen_t optlen )
++{
++    int value;
++
++    if (optlen < sizeof(value))
++    {
++        errno = EINVAL;
++        return -1;
++    }
++    if (!virtual_check_buffer_for_read( optval, sizeof(value) ))
++    {
++        errno = EFAULT;
++        return -1;
++    }
++    memcpy( &value, optval, sizeof(value) );
++    /* the IPv4 option keeps the low byte; IPV6_UNICAST_HOPS takes -1 as a reset
++     * that leaves another limit on the IPv4 traffic, and rejects the others */
++    if (option == IP_TTL && value < 0) value &= 0xff;
++    return setsockopt( fd, IPPROTO_IPV6, get_dual_stack_option( option ), &value, sizeof(value) );
++}
++
++#endif  /* __APPLE__ */
++
++
+ static NTSTATUS do_getsockopt( HANDLE handle, IO_STATUS_BLOCK *io, int level,
+                                int option, void *out_buffer, ULONG out_size )
+ {
+@@ -1565,6 +1646,13 @@
+         return status;
+ 
+     ret = getsockopt( fd, level, option, out_buffer, &len );
++#ifdef __APPLE__
++    if (ret && use_dual_stack_option( fd, level, option ))
++    {
++        len = out_size;
++        ret = getsockopt_dual_stack( fd, option, out_buffer, &len );
++    }
++#endif
+     if (needs_close) close( fd );
+     if (ret) return sock_errno_to_status( errno );
+     if (io)
+@@ -1587,6 +1675,10 @@
+         return status;
+ 
+     ret = setsockopt( fd, level, option, optval, optlen );
++#ifdef __APPLE__
++    if (ret && use_dual_stack_option( fd, level, option ))
++        ret = setsockopt_dual_stack( fd, option, optval, optlen );
++#endif
+     if (needs_close) close( fd );
+     if (ret) return sock_errno_to_status( errno );
+     if (io) io->Status = STATUS_SUCCESS;
+@@ -2141,6 +2233,13 @@
+ 
+ #ifdef IP_DONTFRAG
+             ret = getsockopt( fd, IPPROTO_IP, IP_DONTFRAG, out_buffer, &len );
++#ifdef __APPLE__
++            if (ret && use_dual_stack_option( fd, IPPROTO_IP, IP_DONTFRAG ))
++            {
++                len = out_size;
++                ret = getsockopt_dual_stack( fd, IP_DONTFRAG, out_buffer, &len );
++            }
++#endif
+ #elif defined(IP_MTU_DISCOVER) && defined(IP_PMTUDISC_DONT)
+             {
+                 int value;
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -215,6 +215,7 @@
+ extern struct _KUSER_SHARED_DATA *user_shared_data;
+ 
+ extern BOOL simulate_writecopy;
++extern BOOL dual_stack_ipv4_options;
+ 
+ extern void init_environment(void);
+ extern void init_startup_info(void);

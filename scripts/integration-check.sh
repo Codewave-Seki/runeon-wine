@@ -101,6 +101,13 @@ if grep -Fqx 'patches/runeon/0210-server-sample-tcp-state-once.patch' "$series_f
     || die "TCP connection table check failed"
 fi
 
+# The runeondxgi wide display mode filter (0215) is checked from the patched
+# functions.
+if grep -Fqx 'patches/runeon/0215-runeondxgi-wide-display-modes.patch' "$series_file"; then
+  python3 "$script_dir/../tests/dxgi-wide-display-modes-check.py" "$candidate_root" >/dev/null \
+    || die "DXGI wide display mode check failed"
+fi
+
 if "$script_dir/apply-series.sh" "$candidate_root" >"$temp_root/reapply.stdout" 2>"$temp_root/reapply.stderr"; then
   die "a second patch application unexpectedly succeeded"
 fi
