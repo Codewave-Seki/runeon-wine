@@ -1777,6 +1777,7 @@ Patch set `cx26.3-wine11.0-runeon.44` also adds `patches/runeon/0214` after `021
 - Instances of the same program in the same prefix still share one directory. Directories are not removed with a program.
 - Both functions are undocumented; if they disappear the marker is `unavailable` and nothing changes.
 - The per-program lookup is by the name the program was started with, as for the other policies, so a short name does not match it.
+- Keep the directory scheme and the runtime location stable. On macOS 27.0.1, the key of Metal's library layer (MSL source to library) includes the length of the cache directory path and the length of the process's main bundle directory, in addition to the source and the compile options. Only the length counts, not the characters. Code signature, cdhash and LC_UUID are not part of the key. So a change in the length of either path makes every library entry miss once. The function layer (AIR to GPU code) still hits, so the cost is one front-end recompile plus a second copy of the library entries toward the cap. This was reproduced with a standalone probe that sets the path with the same private call (2026-11-30), not inside Wine itself. Any change to this naming scheme, or to where the runtime is installed, must accept that cost for every user.
 
 ### Validation
 
