@@ -11,7 +11,7 @@ Runeon Wine 是 Runeon Steam Baseline runtime 的公开源码维护仓库，包�
 - CodeWeavers 源码：`crossover-sources-26.3.0.tar.gz`，Wine `11.0`，固定于 [`base/crossover-26.3-wine-11.0.json`](base/crossover-26.3-wine-11.0.json)
 <!-- release-facts:current-patch-set -->
 - 当前正式源码：[`cx26.3-wine11.0-runeon.45`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.45)，对应 seed `2026.11.30.1`（App `>=1.16 (42)`）。定义见 [`patchsets/cx26.3-wine11.0-runeon.45`](patchsets/cx26.3-wine11.0-runeon.45/manifest.json)
-- 上游审查范围：完整审计至 `wine-11.15`，筛选回移至 `wine-11.22`；见 [MAINTENANCE.md](MAINTENANCE.md#review-records)
+- 上游审查范围：完整审计至 `wine-11.15`，筛选回移至 `wine-11.23`；见 [MAINTENANCE.md](MAINTENANCE.md#review-records)
 
 ## 仓库结构
 
