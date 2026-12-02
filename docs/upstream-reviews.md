@@ -1981,6 +1981,8 @@ Apart from the five taken, these were left out:
 | `b1090a3e3b`, `b14b7782b2` | winemac.drv | Fix the display mode emulation backing size and the view selection order of the post-11.0 OpenGL client surface code (Wine-Bug 60736); the base selects views through its own `make_context_current()` with the client rect. |
 | `9df43df01b`, `8ab94a97e6`, `7500e105b1`, `caded8fea7` | winemac.drv | Move key repeat and focus events to wineserver: features. |
 | `433ffc868d`, `0a6a0dcb02`, `0e367b9393` | ntdll, server | `433ffc868d` changes the Mach message that sends the task port to wineserver (a protocol change) and does not apply; the other two correct return types without a stated defect. |
+| `71a073df52` | server | `scale_dpi()` multiplies a negative coordinate by an unsigned DPI, so a minimised window's -32000 position becomes a huge value when the two DPIs differ. The defect is in the base, but its variables are named `dpi_to`/`dpi_from` there, so the commit does not apply without fuzz; not taken. |
+| `c18d47f2ba` | server | Sets the user SID as owner of the admin token, as Windows does. A Windows-alignment change to token defaults with no reported crash or failure in Steam, launchers or games; not taken. |
 | `1e722e8d7e`, `d19584777d`, window style helpers | server | Fix `8bc4cedf9d` or build on server window style and DPI work the base does not carry. |
 
 `e99b39490d` (wined3d, graphics rule) turns `GL_FRAMEBUFFER_SRGB` off in FBO blits except for an sRGB multisample resolve. It applies, but changes the colours of every OpenGL blit, and its tests come with the swapchain render target view series that is not carried; it is left for an individual decision.
