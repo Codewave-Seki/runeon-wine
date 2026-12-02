@@ -1,14 +1,16 @@
 From: Wine upstream contributors (see commit list)
 Subject: [PATCH] Backport targeted Wine 11.23 fixes.
 
-Squashed backport of 24 WineHQ commits first released in wine-11.23.
+Squashed backport of 25 WineHQ commits first released in wine-11.23.
 Applied in upstream order on top of cx26.3-wine11.0-runeon.46 patches
 0001-0218, each without fuzz or offset. Test-only hunks are omitted.
 ae5f898045 and e93c13bec0 (win32u) and 77f392c000 (ntdll) are carried
 under the Windows-behaviour exception for ntdll, win32u and server.
 e93c13bec0 also removes the icon bitmap deletes from winex11.drv,
 which win32u now does for every driver. Production code is identical
-to upstream.
+to upstream except in 42725cb373: its declaration line keeps the
+variable f, which the base's shared Format 6 and 10 cmap case still
+uses because the upstream Format 10 change 2b3e3d7666 is not carried.
 
   175e0bf743 Eric Pouech: cmd: Correctly close handle.
   6cc3e636ce Conor McCarthy: mf/session: Delay sample requests on the source stream until the stream is initialised.
@@ -34,6 +36,7 @@ to upstream.
   886be994b0 Alistair Leslie-Hughes: rtworkq: Handle memory failure in alloc_work_item.
   5b16f56ccd Alistair Leslie-Hughes: rtworkq: Don't assign output on failure in RtwqAddPeriodicCallback.
   77f392c000 Paul Gofman: ntdll: Fix message length handling in wow64_translate_control().
+  42725cb373 Nikolay Sivov: dwrite/opentype: Improve Format 4 CMAP validation.
 
 diff --git a/dlls/dinput/dinput_main.c b/dlls/dinput/dinput_main.c
 --- a/dlls/dinput/dinput_main.c
@@ -294,6 +297,51 @@ diff --git a/dlls/dwrite/main.c b/dlls/dwrite/main.c
      return create_renderingparams(gamma, contrast, grayscale_contrast, cleartype_level, pixel_geometry, rendering_mode,
          gridfit_mode, params);
  }
+diff --git a/dlls/dwrite/opentype.c b/dlls/dwrite/opentype.c
+--- a/dlls/dwrite/opentype.c
++++ b/dlls/dwrite/opentype.c
+@@ -1830,8 +1830,8 @@ void dwrite_cmap_init(struct dwrite_cmap *cmap, IDWriteFontFile *file, unsigned
+         { 0, 1 },
+         { 0, 0 },
+     };
++    unsigned int length, offset, array_offset, format, count, f, i, num_records;
+     const struct cmap_encoding_record *records, *found_record = NULL;
+-    unsigned int length, offset, format, count, f, i, num_records;
+     struct file_stream_desc stream_desc;
+     struct dwrite_fonttable table;
+     const UINT16 *pair = NULL;
+@@ -1887,12 +1887,28 @@ void dwrite_cmap_init(struct dwrite_cmap *cmap, IDWriteFontFile *file, unsigned
+         case 4:
+             length = table_read_be_word(&table, offset + 2);
+             cmap->u.format4.seg_count = count = table_read_be_word(&table, offset + 6) / 2;
+-            cmap->u.format4.ends = table_read_ensure(&table, offset + 14, count * 2);
++
++            /* The glyph id array section is optional, so make sure that fixed part of
++               the data is accessible, leaving glyph data as a remainder. */
++
++            array_offset = 16 + 8 * count;
++            if (!table_read_ensure(&table, offset, array_offset))
++                break;
++            if (!table_read_ensure(&table, offset, length))
++                break;
++
++            cmap->u.format4.ends = (const UINT16 *)(table.data + offset + 14);
+             cmap->u.format4.starts = cmap->u.format4.ends + count + 1;
+             cmap->u.format4.id_delta = cmap->u.format4.starts + count;
+             cmap->u.format4.id_range_offset = cmap->u.format4.id_delta + count;
+-            cmap->u.format4.glyph_id_array = cmap->data = cmap->u.format4.id_range_offset + count;
+-            cmap->u.format4.glyph_id_array_len = (length - 16 - 8 * count) / 2;
++
++            if (length > array_offset)
++            {
++                cmap->u.format4.glyph_id_array_len = (length - array_offset) / 2;
++                cmap->u.format4.glyph_id_array = table_read_ensure(&table, offset + array_offset, length - array_offset);
++            }
++            cmap->data = cmap;
++
+             cmap->get_glyph = opentype_cmap_format4_get_glyph;
+             cmap->get_ranges = opentype_cmap_format4_get_ranges;
+             break;
 diff --git a/dlls/gdi32/dc.c b/dlls/gdi32/dc.c
 --- a/dlls/gdi32/dc.c
 +++ b/dlls/gdi32/dc.c
