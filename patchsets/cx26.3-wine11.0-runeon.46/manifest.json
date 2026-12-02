@@ -5164,6 +5164,30 @@
           "contains": "    return ((__int64)val * dpi_to - (dpi_from / 2)) / dpi_from;"
         }
       ]
+    },
+    {
+      "order": 250,
+      "path": "patches/runeon/0220-msvcrt-strerror-s.patch",
+      "sha256": "3c845bf47ce6ab4fe100fbc20afb3067aef602c4f4692bcf0e2ab668a929c317",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "Implements _strerror_s, which Windows' CRT provides and Wine only stubbed in msvcr80 to msvcr120 and ucrtbase (also _o__strerror_s), so any caller aborted. The message is the one _strerror() and __wcserror_s() build: the caller's string and \": \" when it is not empty, the CRT message for the current errno (out of range uses the last entry, as they do) and a newline. A NULL buffer or a zero size goes through the invalid parameter handler and returns EINVAL; a message that does not fit is truncated and 0 is returned, as strerror_s() already does. Adds the declaration to string.h. Windows-behaviour fix with no opt-in; it identifies no process. msvcrt.dll, other CRT functions, the unix call table and the server protocol are unchanged.",
+      "testStrategy": "A test in dlls/ucrtbase/tests/misc.c checks the message without a string, with an empty string and with a prefix, truncation into an 8-byte buffer, and EINVAL with the invalid parameter handler for a NULL buffer and a zero size. errno.c and the test pass a MinGW syntax check for i386 and x86_64; a complete i386/x86_64 build and the test run are required before tagging. The truncation result was taken from Microsoft's documentation and has not been measured on Windows.",
+      "verification": [
+        {
+          "path": "dlls/msvcrt/errno.c",
+          "contains": "int CDECL _strerror_s(char *buffer, size_t nc, const char *str)"
+        },
+        {
+          "path": "dlls/msvcr80/msvcr80.spec",
+          "contains": "@ cdecl _strerror_s(ptr long str)"
+        },
+        {
+          "path": "dlls/ucrtbase/ucrtbase.spec",
+          "contains": "@ cdecl _o__strerror_s(ptr long str) _strerror_s"
+        }
+      ]
     }
   ],
   "targetedReview": {
