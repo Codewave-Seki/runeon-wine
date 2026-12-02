@@ -5168,7 +5168,7 @@
     {
       "order": 250,
       "path": "patches/runeon/0220-msvcrt-strerror-s.patch",
-      "sha256": "3c845bf47ce6ab4fe100fbc20afb3067aef602c4f4692bcf0e2ab668a929c317",
+      "sha256": "9350177041579e721f47ff36880aad70b226ccc982d1a92b3999231dd654f7c7",
       "kind": "runeon-product",
       "status": "active",
       "risk": "low",
