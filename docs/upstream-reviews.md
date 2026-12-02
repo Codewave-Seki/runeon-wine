@@ -1870,7 +1870,7 @@ Each keeps a fixed string in its built module so a launcher can tell a build sup
 
 ## Opt-in MoltenVK depth bounds and cull distance policy
 
-Patch set `cx26.3-wine11.0-runeon.46` adds `patches/runeon/0218` after `0217`. It is a downstream change, not a WineHQ commit, in `ntdll`, which is ABI-sensitive; it changes no unix-call table, wineserver protocol or shared structure. Maintainer approval for admission is pending.
+Patch set `cx26.3-wine11.0-runeon.46` adds `patches/runeon/0218` after `0217`. It is a downstream change, not a WineHQ commit, in `ntdll`, which is ABI-sensitive; it changes no unix-call table, wineserver protocol or shared structure. The maintainer approved its admission on 2026-12-02.
 
 ### Defect
 
