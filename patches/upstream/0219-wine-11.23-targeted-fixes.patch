@@ -1,18 +1,26 @@
 From: Wine upstream contributors (see commit list)
 Subject: [PATCH] Backport targeted Wine 11.23 fixes.
 
-Squashed backport of 25 WineHQ commits first released in wine-11.23.
+Squashed backport of 27 WineHQ commits first released in wine-11.23.
 Applied in upstream order on top of cx26.3-wine11.0-runeon.46 patches
-0001-0218, each without fuzz or offset. Test-only hunks are omitted.
-ae5f898045 and e93c13bec0 (win32u) and 77f392c000 (ntdll) are carried
-under the Windows-behaviour exception for ntdll, win32u and server.
-e93c13bec0 also removes the icon bitmap deletes from winex11.drv,
-which win32u now does for every driver. Production code is identical
-to upstream except in 42725cb373: its declaration line keeps the
-variable f, which the base's shared Format 6 and 10 cmap case still
-uses because the upstream Format 10 change 2b3e3d7666 is not carried.
+0001-0218, each without fuzz (with line offsets). Test-only hunks are
+omitted. ae5f898045 and e93c13bec0 (win32u) and 77f392c000 (ntdll)
+are carried under the Windows-behaviour exception for ntdll, win32u
+and server. 7e6e4d3709 (wow64) and 71a073df52 (server) were approved
+individually by the maintainer on 2026-12-03. e93c13bec0 also removes
+the icon bitmap deletes from winex11.drv, which win32u now does for
+every driver.
+
+Production code is identical to upstream except in two adapted
+commits. 42725cb373: its declaration line keeps the variable f, which
+the base's shared Format 6 and 10 cmap case still uses because the
+upstream Format 10 change 2b3e3d7666 is not carried. 71a073df52: the
+base's scale_dpi() uses its parameters dpi_to and dpi_from directly
+instead of the local num and den, so the same cast to __int64 is
+applied to val * dpi_to.
 
   175e0bf743 Eric Pouech: cmd: Correctly close handle.
+  7e6e4d3709 Elizabeth Figura: wow64: Allocate at least sizeof( FILE_RENAME_INFORMATION ).
   6cc3e636ce Conor McCarthy: mf/session: Delay sample requests on the source stream until the stream is initialised.
   ee03f52722 Alistair Leslie-Hughes: odbccp32: Avoid possible overflow for UsageCount.
   97027f879b Alistair Leslie-Hughes: odbccp32: Avoid possible overflow when writing registry data.
@@ -27,6 +35,7 @@ uses because the upstream Format 10 change 2b3e3d7666 is not carried.
   eb76babec3 Nikolay Sivov: dwrite/layout: Fix possible use-after-free on failure.
   ad1748e15d Nikolay Sivov: dwrite: Validate rendering mode argument in CreateCustomRenderingParams().
   ae5f898045 Octavia Togami: win32u: Don't wait for the window's thread in FlashWindowEx().
+  71a073df52 Rémi Bernon: server: Cast value to __int64 to avoid unsigned promotion.
   4f9fccac48 Nikolay Sivov: gdi32: Fix allocation size for the EMRI_DEVMODE handler.
   8597bca23e Nikolay Sivov: gdi32: Fix SetTextCharacterExtra() return value on failure.
   e93c13bec0 Rémi Bernon: win32u: Avoid leaking GDI handles when setting window icons.
@@ -580,6 +589,18 @@ diff --git a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
      NtGdiDeleteObjectApp( hDC );
  
      if (data->icon_pixmap) XFreePixmap( gdi_display, data->icon_pixmap );
+diff --git a/dlls/wow64/file.c b/dlls/wow64/file.c
+--- a/dlls/wow64/file.c
++++ b/dlls/wow64/file.c
+@@ -843,7 +843,7 @@ NTSTATUS WINAPI wow64_NtSetInformationFile( UINT *args )
+             name.Length = info32->FileNameLength;
+             InitializeObjectAttributes( &attr, &name, 0, LongToHandle( info32->RootDirectory ), 0 );
+             get_file_redirect( &attr );
+-            size = offsetof( FILE_RENAME_INFORMATION, FileName[name.Length/sizeof(WCHAR)] );
++            size = max( sizeof(*info), offsetof( FILE_RENAME_INFORMATION, FileName[name.Length/sizeof(WCHAR)] ));
+             info = Wow64AllocateTemp( size );
+             info->Flags           = info32->Flags;
+             info->RootDirectory   = attr.RootDirectory;
 diff --git a/libs/ldap/libldap/init.c b/libs/ldap/libldap/init.c
 --- a/libs/ldap/libldap/init.c
 +++ b/libs/ldap/libldap/init.c
@@ -646,3 +667,15 @@ diff --git a/programs/wineboot/wineboot.c b/programs/wineboot/wineboot.c
  
      if (!dllcache)
      {
+diff --git a/server/user.h b/server/user.h
+--- a/server/user.h
++++ b/server/user.h
+@@ -233,7 +233,7 @@ static inline int point_in_rect( const struct rectangle *rect, int x, int y )
+ static inline int scale_dpi( int val, unsigned int dpi_from, unsigned int dpi_to )
+ {
+     if (val >= 0) return (val * dpi_to + (dpi_from / 2)) / dpi_from;
+-    return (val * dpi_to - (dpi_from / 2)) / dpi_from;
++    return ((__int64)val * dpi_to - (dpi_from / 2)) / dpi_from;
+ }
+ 
+ static inline void scale_dpi_rect( struct rectangle *rect, unsigned int dpi_from, unsigned int dpi_to )

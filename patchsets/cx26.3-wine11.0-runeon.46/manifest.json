@@ -5085,13 +5085,14 @@
     {
       "order": 249,
       "path": "patches/upstream/0219-wine-11.23-targeted-fixes.patch",
-      "sha256": "aab06793a2a624940922a00e0a1883c9bd433467be6d97be754174e5bc849510",
+      "sha256": "2234404f620c3938fac51c4a476c8fd1eaa144d55a0e6523c41f1f460baba34b",
       "kind": "upstream-backport",
       "status": "active",
       "risk": "medium",
       "firstWineRelease": "wine-11.23",
       "upstreamCommits": [
         "175e0bf743b056d3a10997ee8338be45135c88ac",
+        "7e6e4d3709c18afd9f84b8524bedba11c5985aed",
         "6cc3e636ce697b63cec843bfd9eac46b38bf3c2d",
         "ee03f52722993304d6332b9f441197ed8004ab6d",
         "97027f879ba9a36dbe594720d4710818536e5433",
@@ -5106,6 +5107,7 @@
         "eb76babec355d8d760244e5e25caa32e6b66c316",
         "ad1748e15de9a5467c4d455d941f9ebeb3b62a65",
         "ae5f89804555fd9e6b86fff9ff0b35ca7a84cf7c",
+        "71a073df529677e788edf5d9fa73459b20d6473c",
         "4f9fccac483fbdf1ea61b07b73b8ad656bb3cd64",
         "8597bca23e54575dd3b4e5286fa4836d72fbcc48",
         "e93c13bec0813d37907ab6cfd27f7d113de9718f",
@@ -5117,9 +5119,9 @@
         "77f392c00077b0af1b55ee1d0060f55ce42eba81",
         "42725cb3733c36fb657555f7631d0386830f54b6"
       ],
-      "adaptation": "One declaration line differs from upstream: 42725cb373 adds array_offset to the dwrite_cmap_init() declaration that upstream's 2b3e3d7666 had already stripped of f; the base's shared Format 6 and 10 case still uses f because 2b3e3d7666 is not carried, so the adapted line keeps it. The fix itself is unchanged.",
-      "summary": "Squashed fixes for DLLs used by Steam, launchers, installers and games: 25 commits first released in wine-11.23. Crash, memory-safety, leak, hang and error-path fixes in dwrite (font file stream reads ending at the last byte failed, colour glyph enumerator failure paths, a layout use-after-free, an EUDC collection leak, QueryInterface results, rendering mode validation, and Format 4 cmap validation, whose segment arrays were used without checking that the table holds them and whose short length underflowed the glyph array size), mf (a sample request made before the source stream existed dereferenced NULL), rtworkq, odbccp32 (an unbounded copy into a fixed buffer and a usage count underflow), gdi32 (the EMF spool devmode array grew by bytes instead of entries), cmd (a find handle closed with CloseHandle), wineboot, and wldap32 (unloading it called WSACleanup() without a matching WSAStartup(), dropping the program's own Winsock reference). dinput, under the input rule, no longer lets non-queued messages reach a window procedure while Acquire() waits for its input thread. Under the Windows-behaviour exception for ntdll, win32u and server: ae5f898045 (win32u) stops FlashWindowEx() waiting for the window's thread, which deadlocked when that thread waited on the caller; e93c13bec0 (win32u) frees the icon bitmaps passed to the driver, which leaked on drivers that do not take them, winemac.drv included, and drops winex11.drv's own frees; 77f392c000 (ntdll) copies each WoW64 control message by its payload size instead of the 64-bit message length, which read past the 64-bit message and rejected control data that fitted the 32-bit buffer. None changes a unix-call or server protocol, an export or a structure shared between modules. The ANSI LB_GETTEXT/CB_GETLBTEXT conversion (fb62d785f3, b8e488d8d8) and the cmap Format 10 change (2b3e3d7666) were reviewed and left out. Feature series, behaviour changes and other ABI-sensitive commits are excluded; see docs/upstream-reviews.md#backports-11.23-sweep.",
-      "testStrategy": "Every commit applies in upstream order without fuzz or offset on top of patches 0001-0218, 42725cb373 with its adapted declaration line; the defect each fixes was confirmed in the base source. A complete i386/x86_64 WoW64 build of the other 24 commits passes, and dwrite builds for both architectures with 42725cb373, which has no upstream test. Wine's tests for the affected modules, with the commits' own test hunks, were run on runtimes built with and without this patch; see docs/upstream-reviews.md#backports-11.23-sweep. Product acceptance is required before tagging. Upstream test hunks are omitted.",
+      "adaptation": "Two commits differ from upstream by one line each; the fixes themselves are unchanged. 42725cb373 adds array_offset to the dwrite_cmap_init() declaration that upstream's 2b3e3d7666 had already stripped of f; the base's shared Format 6 and 10 case still uses f because 2b3e3d7666 is not carried, so the adapted line keeps it. 71a073df52: the base's scale_dpi() uses its parameters dpi_to and dpi_from directly instead of the locals num and den, so the line reads ((__int64)val * dpi_to - (dpi_from / 2)) / dpi_from, the same cast and arithmetic as upstream.",
+      "summary": "Squashed fixes for DLLs used by Steam, launchers, installers and games: 27 commits first released in wine-11.23. Crash, memory-safety, leak, hang and error-path fixes in dwrite (font file stream reads ending at the last byte failed, colour glyph enumerator failure paths, a layout use-after-free, an EUDC collection leak, QueryInterface results, rendering mode validation, and Format 4 cmap validation, whose segment arrays were used without checking that the table holds them and whose short length underflowed the glyph array size), mf (a sample request made before the source stream existed dereferenced NULL), rtworkq, odbccp32 (an unbounded copy into a fixed buffer and a usage count underflow), gdi32 (the EMF spool devmode array grew by bytes instead of entries), cmd (a find handle closed with CloseHandle), wineboot, and wldap32 (unloading it called WSACleanup() without a matching WSAStartup(), dropping the program's own Winsock reference). dinput, under the input rule, no longer lets non-queued messages reach a window procedure while Acquire() waits for its input thread. Under the Windows-behaviour exception for ntdll, win32u and server: ae5f898045 (win32u) stops FlashWindowEx() waiting for the window's thread, which deadlocked when that thread waited on the caller; e93c13bec0 (win32u) frees the icon bitmaps passed to the driver, which leaked on drivers that do not take them, winemac.drv included, and drops winex11.drv's own frees; 77f392c000 (ntdll) copies each WoW64 control message by its payload size instead of the 64-bit message length, which read past the 64-bit message and rejected control data that fitted the 32-bit buffer. Approved individually by the maintainer on 2026-12-03: 7e6e4d3709 (wow64) sizes the 64-bit FILE_RENAME_INFORMATION buffer at least as large as the structure, so a 32-bit rename or link with a name of at most one character is no longer rejected with STATUS_INVALID_PARAMETER_3; 71a073df52 (server) casts a negative coordinate to __int64 before scale_dpi() multiplies it by the unsigned DPI, so a minimised window's -32000 position no longer becomes a huge value when the DPIs differ. None changes a unix-call or server protocol, an export or a structure shared between modules. The ANSI LB_GETTEXT/CB_GETLBTEXT conversion (fb62d785f3, b8e488d8d8) and the cmap Format 10 change (2b3e3d7666) were reviewed and left out. Feature series, behaviour changes and other ABI-sensitive commits are excluded; see docs/upstream-reviews.md#backports-11.23-sweep.",
+      "testStrategy": "Every commit applies in upstream order without fuzz, with line offsets, on top of patches 0001-0218, 42725cb373 and 71a073df52 with their adapted lines; the defect each fixes was confirmed in the base source. A complete i386/x86_64 WoW64 build of the other 24 commits passes, and with 42725cb373, 7e6e4d3709 and 71a073df52, which have no upstream tests, dwrite (i386, x86_64), wow64 (x86_64 only) and wineserver build. Wine's tests for the affected modules, with the commits' own test hunks, were run on runtimes built with and without this patch; see docs/upstream-reviews.md#backports-11.23-sweep. Product acceptance is required before tagging. Upstream test hunks are omitted.",
       "verification": [
         {
           "path": "dlls/dwrite/font.c",
@@ -5152,6 +5154,14 @@
         {
           "path": "dlls/dwrite/opentype.c",
           "contains": "                cmap->u.format4.glyph_id_array = table_read_ensure(&table, offset + array_offset, length - array_offset);"
+        },
+        {
+          "path": "dlls/wow64/file.c",
+          "contains": "            size = max( sizeof(*info), offsetof( FILE_RENAME_INFORMATION, FileName[name.Length/sizeof(WCHAR)] ));"
+        },
+        {
+          "path": "server/user.h",
+          "contains": "    return ((__int64)val * dpi_to - (dpi_from / 2)) / dpi_from;"
         }
       ]
     }
