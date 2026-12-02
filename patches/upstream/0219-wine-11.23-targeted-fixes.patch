@@ -1,17 +1,16 @@
 From: Wine upstream contributors (see commit list)
 Subject: [PATCH] Backport targeted Wine 11.23 fixes.
 
-Squashed backport of 28 WineHQ commits first released in wine-11.23.
+Squashed backport of 24 WineHQ commits first released in wine-11.23.
 Applied in upstream order on top of cx26.3-wine11.0-runeon.46 patches
 0001-0218, each without fuzz or offset. Test-only hunks are omitted.
-fb62d785f3, b8e488d8d8, ae5f898045 and e93c13bec0 (win32u) and
-77f392c000 (ntdll) are carried under the Windows-behaviour exception
-for ntdll, win32u and server. e93c13bec0 also removes the icon bitmap
-deletes from winex11.drv, which win32u now does for every driver.
-Production code is identical to upstream.
+ae5f898045 and e93c13bec0 (win32u) and 77f392c000 (ntdll) are carried
+under the Windows-behaviour exception for ntdll, win32u and server.
+e93c13bec0 also removes the icon bitmap deletes from winex11.drv,
+which win32u now does for every driver. Production code is identical
+to upstream.
 
   175e0bf743 Eric Pouech: cmd: Correctly close handle.
-  fb62d785f3 Piotr Caban: win32u: Convert LB_GETTEXT returned string in call_messageAtoW.
   6cc3e636ce Conor McCarthy: mf/session: Delay sample requests on the source stream until the stream is initialised.
   ee03f52722 Alistair Leslie-Hughes: odbccp32: Avoid possible overflow for UsageCount.
   97027f879b Alistair Leslie-Hughes: odbccp32: Avoid possible overflow when writing registry data.
@@ -25,19 +24,16 @@ Production code is identical to upstream.
   208d17c5b4 Nikolay Sivov: dwrite: Fix a leak on error path when creating EUDC collections.
   eb76babec3 Nikolay Sivov: dwrite/layout: Fix possible use-after-free on failure.
   ad1748e15d Nikolay Sivov: dwrite: Validate rendering mode argument in CreateCustomRenderingParams().
-  b8e488d8d8 Piotr Caban: win32u: Convert CB_GETLBTEXT returned string in call_messageAtoW.
   ae5f898045 Octavia Togami: win32u: Don't wait for the window's thread in FlashWindowEx().
   4f9fccac48 Nikolay Sivov: gdi32: Fix allocation size for the EMRI_DEVMODE handler.
   8597bca23e Nikolay Sivov: gdi32: Fix SetTextCharacterExtra() return value on failure.
   e93c13bec0 Rémi Bernon: win32u: Avoid leaking GDI handles when setting window icons.
   668d6284d1 Jason A. Donenfeld: ldap: Only clean up Winsock if it was initialized.
-  2b3e3d7666 Nikolay Sivov: dwrite/opentype: Correctly read header fields as 32-bit values for Format 10 CMAP.
   db9ff3bea1 Alistair Leslie-Hughes: wineboot: Only close registry key if it was opened.
   59edc6455c Alistair Leslie-Hughes: rtworkq: Set output variable in create_async_result.
   886be994b0 Alistair Leslie-Hughes: rtworkq: Handle memory failure in alloc_work_item.
   5b16f56ccd Alistair Leslie-Hughes: rtworkq: Don't assign output on failure in RtwqAddPeriodicCallback.
   77f392c000 Paul Gofman: ntdll: Fix message length handling in wow64_translate_control().
-  42725cb373 Nikolay Sivov: dwrite/opentype: Improve Format 4 CMAP validation.
 
 diff --git a/dlls/dinput/dinput_main.c b/dlls/dinput/dinput_main.c
 --- a/dlls/dinput/dinput_main.c
@@ -298,72 +294,6 @@ diff --git a/dlls/dwrite/main.c b/dlls/dwrite/main.c
      return create_renderingparams(gamma, contrast, grayscale_contrast, cleartype_level, pixel_geometry, rendering_mode,
          gridfit_mode, params);
  }
-diff --git a/dlls/dwrite/opentype.c b/dlls/dwrite/opentype.c
---- a/dlls/dwrite/opentype.c
-+++ b/dlls/dwrite/opentype.c
-@@ -1830,8 +1830,8 @@ void dwrite_cmap_init(struct dwrite_cmap *cmap, IDWriteFontFile *file, unsigned
-         { 0, 1 },
-         { 0, 0 },
-     };
-+    unsigned int length, offset, array_offset, format, count, i, num_records;
-     const struct cmap_encoding_record *records, *found_record = NULL;
--    unsigned int length, offset, format, count, f, i, num_records;
-     struct file_stream_desc stream_desc;
-     struct dwrite_fonttable table;
-     const UINT16 *pair = NULL;
-@@ -1887,23 +1887,44 @@ void dwrite_cmap_init(struct dwrite_cmap *cmap, IDWriteFontFile *file, unsigned
-         case 4:
-             length = table_read_be_word(&table, offset + 2);
-             cmap->u.format4.seg_count = count = table_read_be_word(&table, offset + 6) / 2;
--            cmap->u.format4.ends = table_read_ensure(&table, offset + 14, count * 2);
-+
-+            /* The glyph id array section is optional, so make sure that fixed part of
-+               the data is accessible, leaving glyph data as a remainder. */
-+
-+            array_offset = 16 + 8 * count;
-+            if (!table_read_ensure(&table, offset, array_offset))
-+                break;
-+            if (!table_read_ensure(&table, offset, length))
-+                break;
-+
-+            cmap->u.format4.ends = (const UINT16 *)(table.data + offset + 14);
-             cmap->u.format4.starts = cmap->u.format4.ends + count + 1;
-             cmap->u.format4.id_delta = cmap->u.format4.starts + count;
-             cmap->u.format4.id_range_offset = cmap->u.format4.id_delta + count;
--            cmap->u.format4.glyph_id_array = cmap->data = cmap->u.format4.id_range_offset + count;
--            cmap->u.format4.glyph_id_array_len = (length - 16 - 8 * count) / 2;
-+
-+            if (length > array_offset)
-+            {
-+                cmap->u.format4.glyph_id_array_len = (length - array_offset) / 2;
-+                cmap->u.format4.glyph_id_array = table_read_ensure(&table, offset + array_offset, length - array_offset);
-+            }
-+            cmap->data = cmap;
-+
-             cmap->get_glyph = opentype_cmap_format4_get_glyph;
-             cmap->get_ranges = opentype_cmap_format4_get_ranges;
-             break;
-         case 6:
-+            cmap->u.format6_10.first = table_read_be_word(&table, offset + 6);
-+            count = table_read_be_word(&table, offset + 8);
-+            cmap->u.format6_10.last = cmap->u.format6_10.first + count;
-+            cmap->data = table_read_ensure(&table, offset + 10, count * 2);
-+            cmap->get_glyph = opentype_cmap_format6_10_get_glyph;
-+            cmap->get_ranges = opentype_cmap_format6_10_get_ranges;
-+            break;
-         case 10:
--            /* Format 10 uses 4 byte fields. */
--            f = format == 6 ? 1 : 2;
--            cmap->u.format6_10.first = table_read_be_word(&table, offset + f * 6);
--            count = table_read_be_word(&table, offset + f * 8);
-+            cmap->u.format6_10.first = table_read_be_dword(&table, offset + 12);
-+            count = table_read_be_dword(&table, offset + 16);
-             cmap->u.format6_10.last = cmap->u.format6_10.first + count;
--            cmap->data = table_read_ensure(&table, offset + f * 10, count * 2);
-+            cmap->data = table_read_ensure(&table, offset + 20, count * 2);
-             cmap->get_glyph = opentype_cmap_format6_10_get_glyph;
-             cmap->get_ranges = opentype_cmap_format6_10_get_ranges;
-             break;
 diff --git a/dlls/gdi32/dc.c b/dlls/gdi32/dc.c
 --- a/dlls/gdi32/dc.c
 +++ b/dlls/gdi32/dc.c
@@ -549,39 +479,6 @@ diff --git a/dlls/win32u/defwnd.c b/dlls/win32u/defwnd.c
      }
  
      return ret;
-diff --git a/dlls/win32u/message.c b/dlls/win32u/message.c
---- a/dlls/win32u/message.c
-+++ b/dlls/win32u/message.c
-@@ -4300,6 +4300,29 @@ static LRESULT call_messageAtoW( winproc_callback_t callback, HWND hwnd, UINT ms
-         }
-         break;
- 
-+    case LB_GETTEXT:
-+    case CB_GETLBTEXT:
-+        {
-+            BOOL lb = (msg == LB_GETTEXT);
-+            LPSTR str = (LPSTR)lparam;
-+            WCHAR *ptr, buffer[512];
-+            DWORD len;
-+
-+            if ((lb && !listbox_has_strings( hwnd )) || (!lb && !combobox_has_strings( hwnd )))
-+            {
-+                ret = callback( hwnd, msg, wparam, lparam, result, arg );
-+                break;
-+            }
-+
-+            len = send_message( hwnd, lb ? LB_GETTEXTLEN : CB_GETLBTEXTLEN, wparam, 0 );
-+            if (!(ptr = get_buffer( buffer, sizeof(buffer), (len + 1) * sizeof(WCHAR) ))) break;
-+            ret = callback( hwnd, msg, wparam, (LPARAM)ptr, result, arg );
-+            if (*result) *result = win32u_wctomb( &ansi_cp, str, len + 1, ptr, *result );
-+            if (*result <= len) str[len] = 0;
-+            free_buffer( buffer, ptr );
-+        }
-+        break;
-+
-     case LB_ADDSTRING:
-     case LB_INSERTSTRING:
-     case LB_FINDSTRING:
 diff --git a/dlls/win32u/window.c b/dlls/win32u/window.c
 --- a/dlls/win32u/window.c
 +++ b/dlls/win32u/window.c

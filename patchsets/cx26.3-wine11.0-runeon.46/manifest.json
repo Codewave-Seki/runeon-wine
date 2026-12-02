@@ -5085,14 +5085,13 @@
     {
       "order": 249,
       "path": "patches/upstream/0219-wine-11.23-targeted-fixes.patch",
-      "sha256": "9b14834a58f49a006eca1a7ad63f351042e23ff1c55b25d2ded458c0410cbdba",
+      "sha256": "94d5c715512fbd559ab2ca7328aae98887b481949cc0dc52bb956930538515b5",
       "kind": "upstream-backport",
       "status": "active",
       "risk": "medium",
       "firstWineRelease": "wine-11.23",
       "upstreamCommits": [
         "175e0bf743b056d3a10997ee8338be45135c88ac",
-        "fb62d785f3bd74c32e301900867cfa65f4ec27cd",
         "6cc3e636ce697b63cec843bfd9eac46b38bf3c2d",
         "ee03f52722993304d6332b9f441197ed8004ab6d",
         "97027f879ba9a36dbe594720d4710818536e5433",
@@ -5106,30 +5105,23 @@
         "208d17c5b4ccd4d8bafb759e6ee7fea24215717d",
         "eb76babec355d8d760244e5e25caa32e6b66c316",
         "ad1748e15de9a5467c4d455d941f9ebeb3b62a65",
-        "b8e488d8d8e62fb28d671daca312b19704443ed5",
         "ae5f89804555fd9e6b86fff9ff0b35ca7a84cf7c",
         "4f9fccac483fbdf1ea61b07b73b8ad656bb3cd64",
         "8597bca23e54575dd3b4e5286fa4836d72fbcc48",
         "e93c13bec0813d37907ab6cfd27f7d113de9718f",
         "668d6284d1afb8b037d0685a4df648d4847da737",
-        "2b3e3d76664e25e44e80f431d4a627895225162c",
         "db9ff3bea1432ca1793297101067d46bb51ec732",
         "59edc6455cf23c082fda71ca3410febba8ad777b",
         "886be994b0e566c6867470dfd689a646d34e81cb",
         "5b16f56ccdad0781a466047a0fad75b91186cae0",
-        "77f392c00077b0af1b55ee1d0060f55ce42eba81",
-        "42725cb3733c36fb657555f7631d0386830f54b6"
+        "77f392c00077b0af1b55ee1d0060f55ce42eba81"
       ],
-      "summary": "Squashed fixes for DLLs used by Steam, launchers, installers and games: 28 commits first released in wine-11.23. Crash, memory-safety, leak, hang and error-path fixes in dwrite (font file stream reads ending at the last byte failed, colour glyph enumerator failure paths, a layout use-after-free, an EUDC collection leak, QueryInterface results, rendering mode validation, and Format 4 and Format 10 cmap header validation), mf (a sample request made before the source stream existed dereferenced NULL), rtworkq, odbccp32 (an unbounded copy into a fixed buffer and a usage count underflow), gdi32 (the EMF spool devmode array grew by bytes instead of entries), cmd (a find handle closed with CloseHandle), wineboot, and wldap32 (unloading it called WSACleanup() without a matching WSAStartup(), dropping the program's own Winsock reference). dinput, under the input rule, no longer lets non-queued messages reach a window procedure while Acquire() waits for its input thread. Under the Windows-behaviour exception for ntdll, win32u and server: fb62d785f3 and b8e488d8d8 (win32u) convert LB_GETTEXT and CB_GETLBTEXT results sent to another process as ANSI, which wrote Unicode into the caller's ANSI buffer; ae5f898045 (win32u) stops FlashWindowEx() waiting for the window's thread, which deadlocked when that thread waited on the caller; e93c13bec0 (win32u) frees the icon bitmaps passed to the driver, which leaked on drivers that do not take them, winemac.drv included, and drops winex11.drv's own frees; 77f392c000 (ntdll) copies each WoW64 control message by its payload size instead of the 64-bit message length, which read past the 64-bit message and rejected control data that fitted the 32-bit buffer. None changes a unix-call or server protocol, an export or a structure shared between modules. Feature series, behaviour changes and other ABI-sensitive commits are excluded; see docs/upstream-reviews.md#backports-11.23-sweep.",
-      "testStrategy": "Every commit applies in upstream order without fuzz or offset on top of patches 0001-0218; the defect each fixes was confirmed in the base source. The touched modules compile for i386 and x86_64. A complete i386/x86_64 WoW64 build, Wine's tests for the affected modules against the previous patch set, and product acceptance are required before tagging. Upstream test hunks are omitted.",
+      "summary": "Squashed fixes for DLLs used by Steam, launchers, installers and games: 24 commits first released in wine-11.23. Crash, memory-safety, leak, hang and error-path fixes in dwrite (font file stream reads ending at the last byte failed, colour glyph enumerator failure paths, a layout use-after-free, an EUDC collection leak, QueryInterface results and rendering mode validation), mf (a sample request made before the source stream existed dereferenced NULL), rtworkq, odbccp32 (an unbounded copy into a fixed buffer and a usage count underflow), gdi32 (the EMF spool devmode array grew by bytes instead of entries), cmd (a find handle closed with CloseHandle), wineboot, and wldap32 (unloading it called WSACleanup() without a matching WSAStartup(), dropping the program's own Winsock reference). dinput, under the input rule, no longer lets non-queued messages reach a window procedure while Acquire() waits for its input thread. Under the Windows-behaviour exception for ntdll, win32u and server: ae5f898045 (win32u) stops FlashWindowEx() waiting for the window's thread, which deadlocked when that thread waited on the caller; e93c13bec0 (win32u) frees the icon bitmaps passed to the driver, which leaked on drivers that do not take them, winemac.drv included, and drops winex11.drv's own frees; 77f392c000 (ntdll) copies each WoW64 control message by its payload size instead of the 64-bit message length, which read past the 64-bit message and rejected control data that fitted the 32-bit buffer. None changes a unix-call or server protocol, an export or a structure shared between modules. The ANSI LB_GETTEXT/CB_GETLBTEXT conversion (fb62d785f3, b8e488d8d8) and the cmap Format 10 and Format 4 changes (2b3e3d7666, 42725cb373) were reviewed and left out. Feature series, behaviour changes and other ABI-sensitive commits are excluded; see docs/upstream-reviews.md#backports-11.23-sweep.",
+      "testStrategy": "Every commit applies in upstream order without fuzz or offset on top of patches 0001-0218; the defect each fixes was confirmed in the base source. A complete i386/x86_64 WoW64 build passes. Wine's tests for the affected modules, with the commits' own test hunks, were run on runtimes built with and without this patch; see docs/upstream-reviews.md#backports-11.23-sweep. Product acceptance is required before tagging. Upstream test hunks are omitted.",
       "verification": [
         {
-          "path": "dlls/dwrite/opentype.c",
-          "contains": "            array_offset = 16 + 8 * count;"
-        },
-        {
-          "path": "dlls/win32u/message.c",
-          "contains": "            BOOL lb = (msg == LB_GETTEXT);"
+          "path": "dlls/dwrite/font.c",
+          "contains": "static void colorglyphenum_destroy(struct dwrite_colorglyphenum *glyphenum)"
         },
         {
           "path": "dlls/win32u/window.c",
