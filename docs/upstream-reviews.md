@@ -1907,21 +1907,26 @@ Patch set `cx26.3-wine11.0-runeon.46` adds `patches/runeon/0218` after `0217`. I
 
 ## Wine 11.23 user-mode fix sweep
 
-Candidate patch set `cx26.3-wine11.0-runeon.46` adds `patches/upstream/0219-wine-11.23-targeted-fixes.patch` after `0218`. `.46` is not tagged, so the sweep goes into it rather than a new patch-set ID. `0219` squashes 28 WineHQ commits first released in `wine-11.23`. The patch lists every commit with its author, and the manifest records the full commit IDs. Test-only hunks are omitted. Production code is identical to upstream.
+Candidate patch set `cx26.3-wine11.0-runeon.46` adds `patches/upstream/0219-wine-11.23-targeted-fixes.patch` after `0218`. `.46` is not tagged, so the sweep goes into it rather than a new patch-set ID. `0219` squashes 24 WineHQ commits first released in `wine-11.23`. The patch lists every commit with its author, and the manifest records the full commit IDs. Test-only hunks are omitted. Production code is identical to upstream.
 
 ### Selection
 
 All 301 commits of `wine-11.22..wine-11.23` were reviewed with the rules of the [previous sweep](#backports-11.22-sweep), against a tree made of the pinned CrossOver archive plus patches `0001`–`0218`:
 
 - 48 commits change only tests.
-- 139 commits change only `ntdll`, `server`, `win32u`, `winemac.drv`, `wow64`, the loader, `include`, the build tools, fonts, translations or the X11, Wayland and Android drivers. Most are feature work: ARM64 extended context and XState, the ARM64 macOS app bundle, signing and x18 handling, delayed page protection tables, DPI scale refactoring, window styles in shared memory, remote OpenGL swapchains, D3DKMT fd metadata and the winemac.drv focus and key repeat moves to wineserver. Each was read; five small fixes are taken under the Windows-behaviour exception (below).
+- 139 commits change only `ntdll`, `server`, `win32u`, `winemac.drv`, `wow64`, the loader, `include`, the build tools, fonts, translations or the X11, Wayland and Android drivers. Most are feature work: ARM64 extended context and XState, the ARM64 macOS app bundle, signing and x18 handling, delayed page protection tables, DPI scale refactoring, window styles in shared memory, remote OpenGL swapchains, D3DKMT fd metadata and the winemac.drv focus and key repeat moves to wineserver. Each was read; three small fixes are taken under the Windows-behaviour exception (below).
 - Of the 114 user-mode commits, counting `668d6284d1` in the bundled libldap that `wldap32` is built from, the sweep takes crash, memory-safety, leak, hang and error-path fixes in DLLs that Steam, launchers, installers or games load, and one dinput fix under the input rule.
 
 `673e09be71` (ntdll) is in this range and has been carried in `0187` since `.38`.
 
-For each taken commit the defect was confirmed in the base source, not inferred from a clean apply: every one applies without fuzz or offset, in upstream order. Commit messages of master up to `26df2000ed` (2026-12-01) were searched for every taken commit: `506b1585dd` fixes a regression of `8f0ee18cfa`, which is therefore not taken (below). No other master commit names a taken one.
+For each taken commit the defect was confirmed in the base source, not inferred from a clean apply: every one applies without fuzz or offset, in upstream order.
 
-The touched modules were compiled for i386 and x86_64 from the patched tree (`dwrite`, `win32u`, `mf`, `dinput`, `rtworkq`, `odbccp32`, `gdi32`, `ntdll`, `wldap32`, `cmd`, `wineboot`), with no warnings in the changed files. `win32u.so` was not linked because the check configuration left out Vulkan; its changed objects compiled.
+Follow-up check, master up to `26df2000ed` (2026-12-01):
+
+- Commit messages were searched for the short hash of every taken commit (`git log --grep`). Only `506b1585dd` names a reviewed commit, `8f0ee18cfa`, which is not taken (below).
+- For every taken commit, the later master commits touching the same files were listed and compared by function. None changes a function a taken commit changes, and none is a fix series for one.
+- Later commits in those files: `5ce98c7f44` and `a776725194` (dwrite `font.c`: an array initialisation clean-up and a subfamily name fallback), `870c7c5291` (dwrite `main.c`: `GetRenderingMode()` simplified, not `CreateCustomRenderingParams()`), and seven `ntdll/unix/socket.c` commits that add ECN and `UDP_SEND_MSG_SIZE` control messages and multicast and `IPV6_V6ONLY` options without touching `wow64_translate_control()`. The other files have no later commits.
+- The Wine bug tracker was not searched.
 
 ### Taken
 
@@ -1931,7 +1936,6 @@ The touched modules were compiled for i386 and x86_64 from the patched tree (`dw
 | dwrite | `cec6b8117e`, `1b4280dde2`, `0246a13dcf` | The local, in-memory and GDI memory file streams rejected a `ReadFileFragment()` that starts at the last byte of the file. |
 | dwrite | `32c2987a78`, `208d17c5b4`, `eb76babec3` | A failed allocation for a colour glyph enumerator was used anyway; a failed EUDC family leaked its file stream; a failed cluster allocation left freed pointers in the layout for a later free. |
 | dwrite | `ad1748e15d` | `CreateCustomRenderingParams()` accepted an out-of-range rendering mode. |
-| dwrite | `2b3e3d7666`, `42725cb373` | Format 10 cmap headers were read as 16-bit fields; a Format 4 cmap's segment arrays were used without checking that the table holds them, and a short length underflowed the glyph array size. `2b3e3d7666` is also the context `42725cb373` applies to. |
 | mf | `6cc3e636ce` | A sample request that reached a source stream node before its stream was created called `RequestSample()` on NULL; requests are now queued until the stream exists. |
 | rtworkq | `59edc6455c`, `886be994b0`, `5b16f56ccd` | `create_async_result()` left its output unset on failure, a failed work item allocation was dereferenced, and `RtwqAddPeriodicCallback()` returned a key on failure. |
 | odbccp32 | `ee03f52722`, `97027f879b` | Removing a driver or translator with a usage count of 0 wrote 0xffffffff; a long key in a driver attribute string was copied into a fixed buffer without a bound. |
@@ -1940,18 +1944,18 @@ The touched modules were compiled for i386 and x86_64 from the patched tree (`dw
 | cmd | `175e0bf743` | The `PATHEXT` search closed its find handle with `CloseHandle()`, leaking it. |
 | wineboot | `db9ff3bea1` | A registry key was closed even when opening it failed. |
 | dinput | `9e6034969e` | Input rule: `Acquire()` and `Unacquire()` waited for the input thread with `SendMessageW()`, so non-queued messages, such as `WM_GETOBJECT` from accessibility clients, reached a window procedure that does not expect them yet; upstream reports a game that crashes this way. |
-| win32u | `fb62d785f3`, `b8e488d8d8` | `LB_GETTEXT` and `CB_GETLBTEXT` sent as ANSI to another process were passed on unconverted, so the Unicode reply was written into the caller's ANSI buffer, twice the size it expects. |
 | win32u | `ae5f898045` | `FlashWindowEx()` sent messages to the window's thread and waited, which deadlocked when that thread waited on the caller. |
 | win32u | `e93c13bec0` | The icon bitmaps passed to the driver's `SetWindowIcons` were never freed by drivers that do not take them, `winemac.drv` included, so every icon change leaked GDI objects; `winex11.drv` drops its own frees. |
 | ntdll | `77f392c000` | The WoW64 control message translation copied the 64-bit message length as the payload size, reading past each 64-bit message and rejecting control data that fits the 32-bit buffer. |
 
-`fb62d785f3`, `b8e488d8d8`, `ae5f898045`, `e93c13bec0` and `77f392c000` are carried under the Windows-behaviour exception for `ntdll`, `win32u` and `server`: each applies without fuzz, its hunks are in code that matches `wine-11.0` with no CrossOver or Runeon change within 30 lines, and none changes a protocol, unix-call table, export or shared structure. The added lines use only functions and fields present in the base.
+`ae5f898045`, `e93c13bec0` and `77f392c000` are carried under the Windows-behaviour exception for `ntdll`, `win32u` and `server`: each applies without fuzz, its hunks are in code that matches `wine-11.0` with no CrossOver or Runeon change within 30 lines, and none changes a protocol, unix-call table, export or shared structure. The added lines use only functions and fields present in the base.
 
 ### Left out after review
 
 | Commit | Reason |
 |---|---|
-| `8f0ee18cfa`, `2be977497d` dwrite | `2be977497d` fixes an off-by-one in Format 6 and 10 cmaps and relies on `8f0ee18cfa`, which makes every zero-size table read fail; that changes 84 call sites and already needed `506b1585dd` for name records on master (Wine-Bug 60903). Left for a later sweep once it settles. |
+| `fb62d785f3`, `b8e488d8d8` win32u | Taken at first, then removed: the ANSI `LB_GETTEXT`/`CB_GETLBTEXT` conversion stores `LB_GETTEXTLEN`/`CB_GETLBTEXTLEN` in a `DWORD`. For an invalid index that is `LB_ERR`/`CB_ERR` (-1), so the length is `0xffffffff`, `len + 1` wraps to 0 and `if (*result <= len) str[len] = 0;` writes about 4 GiB past the caller's buffer. The Unicode character count is also used as the ANSI byte capacity, so multibyte text can be cut short without a terminator. The base passes the message on unconverted and has neither write. Upstream master is unchanged as of `26df2000ed`; to revisit if upstream fixes it. |
+| `2b3e3d7666`, `8f0ee18cfa`, `2be977497d`, `42725cb373`, `506b1585dd` dwrite | Deferred as one group. `2b3e3d7666` (taken at first, then removed) reads the Format 10 header as 32-bit fields but keeps `last = first + count`, which `opentype_cmap_format6_10_get_glyph()` treats as inclusive, so it reads `glyphs[count]`; the base has the same off-by-one for Format 6 and, through its 16-bit reads, a Format 10 count limited to 65535. `2be977497d` fixes it with `count - 1` and applies without `8f0ee18cfa` (the two do not share context), but its message relies on `8f0ee18cfa` for zero counts: without it, a zero count makes `last` wrap to `0xffffffff` when `first` is 0, and the zero-size `table_read_ensure()` still returns a pointer, so any character reads past the table. `8f0ee18cfa` makes every zero-size table read fail, changes 84 call sites and already needed `506b1585dd` for name records on master (Wine-Bug 60903). With 32-bit fields, `count * 2` can also wrap for Format 10. `42725cb373` (Format 4 validation, taken at first) applies only on top of `2b3e3d7666`, whose declaration change is its context. Left for a later sweep once the series settles. |
 | `db5b4feb3d`, `277cfd53fe`, `1b1983755f`, `11c7e14fb5`, `a6cb773274` mfreadwrite | The end-of-stream draining series builds on the one-sample-at-a-time draining the base does not have; all but `277cfd53fe` fail to apply. |
 | `837eaae305` wined3d | A device reset no longer unloads resources and reinitialises 3D state. The crash it fixes is in the Vulkan shader backend; on OpenGL it only changes what every `Reset()` does. |
 | `a0eb3b8e53`, `7b6affa3bc` wined3d | Reached only when buffer textures are unsupported, which no macOS core profile context lacks. |
@@ -1965,7 +1969,7 @@ The touched modules were compiled for i386 and x86_64 from the patched tree (`dw
 
 ### ABI-sensitive commits
 
-Apart from the five taken, these were left out:
+Apart from the three taken, these were left out:
 
 | Commit | Area | Reason |
 |---|---|---|
@@ -1974,23 +1978,39 @@ Apart from the five taken, these were left out:
 | `9d639791ac`, `dedead43f2` | ntdll | W^X workarounds and limiting the Rosetta write-fault workaround to x86_64: no effect on x86_64 under Rosetta. |
 | `53ba24da06`, `48d67d3367` | ntdll | `NtYieldExecution()` through `swtch()` on macOS and fewer yields in `NtDelayExecution()`: scheduling changes, not defect fixes. |
 | `c18b7b410b`, `258e93697d`, `e34136a617`, `5c5aaf291b`, `a79470449d`, `37b692abc7`, `d87fb2f52e` | ntdll, server | Do not apply, or are features: token SID packing, `int 0x2e`, ECN and TOS options, serial baud rates, DLL relocation mitigations. |
-| `7e6e4d3709` | wow64 | A 32-bit rename with a name shorter than the fixed part of `FILE_RENAME_INFORMATION` got a buffer smaller than the structure. Applies cleanly; `wow64` needs the maintainer's individual approval. |
+| `7e6e4d3709` | wow64 | A 32-bit rename or link whose name is at most one character long: the base sizes the 64-bit buffer as `offsetof(FILE_RENAME_INFORMATION, FileName[len])`, below `sizeof(FILE_RENAME_INFORMATION)`, so `NtSetInformationFile()` rejects it with `STATUS_INVALID_PARAMETER_3`. The wow64 copy stays inside that buffer, so the base shows a wrong rejection, not a memory overrun. Applies cleanly; `wow64` needs the maintainer's individual approval. |
 | `7f5ecb9561` | win32u | A thread ignores a foreground loss once it has the foreground back. A focus behaviour change from the winemac.drv focus series, next to the `0145`, `0179` and `0181` hunks in `message.c`; needs individual review. |
 | `f90e1febde`, `a59aa45024`, `69ec7062df`, `0bf110f8cd`, `e2142035bc`, `c053869a6f`, `48bbc671d4`, `ca023cc7b0` | win32u | Display mode, OpenGL framebuffer and D3DKMT interop changes that do not apply: they build on post-11.0 code. |
 | `c9afae1540` | win32u | An empty clip region is passed to the window surface as one empty rectangle instead of none. A drawing behaviour change in the window surface code CrossOver extends, not a crash; reviewed one by one. |
 | `b1090a3e3b`, `b14b7782b2` | winemac.drv | Fix the display mode emulation backing size and the view selection order of the post-11.0 OpenGL client surface code (Wine-Bug 60736); the base selects views through its own `make_context_current()` with the client rect. |
 | `9df43df01b`, `8ab94a97e6`, `7500e105b1`, `caded8fea7` | winemac.drv | Move key repeat and focus events to wineserver: features. |
 | `433ffc868d`, `0a6a0dcb02`, `0e367b9393` | ntdll, server | `433ffc868d` changes the Mach message that sends the task port to wineserver (a protocol change) and does not apply; the other two correct return types without a stated defect. |
-| `71a073df52` | server | `scale_dpi()` multiplies a negative coordinate by an unsigned DPI, so a minimised window's -32000 position becomes a huge value when the two DPIs differ. The defect is in the base, but its variables are named `dpi_to`/`dpi_from` there, so the commit does not apply without fuzz; not taken. |
+| `71a073df52` | server | Defect confirmed in the base, needs mechanical adaptation: `scale_dpi()` multiplies a negative coordinate by an unsigned DPI, so a minimised window's -32000 position becomes a huge value when the two DPIs differ. The base names the variables `dpi_to`/`dpi_from` instead of `num`/`den`, so the one-line cast must be placed by hand. Not a refactor dependency; a candidate for separate approval, not taken. |
 | `c18d47f2ba` | server | Sets the user SID as owner of the admin token, as Windows does. A Windows-alignment change to token defaults with no reported crash or failure in Steam, launchers or games; not taken. |
 | `1e722e8d7e`, `d19584777d`, window style helpers | server | Fix `8bc4cedf9d` or build on server window style and DPI work the base does not carry. |
 
-`e99b39490d` (wined3d, graphics rule) turns `GL_FRAMEBUFFER_SRGB` off in FBO blits except for an sRGB multisample resolve. It applies, but changes the colours of every OpenGL blit, and its tests come with the swapchain render target view series that is not carried; it is left for an individual decision.
+`e99b39490d` (wined3d, graphics rule) makes `texture2d_blt_fbo()` set `GL_FRAMEBUFFER_SRGB` explicitly: off, except for a multisample resolve to an sRGB format. It applies and is a graphics-correctness candidate, but it changes the colours of FBO blits that currently inherit the sRGB state, and needs verification of sRGB resolves and blits on macOS OpenGL (its `test_multisample_resolve()` changes in `d3d10core` and `d3d11` are a starting point) before an individual decision.
 
 The 61 master commits after `wine-11.23` up to `26df2000ed` were checked for macOS fixes; they will be swept with `wine-11.24`. None is taken: `c0acaa9bf1` checks exec mappings in wineserver with `mprotect()` instead of a `PROT_EXEC` `mmap()`, which macOS refuses, but it is in `server` and needs individual approval; the Mach port series (`c1b64b95ae`, `50e6ad5e73`, `e518e4a5f7`, `b6e937d6fc`, `ab138e8d8b`, `9b6b277d55`, `a4dc2f2156`) changes the wineserver protocol, and `97ef6847c6` and `cb34d5d2d9` are winemac.drv input features.
 
 ### Validation
 
-`scripts/static-check.sh` and `scripts/integration-check.sh` pass for `.46`, and the touched modules compile as described above. Not done: a complete i386/x86_64 build, Wine's tests for the affected modules against the previous build of `.46`, and product acceptance.
+- `scripts/static-check.sh`, `scripts/integration-check.sh` and `scripts/check-upstream-current.sh` pass for `.46`.
+- A complete i386/x86_64 WoW64 build of `.46` with `0219` passes (2026-12-02), from the patch-set bundle of the commit that removed the four commits, with the product configuration in `BUILDING.md`, GStreamer, SDL2, FreeType, GnuTLS and MoltenVK; `win32u.so` links.
+- Runtimes compared: that build ("after"), and a copy of it with the 21 module files that differ when `0219` is reversed and the same build tree is rebuilt ("before": `dwrite`, `dinput`, `dinput8`, `gdi32`, `mf`, `rtworkq`, `odbccp32`, `wldap32`, `cmd` for both architectures, `wineboot` for x86_64, and the Unix `ntdll.so` and `win32u.so`). Both used a `wineserver` rebuilt from the same source without launch validation.
+- Test programs: Wine's tests built once from the patched tree plus the upstream test hunks of the taken commits and the test commits they finish (`70e9baac27`, `23ed5fcdb9`, `1edfbf3775`, `05e12d6a4c`, `042168394e`), applied to the test tree only. For `user32:win`, a local argument ran `test_FlashWindowEx()` alone, because the rest of the file needs interactive windows.
+- Each runtime ran in a fresh prefix on macOS 27 under Rosetta, both architectures. Failures per test file, before → after:
+
+| Test | x86_64 | i386 | Lines that now pass |
+|---|---|---|---|
+| `dwrite:font` | 4757 → 4749 | 4757 → 4749 | `ReadFileFragment()` at the last byte for the local, in-memory and GDI streams, the font set's `IID_IUnknown`, the rendering mode check |
+| `dinput:device8` | 35 → 17 | 33 → 15 | The six "Received message" checks of `test_device_acquire_behavior()`, for each of three versions |
+| `user32:win` (`test_FlashWindowEx()` only) | 2 → 0 | 2 → 0 | Both cross-thread `FlashWindowEx()` waits, on a normal and a minimised window |
+| `gdi32:dc` | 4 → 3 | 4 → 3 | `SetTextCharacterExtra()` returns `0x80000000` on failure |
+| `mf:mf`, `mfplat:mfplat`, `rtworkq:rtworkq`, `odbccp32:misc` | 0 → 0 | 0 → 0 | — |
+
+- No check fails after that passed before. The remaining `dwrite:font` failures are the same lines on both runtimes and come from this test environment's fonts.
+- Not covered by a test: the gdi32 EMF spool devmode allocation (`4f9fccac48`), the colour glyph enumerator, EUDC and layout failure paths (they need allocation failures), the mf session request queue (no upstream test; `mf:mf` shows no new failure), the odbccp32 and rtworkq failure paths, `e93c13bec0`'s icon handle leak, `77f392c000`, `668d6284d1`, `175e0bf743` and `db9ff3bea1`.
+- Not done: product acceptance.
 
 `upstreamAuditThrough` stays at `wine-11.15`. The base manifest records `upstreamSweepThrough: wine-11.23`.
