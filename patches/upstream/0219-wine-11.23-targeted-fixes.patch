@@ -1,0 +1,703 @@
+From: Wine upstream contributors (see commit list)
+Subject: [PATCH] Backport targeted Wine 11.23 fixes.
+
+Squashed backport of 28 WineHQ commits first released in wine-11.23.
+Applied in upstream order on top of cx26.3-wine11.0-runeon.46 patches
+0001-0218, each without fuzz or offset. Test-only hunks are omitted.
+fb62d785f3, b8e488d8d8, ae5f898045 and e93c13bec0 (win32u) and
+77f392c000 (ntdll) are carried under the Windows-behaviour exception
+for ntdll, win32u and server. e93c13bec0 also removes the icon bitmap
+deletes from winex11.drv, which win32u now does for every driver.
+Production code is identical to upstream.
+
+  175e0bf743 Eric Pouech: cmd: Correctly close handle.
+  fb62d785f3 Piotr Caban: win32u: Convert LB_GETTEXT returned string in call_messageAtoW.
+  6cc3e636ce Conor McCarthy: mf/session: Delay sample requests on the source stream until the stream is initialised.
+  ee03f52722 Alistair Leslie-Hughes: odbccp32: Avoid possible overflow for UsageCount.
+  97027f879b Alistair Leslie-Hughes: odbccp32: Avoid possible overflow when writing registry data.
+  9e6034969e Connor McAdams: dinput: Use SendMessageTimeout() with SMTO_BLOCK when sending messages to the input thread in most cases.
+  0847b545cd Nikolay Sivov: dwrite: Add missing IUnknown handling to fontset's QI().
+  4d3f7928b6 Nikolay Sivov: dwrite: Make sure to return null output on failing IDWriteFontResouce::QI().
+  cec6b8117e Nikolay Sivov: dwrite: Fix offset validation in ReadFileFragment() for the local file stream.
+  1b4280dde2 Nikolay Sivov: dwrite: Fix offset validation in ReadFileFragment() for the in-memory file stream.
+  0246a13dcf Nikolay Sivov: dwrite: Fix offset validation in ReadFileFragment() for the GDI memory resource stream.
+  32c2987a78 Nikolay Sivov: dwrite: Improve failure handling when creating color glyph enumerator objects.
+  208d17c5b4 Nikolay Sivov: dwrite: Fix a leak on error path when creating EUDC collections.
+  eb76babec3 Nikolay Sivov: dwrite/layout: Fix possible use-after-free on failure.
+  ad1748e15d Nikolay Sivov: dwrite: Validate rendering mode argument in CreateCustomRenderingParams().
+  b8e488d8d8 Piotr Caban: win32u: Convert CB_GETLBTEXT returned string in call_messageAtoW.
+  ae5f898045 Octavia Togami: win32u: Don't wait for the window's thread in FlashWindowEx().
+  4f9fccac48 Nikolay Sivov: gdi32: Fix allocation size for the EMRI_DEVMODE handler.
+  8597bca23e Nikolay Sivov: gdi32: Fix SetTextCharacterExtra() return value on failure.
+  e93c13bec0 Rémi Bernon: win32u: Avoid leaking GDI handles when setting window icons.
+  668d6284d1 Jason A. Donenfeld: ldap: Only clean up Winsock if it was initialized.
+  2b3e3d7666 Nikolay Sivov: dwrite/opentype: Correctly read header fields as 32-bit values for Format 10 CMAP.
+  db9ff3bea1 Alistair Leslie-Hughes: wineboot: Only close registry key if it was opened.
+  59edc6455c Alistair Leslie-Hughes: rtworkq: Set output variable in create_async_result.
+  886be994b0 Alistair Leslie-Hughes: rtworkq: Handle memory failure in alloc_work_item.
+  5b16f56ccd Alistair Leslie-Hughes: rtworkq: Don't assign output on failure in RtwqAddPeriodicCallback.
+  77f392c000 Paul Gofman: ntdll: Fix message length handling in wow64_translate_control().
+  42725cb373 Nikolay Sivov: dwrite/opentype: Improve Format 4 CMAP validation.
+
+diff --git a/dlls/dinput/dinput_main.c b/dlls/dinput/dinput_main.c
+--- a/dlls/dinput/dinput_main.c
++++ b/dlls/dinput/dinput_main.c
+@@ -457,7 +457,7 @@ void dinput_hooks_acquire_device( IDirectInputDevice8W *iface )
+     list_add_tail( &acquired_device_list, &impl->entry );
+     LeaveCriticalSection( &dinput_hook_crit );
+ 
+-    SendMessageW( di_em_win, INPUT_THREAD_NOTIFY, NOTIFY_REFRESH_DEVICES, 0 );
++    SendMessageTimeoutW( di_em_win, INPUT_THREAD_NOTIFY, NOTIFY_REFRESH_DEVICES, 0, SMTO_BLOCK, INFINITE, NULL );
+ }
+ 
+ void dinput_hooks_unacquire_device( IDirectInputDevice8W *iface )
+@@ -468,7 +468,7 @@ void dinput_hooks_unacquire_device( IDirectInputDevice8W *iface )
+     list_remove( &impl->entry );
+     LeaveCriticalSection( &dinput_hook_crit );
+ 
+-    SendMessageW( di_em_win, INPUT_THREAD_NOTIFY, NOTIFY_REFRESH_DEVICES, 0 );
++    SendMessageTimeoutW( di_em_win, INPUT_THREAD_NOTIFY, NOTIFY_REFRESH_DEVICES, 0, SMTO_BLOCK, INFINITE, NULL );
+ }
+ 
+ void input_thread_add_user(void)
+@@ -490,7 +490,7 @@ void input_thread_remove_user(void)
+ 
+         if (!(stop_event = CreateEventW( NULL, FALSE, FALSE, NULL )))
+             ERR( "Failed to create stop event, error %lu\n", GetLastError() );
+-        SendMessageW( di_em_win, INPUT_THREAD_NOTIFY, NOTIFY_THREAD_STOP, 0 );
++        SendMessageTimeoutW( di_em_win, INPUT_THREAD_NOTIFY, NOTIFY_THREAD_STOP, 0, SMTO_BLOCK, INFINITE, NULL );
+         WaitForSingleObject( stop_event, INFINITE );
+         CloseHandle( stop_event );
+         CloseHandle( dinput_thread );
+diff --git a/dlls/dwrite/font.c b/dlls/dwrite/font.c
+--- a/dlls/dwrite/font.c
++++ b/dlls/dwrite/font.c
+@@ -4945,7 +4945,9 @@ static HRESULT eudc_collection_add_family(IDWriteFactory7 *factory, struct dwrit
+ 
+     hr = init_fontfamily_data(names, &family_data);
+     IDWriteLocalizedStrings_Release(names);
+-    if (hr != S_OK) {
++    if (hr != S_OK)
++    {
++        IDWriteFontFileStream_Release(stream);
+         IDWriteFontFile_Release(file);
+         return hr;
+     }
+@@ -5493,7 +5495,7 @@ static HRESULT WINAPI localfontfilestream_ReadFileFragment(IDWriteFontFileStream
+ 
+     *fragment_context = NULL;
+ 
+-    if ((offset >= stream->size - 1) || (fragment_size > stream->size - offset))
++    if ((offset >= stream->size) || (fragment_size > stream->size - offset))
+     {
+         *fragment_start = NULL;
+         return E_FAIL;
+@@ -6271,6 +6273,20 @@ static ULONG WINAPI colorglyphenum_AddRef(IDWriteColorGlyphRunEnumerator1 *iface
+     return refcount;
+ }
+ 
++static void colorglyphenum_destroy(struct dwrite_colorglyphenum *glyphenum)
++{
++    free(glyphenum->advances);
++    free(glyphenum->color_advances);
++    free(glyphenum->offsets);
++    free(glyphenum->color_offsets);
++    free(glyphenum->glyphindices);
++    free(glyphenum->glyphs);
++    if (glyphenum->colr.context)
++        IDWriteFontFace5_ReleaseFontTable(glyphenum->fontface, glyphenum->colr.context);
++    IDWriteFontFace5_Release(glyphenum->fontface);
++    free(glyphenum);
++}
++
+ static ULONG WINAPI colorglyphenum_Release(IDWriteColorGlyphRunEnumerator1 *iface)
+ {
+     struct dwrite_colorglyphenum *glyphenum = impl_from_IDWriteColorGlyphRunEnumerator1(iface);
+@@ -6279,18 +6295,7 @@ static ULONG WINAPI colorglyphenum_Release(IDWriteColorGlyphRunEnumerator1 *ifac
+     TRACE("%p, refcount %lu.\n", iface, refcount);
+ 
+     if (!refcount)
+-    {
+-        free(glyphenum->advances);
+-        free(glyphenum->color_advances);
+-        free(glyphenum->offsets);
+-        free(glyphenum->color_offsets);
+-        free(glyphenum->glyphindices);
+-        free(glyphenum->glyphs);
+-        if (glyphenum->colr.context)
+-            IDWriteFontFace5_ReleaseFontTable(glyphenum->fontface, glyphenum->colr.context);
+-        IDWriteFontFace5_Release(glyphenum->fontface);
+-        free(glyphenum);
+-    }
++        colorglyphenum_destroy(glyphenum);
+ 
+     return refcount;
+ }
+@@ -6462,11 +6467,31 @@ static const IDWriteColorGlyphRunEnumerator1Vtbl colorglyphenumvtbl =
+     colorglyphenum1_GetCurrentRun,
+ };
+ 
++struct dwrite_allocator
++{
++    bool failed;
++};
++
++static void * dwrite_calloc(struct dwrite_allocator *a, size_t count, size_t size)
++{
++    void *ret;
++
++    if (a->failed)
++        return NULL;
++
++    ret = calloc(count, size);
++    if (!ret)
++        a->failed = true;
++
++    return ret;
++}
++
+ HRESULT create_colorglyphenum(D2D1_POINT_2F origin, const DWRITE_GLYPH_RUN *run,
+         const DWRITE_GLYPH_RUN_DESCRIPTION *rundescr, DWRITE_GLYPH_IMAGE_FORMATS formats, DWRITE_MEASURING_MODE measuring_mode,
+         const DWRITE_MATRIX *transform, unsigned int palette, IDWriteColorGlyphRunEnumerator1 **ret)
+ {
+     struct dwrite_colorglyphenum *colorglyphenum;
++    struct dwrite_allocator a = { 0 };
+     BOOL colorfont, has_colored_glyph;
+     struct dwrite_fontface *fontface;
+     unsigned int i;
+@@ -6504,19 +6529,19 @@ HRESULT create_colorglyphenum(D2D1_POINT_2F origin, const DWRITE_GLYPH_RUN *run,
+     colorglyphenum->origin = origin;
+     colorglyphenum->fontface = &fontface->IDWriteFontFace5_iface;
+     IDWriteFontFace5_AddRef(colorglyphenum->fontface);
+-    colorglyphenum->glyphs = NULL;
+     colorglyphenum->run = *run;
+     colorglyphenum->run.glyphIndices = NULL;
+     colorglyphenum->run.glyphAdvances = NULL;
+     colorglyphenum->run.glyphOffsets = NULL;
+     colorglyphenum->palette = palette;
+-    memset(&colorglyphenum->colr, 0, sizeof(colorglyphenum->colr));
+     colorglyphenum->colr.exists = TRUE;
+     get_fontface_table(&fontface->IDWriteFontFace5_iface, MS_COLR_TAG, &colorglyphenum->colr);
+-    colorglyphenum->current_layer = 0;
+-    colorglyphenum->max_layer_num = 0;
+ 
+-    colorglyphenum->glyphs = calloc(run->glyphCount, sizeof(*colorglyphenum->glyphs));
++    if (!(colorglyphenum->glyphs = dwrite_calloc(&a, run->glyphCount, sizeof(*colorglyphenum->glyphs))))
++    {
++        colorglyphenum_destroy(colorglyphenum);
++        return E_OUTOFMEMORY;
++    }
+ 
+     has_colored_glyph = FALSE;
+     colorglyphenum->has_regular_glyphs = FALSE;
+@@ -6530,19 +6555,29 @@ HRESULT create_colorglyphenum(D2D1_POINT_2F origin, const DWRITE_GLYPH_RUN *run,
+     }
+ 
+     /* It's acceptable to have a subset of glyphs mapped to color layers, for regular runs client
+-       is supposed to proceed normally, like if font had no color info at all. */
+-    if (!has_colored_glyph) {
+-        IDWriteColorGlyphRunEnumerator1_Release(&colorglyphenum->IDWriteColorGlyphRunEnumerator1_iface);
++       is supposed to proceed normally, as if the font had no color info at all. */
++    if (!has_colored_glyph)
++    {
++        colorglyphenum_destroy(colorglyphenum);
+         return DWRITE_E_NOCOLOR;
+     }
+ 
+-    colorglyphenum->advances = calloc(run->glyphCount, sizeof(*colorglyphenum->advances));
+-    colorglyphenum->color_advances = calloc(run->glyphCount, sizeof(*colorglyphenum->color_advances));
+-    colorglyphenum->glyphindices = calloc(run->glyphCount, sizeof(*colorglyphenum->glyphindices));
+-    if (run->glyphOffsets) {
+-        colorglyphenum->offsets = calloc(run->glyphCount, sizeof(*colorglyphenum->offsets));
+-        colorglyphenum->color_offsets = calloc(run->glyphCount, sizeof(*colorglyphenum->color_offsets));
+-        memcpy(colorglyphenum->offsets, run->glyphOffsets, run->glyphCount * sizeof(*run->glyphOffsets));
++    colorglyphenum->advances = dwrite_calloc(&a, run->glyphCount, sizeof(*colorglyphenum->advances));
++    colorglyphenum->color_advances = dwrite_calloc(&a, run->glyphCount, sizeof(*colorglyphenum->color_advances));
++    colorglyphenum->glyphindices = dwrite_calloc(&a, run->glyphCount, sizeof(*colorglyphenum->glyphindices));
++
++    if (run->glyphOffsets)
++    {
++        colorglyphenum->offsets = dwrite_calloc(&a, run->glyphCount, sizeof(*colorglyphenum->offsets));
++        colorglyphenum->color_offsets = dwrite_calloc(&a, run->glyphCount, sizeof(*colorglyphenum->color_offsets));
++        if (colorglyphenum->offsets)
++            memcpy(colorglyphenum->offsets, run->glyphOffsets, run->glyphCount * sizeof(*run->glyphOffsets));
++    }
++
++    if (a.failed)
++    {
++        colorglyphenum_destroy(colorglyphenum);
++        return E_OUTOFMEMORY;
+     }
+ 
+     colorglyphenum->colorrun.glyphRun.fontFace = run->fontFace;
+@@ -6932,7 +6967,7 @@ static HRESULT WINAPI inmemoryfilestream_ReadFileFragment(IDWriteFontFileStream
+ 
+     *fragment_context = NULL;
+ 
+-    if ((offset >= stream->data->size - 1) || (fragment_size > stream->data->size - offset)) {
++    if ((offset >= stream->data->size) || (fragment_size > stream->data->size - offset)) {
+         *fragment_start = NULL;
+         return E_FAIL;
+     }
+@@ -7147,7 +7182,7 @@ static HRESULT WINAPI dwritefontresource_QueryInterface(IDWriteFontResource *ifa
+     }
+ 
+     WARN("Unsupported interface %s.\n", debugstr_guid(riid));
+-
++    *obj = NULL;
+     return E_NOINTERFACE;
+ }
+ 
+@@ -7393,7 +7428,8 @@ static HRESULT WINAPI dwritefontset_QueryInterface(IDWriteFontSet3 *iface, REFII
+     if (IsEqualIID(riid, &IID_IDWriteFontSet3) ||
+             IsEqualIID(riid, &IID_IDWriteFontSet2) ||
+             IsEqualIID(riid, &IID_IDWriteFontSet1) ||
+-            IsEqualIID(riid, &IID_IDWriteFontSet))
++            IsEqualIID(riid, &IID_IDWriteFontSet) ||
++            IsEqualIID(riid, &IID_IUnknown))
+     {
+         *obj = iface;
+         IDWriteFontSet3_AddRef(iface);
+diff --git a/dlls/dwrite/gdiinterop.c b/dlls/dwrite/gdiinterop.c
+--- a/dlls/dwrite/gdiinterop.c
++++ b/dlls/dwrite/gdiinterop.c
+@@ -993,7 +993,7 @@ static HRESULT WINAPI memresourcestream_ReadFileFragment(IDWriteFontFileStream *
+     if (!GetFontFileInfo(stream->key, 0, &fileinfo, sizeof(fileinfo), NULL))
+         return E_INVALIDARG;
+ 
+-    if ((offset >= fileinfo.size.QuadPart - 1) || (fragment_size > fileinfo.size.QuadPart - offset))
++    if ((offset >= fileinfo.size.QuadPart) || (fragment_size > fileinfo.size.QuadPart - offset))
+         return E_INVALIDARG;
+ 
+     if (!(fragment = malloc(fragment_size)))
+diff --git a/dlls/dwrite/layout.c b/dlls/dwrite/layout.c
+--- a/dlls/dwrite/layout.c
++++ b/dlls/dwrite/layout.c
+@@ -1165,6 +1165,8 @@ static HRESULT layout_compute_runs(struct dwrite_textlayout *layout)
+         {
+             free(layout->clustermetrics);
+             free(layout->clusters);
++            layout->clustermetrics = NULL;
++            layout->clusters = NULL;
+             return E_OUTOFMEMORY;
+         }
+     }
+diff --git a/dlls/dwrite/main.c b/dlls/dwrite/main.c
+--- a/dlls/dwrite/main.c
++++ b/dlls/dwrite/main.c
+@@ -1508,6 +1508,12 @@ static HRESULT WINAPI dwritefactory3_CreateCustomRenderingParams(IDWriteFactory7
+     TRACE("%p, %.8e, %.8e, %.8e, %.8e, %d, %d, %d, %p.\n", iface, gamma, contrast, grayscale_contrast, cleartype_level,
+         pixel_geometry, rendering_mode, gridfit_mode, params);
+ 
++    if ((UINT32)rendering_mode > DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC_DOWNSAMPLED)
++    {
++        *params = NULL;
++        return E_INVALIDARG;
++    }
++
+     return create_renderingparams(gamma, contrast, grayscale_contrast, cleartype_level, pixel_geometry, rendering_mode,
+         gridfit_mode, params);
+ }
+diff --git a/dlls/dwrite/opentype.c b/dlls/dwrite/opentype.c
+--- a/dlls/dwrite/opentype.c
++++ b/dlls/dwrite/opentype.c
+@@ -1830,8 +1830,8 @@ void dwrite_cmap_init(struct dwrite_cmap *cmap, IDWriteFontFile *file, unsigned
+         { 0, 1 },
+         { 0, 0 },
+     };
++    unsigned int length, offset, array_offset, format, count, i, num_records;
+     const struct cmap_encoding_record *records, *found_record = NULL;
+-    unsigned int length, offset, format, count, f, i, num_records;
+     struct file_stream_desc stream_desc;
+     struct dwrite_fonttable table;
+     const UINT16 *pair = NULL;
+@@ -1887,23 +1887,44 @@ void dwrite_cmap_init(struct dwrite_cmap *cmap, IDWriteFontFile *file, unsigned
+         case 4:
+             length = table_read_be_word(&table, offset + 2);
+             cmap->u.format4.seg_count = count = table_read_be_word(&table, offset + 6) / 2;
+-            cmap->u.format4.ends = table_read_ensure(&table, offset + 14, count * 2);
++
++            /* The glyph id array section is optional, so make sure that fixed part of
++               the data is accessible, leaving glyph data as a remainder. */
++
++            array_offset = 16 + 8 * count;
++            if (!table_read_ensure(&table, offset, array_offset))
++                break;
++            if (!table_read_ensure(&table, offset, length))
++                break;
++
++            cmap->u.format4.ends = (const UINT16 *)(table.data + offset + 14);
+             cmap->u.format4.starts = cmap->u.format4.ends + count + 1;
+             cmap->u.format4.id_delta = cmap->u.format4.starts + count;
+             cmap->u.format4.id_range_offset = cmap->u.format4.id_delta + count;
+-            cmap->u.format4.glyph_id_array = cmap->data = cmap->u.format4.id_range_offset + count;
+-            cmap->u.format4.glyph_id_array_len = (length - 16 - 8 * count) / 2;
++
++            if (length > array_offset)
++            {
++                cmap->u.format4.glyph_id_array_len = (length - array_offset) / 2;
++                cmap->u.format4.glyph_id_array = table_read_ensure(&table, offset + array_offset, length - array_offset);
++            }
++            cmap->data = cmap;
++
+             cmap->get_glyph = opentype_cmap_format4_get_glyph;
+             cmap->get_ranges = opentype_cmap_format4_get_ranges;
+             break;
+         case 6:
++            cmap->u.format6_10.first = table_read_be_word(&table, offset + 6);
++            count = table_read_be_word(&table, offset + 8);
++            cmap->u.format6_10.last = cmap->u.format6_10.first + count;
++            cmap->data = table_read_ensure(&table, offset + 10, count * 2);
++            cmap->get_glyph = opentype_cmap_format6_10_get_glyph;
++            cmap->get_ranges = opentype_cmap_format6_10_get_ranges;
++            break;
+         case 10:
+-            /* Format 10 uses 4 byte fields. */
+-            f = format == 6 ? 1 : 2;
+-            cmap->u.format6_10.first = table_read_be_word(&table, offset + f * 6);
+-            count = table_read_be_word(&table, offset + f * 8);
++            cmap->u.format6_10.first = table_read_be_dword(&table, offset + 12);
++            count = table_read_be_dword(&table, offset + 16);
+             cmap->u.format6_10.last = cmap->u.format6_10.first + count;
+-            cmap->data = table_read_ensure(&table, offset + f * 10, count * 2);
++            cmap->data = table_read_ensure(&table, offset + 20, count * 2);
+             cmap->get_glyph = opentype_cmap_format6_10_get_glyph;
+             cmap->get_ranges = opentype_cmap_format6_10_get_ranges;
+             break;
+diff --git a/dlls/gdi32/dc.c b/dlls/gdi32/dc.c
+--- a/dlls/gdi32/dc.c
++++ b/dlls/gdi32/dc.c
+@@ -1049,7 +1049,7 @@ INT WINAPI SetTextCharacterExtra( HDC hdc, INT extra )
+     INT ret;
+ 
+     if (is_meta_dc( hdc )) return METADC_SetTextCharacterExtra( hdc, extra );
+-    if (!(dc_attr = get_dc_attr( hdc ))) return 0x8000000;
++    if (!(dc_attr = get_dc_attr( hdc ))) return 0x80000000;
+     ret = dc_attr->char_extra;
+     dc_attr->char_extra = extra;
+     return ret;
+@@ -2821,7 +2821,7 @@ static BOOL read_emfspool_record( struct spool_handle *sh )
+         }
+         else if (sh->devmodes_no == sh->devmodes_size)
+         {
+-            void *alloc = HeapReAlloc( GetProcessHeap(), 0, sh->devmodes, sh->devmodes_size * 2 );
++            void *alloc = HeapReAlloc( GetProcessHeap(), 0, sh->devmodes, sizeof(*sh->devmodes) * sh->devmodes_size * 2 );
+ 
+             if (!alloc)
+             {
+diff --git a/dlls/mf/session.c b/dlls/mf/session.c
+--- a/dlls/mf/session.c
++++ b/dlls/mf/session.c
+@@ -207,6 +207,8 @@ struct topo_node
+         {
+             IMFMediaSource *source;
+             DWORD stream_id;
++            /* Requests made before the source sent the streams. */
++            unsigned int requests;
+         } source;
+         struct
+         {
+@@ -3032,6 +3034,12 @@ static HRESULT session_add_media_stream(struct media_session *session, IMFMediaS
+ 
+             node->object.source_stream = stream;
+             IMFMediaStream_AddRef(node->object.source_stream);
++            while (node->u.source.requests)
++            {
++                if (FAILED(hr = IMFMediaStream_RequestSample(stream, NULL)))
++                    WARN("Sample request failed, hr %#lx.\n", hr);
++                node->u.source.requests--;
++            }
+             break;
+         }
+     }
+@@ -3974,7 +3982,9 @@ static HRESULT session_request_sample_from_node(struct media_session *session, s
+     switch (topo_node->type)
+     {
+         case MF_TOPOLOGY_SOURCESTREAM_NODE:
+-            if (FAILED(hr = IMFMediaStream_RequestSample(topo_node->object.source_stream, NULL)))
++            if (!topo_node->object.source_stream)
++                topo_node->u.source.requests++;
++            else if (FAILED(hr = IMFMediaStream_RequestSample(topo_node->object.source_stream, NULL)))
+                 WARN("Sample request failed, hr %#lx.\n", hr);
+             break;
+         case MF_TOPOLOGY_TRANSFORM_NODE:
+diff --git a/dlls/ntdll/unix/socket.c b/dlls/ntdll/unix/socket.c
+--- a/dlls/ntdll/unix/socket.c
++++ b/dlls/ntdll/unix/socket.c
+@@ -541,24 +541,25 @@ static int wow64_translate_control( const WSABUF *control64, struct afd_wsabuf_3
+     {
+         struct cmsghdr_32 *cmsg32 = (struct cmsghdr_32 *)ptr32;
+         const WSACMSGHDR *cmsg64 = (const WSACMSGHDR *)ptr64;
++        ULONG cmsg_len = cmsg64->cmsg_len - sizeof(*cmsg64) + sizeof(*cmsg32);
+ 
+-        if (ptr32 + sizeof(*cmsg32) + cmsg_align_32( cmsg64->cmsg_len ) > buf32 + max_len)
++        if (ptr32 + cmsg_align_32( cmsg_len ) > buf32 + max_len)
+         {
+             control32->len = 0;
+             return 0;
+         }
+ 
+-        cmsg32->cmsg_len = cmsg64->cmsg_len - sizeof(*cmsg64) + sizeof(*cmsg32);
++        cmsg32->cmsg_len = cmsg_len;
+         cmsg32->cmsg_level = cmsg64->cmsg_level;
+         cmsg32->cmsg_type = cmsg64->cmsg_type;
+-        memcpy( cmsg32 + 1, cmsg64 + 1, cmsg64->cmsg_len );
++        memcpy( cmsg32 + 1, cmsg64 + 1, cmsg_len - cmsg_align_32( sizeof(*cmsg32) ));
+ 
+         ptr64 += WSA_CMSG_ALIGN( cmsg64->cmsg_len );
+         ptr32 += cmsg_align_32( cmsg32->cmsg_len );
+     }
+ 
+     control32->len = ptr32 - buf32;
+-    FIXME("-> %d\n", control32->len);
++    TRACE("-> %d\n", control32->len);
+     return 1;
+ }
+ 
+diff --git a/dlls/odbccp32/odbccp32.c b/dlls/odbccp32/odbccp32.c
+--- a/dlls/odbccp32/odbccp32.c
++++ b/dlls/odbccp32/odbccp32.c
+@@ -1034,7 +1034,7 @@ static void write_registry_values(const WCHAR *regkey, const WCHAR *driver, cons
+                     int len;
+ 
+                     /* Write pair values to the registry. */
+-                    lstrcpynW(entry, p, divider - p + 1);
++                    lstrcpynW(entry, p, min(divider - p + 1, ARRAY_SIZE(entry)));
+ 
+                     divider++;
+                     TRACE("Writing pair %s,%s\n", debugstr_w(entry), debugstr_w(divider));
+@@ -1517,14 +1517,13 @@ BOOL WINAPI SQLRemoveDriverW(LPCWSTR drivername, BOOL remove_dsn, LPDWORD usage_
+         if (RegOpenKeyW(hkey, drivername, &hkeydriver) == ERROR_SUCCESS)
+         {
+             DWORD size, type;
+-            DWORD count;
+ 
+             size = sizeof(usagecount);
+             RegGetValueA(hkeydriver, NULL, "UsageCount", RRF_RT_DWORD, &type, &usagecount, &size);
+             TRACE("Usage count %ld\n", usagecount);
+-            count = usagecount - 1;
+-            if (count)
++            if (usagecount > 1)
+             {
++                DWORD count = usagecount - 1;
+                  if (RegSetValueExA(hkeydriver, "UsageCount", 0, REG_DWORD, (BYTE*)&count, sizeof(count)) != ERROR_SUCCESS)
+                     ERR("Failed to write registry UsageCount key\n");
+             }
+@@ -1670,14 +1669,13 @@ BOOL WINAPI SQLRemoveTranslatorW(const WCHAR *translator, DWORD *usage_count)
+         if (RegOpenKeyW(hkey, translator, &hkeydriver) == ERROR_SUCCESS)
+         {
+             DWORD size, type;
+-            DWORD count;
+ 
+             size = sizeof(usagecount);
+             RegGetValueA(hkeydriver, NULL, "UsageCount", RRF_RT_DWORD, &type, &usagecount, &size);
+             TRACE("Usage count %ld\n", usagecount);
+-            count = usagecount - 1;
+-            if (count)
++            if (usagecount > 1)
+             {
++                DWORD count = usagecount - 1;
+                  if (RegSetValueExA(hkeydriver, "UsageCount", 0, REG_DWORD, (BYTE*)&count, sizeof(count)) != ERROR_SUCCESS)
+                     ERR("Failed to write registry UsageCount key\n");
+             }
+diff --git a/dlls/rtworkq/queue.c b/dlls/rtworkq/queue.c
+--- a/dlls/rtworkq/queue.c
++++ b/dlls/rtworkq/queue.c
+@@ -609,6 +609,8 @@ static struct work_item * alloc_work_item(struct queue *queue, LONG priority, IR
+     struct work_item *item;
+ 
+     item = calloc(1, sizeof(*item));
++    if (!item)
++        return NULL;
+ 
+     item->IUnknown_iface.lpVtbl = &work_item_vtbl;
+     item->result = result;
+@@ -1211,6 +1213,8 @@ static HRESULT create_async_result(IUnknown *object, IRtwqAsyncCallback *callbac
+     if (!out)
+         return E_INVALIDARG;
+ 
++    *out = NULL;
++
+     if (!(result = async_result_cache_pop()))
+     {
+         if (!(result = calloc(1, sizeof(*result))))
+@@ -1482,8 +1486,9 @@ HRESULT WINAPI RtwqAddPeriodicCallback(RTWQPERIODICCALLBACK callback, IUnknown *
+ 
+     /* Same period MFGetTimerPeriodicity() returns. */
+     hr = queue_submit_timer(queue, result, 0, 10, key ? &workitem_key : NULL);
+-
+     IRtwqAsyncResult_Release(result);
++    if (FAILED(hr))
++        return hr;
+ 
+     if (key)
+         *key = workitem_key;
+diff --git a/dlls/win32u/defwnd.c b/dlls/win32u/defwnd.c
+--- a/dlls/win32u/defwnd.c
++++ b/dlls/win32u/defwnd.c
+@@ -427,6 +427,13 @@ static HICON set_window_icon( HWND hwnd, WPARAM type, HICON icon )
+     {
+         icon_small = get_window_icon_info( hwnd, ICON_SMALL, icon_small, &ii_small );
+         user_driver->pSetWindowIcons( hwnd, icon, &ii, icon_small, &ii_small );
++        if (icon_small)
++        {
++            NtGdiDeleteObjectApp( ii_small.hbmColor );
++            NtGdiDeleteObjectApp( ii_small.hbmMask );
++        }
++        NtGdiDeleteObjectApp( ii.hbmColor );
++        NtGdiDeleteObjectApp( ii.hbmMask );
+     }
+ 
+     return ret;
+diff --git a/dlls/win32u/message.c b/dlls/win32u/message.c
+--- a/dlls/win32u/message.c
++++ b/dlls/win32u/message.c
+@@ -4300,6 +4300,29 @@ static LRESULT call_messageAtoW( winproc_callback_t callback, HWND hwnd, UINT ms
+         }
+         break;
+ 
++    case LB_GETTEXT:
++    case CB_GETLBTEXT:
++        {
++            BOOL lb = (msg == LB_GETTEXT);
++            LPSTR str = (LPSTR)lparam;
++            WCHAR *ptr, buffer[512];
++            DWORD len;
++
++            if ((lb && !listbox_has_strings( hwnd )) || (!lb && !combobox_has_strings( hwnd )))
++            {
++                ret = callback( hwnd, msg, wparam, lparam, result, arg );
++                break;
++            }
++
++            len = send_message( hwnd, lb ? LB_GETTEXTLEN : CB_GETLBTEXTLEN, wparam, 0 );
++            if (!(ptr = get_buffer( buffer, sizeof(buffer), (len + 1) * sizeof(WCHAR) ))) break;
++            ret = callback( hwnd, msg, wparam, (LPARAM)ptr, result, arg );
++            if (*result) *result = win32u_wctomb( &ansi_cp, str, len + 1, ptr, *result );
++            if (*result <= len) str[len] = 0;
++            free_buffer( buffer, ptr );
++        }
++        break;
++
+     case LB_ADDSTRING:
+     case LB_INSERTSTRING:
+     case LB_FINDSTRING:
+diff --git a/dlls/win32u/window.c b/dlls/win32u/window.c
+--- a/dlls/win32u/window.c
++++ b/dlls/win32u/window.c
+@@ -2445,6 +2445,13 @@ static BOOL apply_window_pos( HWND hwnd, HWND insert_after, UINT swp_flags, stru
+         {
+             icon_small = get_window_icon_info( hwnd, ICON_SMALL, icon_small, &ii_small );
+             user_driver->pSetWindowIcons( hwnd, icon, &ii, icon_small, &ii_small );
++            if (icon_small)
++            {
++                NtGdiDeleteObjectApp( ii_small.hbmColor );
++                NtGdiDeleteObjectApp( ii_small.hbmMask );
++            }
++            NtGdiDeleteObjectApp( ii.hbmColor );
++            NtGdiDeleteObjectApp( ii.hbmMask );
+         }
+ 
+         owner_hint = NtUserGetWindowRelative(hwnd, GW_OWNER);
+@@ -5148,7 +5155,7 @@ BOOL WINAPI NtUserFlashWindowEx( FLASHWINFO *info )
+ 
+     if (is_iconic( info->hwnd ))
+     {
+-        NtUserRedrawWindow( info->hwnd, 0, 0, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW | RDW_FRAME );
++        NtUserRedrawWindow( info->hwnd, 0, 0, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME );
+ 
+         win = get_win_ptr( info->hwnd );
+         if (!win || win == WND_OTHER_PROCESS || win == WND_DESKTOP) return FALSE;
+@@ -5179,7 +5186,7 @@ BOOL WINAPI NtUserFlashWindowEx( FLASHWINFO *info )
+         release_win_ptr( win );
+ 
+         if (!info->dwFlags || info->dwFlags & FLASHW_CAPTION)
+-            send_message( hwnd, WM_NCACTIVATE, wparam, 0 );
++            send_notify_message( hwnd, WM_NCACTIVATE, wparam, 0, 0 );
+ 
+         user_driver->pFlashWindowEx( info );
+         return wparam;
+diff --git a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -1001,14 +1001,8 @@ static void set_window_icon_data( struct x11drv_win_data *data, HICON icon, cons
+             }
+         }
+         free( bits_small );
+-        NtGdiDeleteObjectApp( ii_small->hbmColor );
+-        NtGdiDeleteObjectApp( ii_small->hbmMask );
+     }
+-
+     if (!create_icon_pixmaps( hDC, ii, &icon_pixmap, &mask_pixmap )) icon_pixmap = mask_pixmap = 0;
+-
+-    NtGdiDeleteObjectApp( ii->hbmColor );
+-    NtGdiDeleteObjectApp( ii->hbmMask );
+     NtGdiDeleteObjectApp( hDC );
+ 
+     if (data->icon_pixmap) XFreePixmap( gdi_display, data->icon_pixmap );
+diff --git a/libs/ldap/libldap/init.c b/libs/ldap/libldap/init.c
+--- a/libs/ldap/libldap/init.c
++++ b/libs/ldap/libldap/init.c
+@@ -44,6 +44,10 @@ struct ldapoptions ldap_int_global_options =
+ 		LDAP_LDO_SASL_NULLARG
+ 		LDAP_LDO_MUTEX_NULLARG };
+ 
++#if defined(HAVE_WINSOCK) || defined(HAVE_WINSOCK2)
++static int ldap_int_winsock_initialized;
++#endif
++
+ #define ATTR_NONE	0
+ #define ATTR_BOOL	1
+ #define ATTR_INT	2
+@@ -529,7 +533,10 @@ ldap_int_destroy_global_options(void)
+ 	}
+ 
+ #if defined(HAVE_WINSOCK) || defined(HAVE_WINSOCK2)
+-	WSACleanup( );
++	if ( ldap_int_winsock_initialized ) {
++		WSACleanup( );
++		ldap_int_winsock_initialized = 0;
++	}
+ #endif
+ 
+ #if defined(HAVE_TLS) || defined(HAVE_CYRUS_SASL)
+@@ -679,12 +686,14 @@ void ldap_int_initialize( struct ldapoptions *gopts, int *dbglvl )
+ 	    WSACleanup( );
+ 	    goto done;
+ 	}
++	ldap_int_winsock_initialized = 1;
+ }	/* The WinSock DLL is acceptable. Proceed. */
+ #elif defined(HAVE_WINSOCK)
+ {	WSADATA wsaData;
+ 	if ( WSAStartup( 0x0101, &wsaData ) != 0 ) {
+ 	    goto done;
+ 	}
++	ldap_int_winsock_initialized = 1;
+ }
+ #endif
+ 
+diff --git a/programs/cmd/wcmdmain.c b/programs/cmd/wcmdmain.c
+--- a/programs/cmd/wcmdmain.c
++++ b/programs/cmd/wcmdmain.c
+@@ -1947,7 +1947,7 @@ static BOOL search_in_pathext(WCHAR *path)
+                     !last[cached_pathext[i].length])
+                     efound = i;
+         } while (FindNextFileW(h, &find));
+-        CloseHandle(h);
++        FindClose(h);
+     }
+     if (efound == cached_count) return FALSE;
+ 
+diff --git a/programs/wineboot/wineboot.c b/programs/wineboot/wineboot.c
+--- a/programs/wineboot/wineboot.c
++++ b/programs/wineboot/wineboot.c
+@@ -1368,8 +1368,8 @@ static int ProcessWindowsFileProtection(void)
+             RegQueryValueExW( hkey, L"SFCDllCacheDir", 0, NULL, (LPBYTE)dllcache, &sz);
+             lstrcatW( dllcache, L"\\*" );
+         }
++        RegCloseKey(hkey);
+     }
+-    RegCloseKey(hkey);
+ 
+     if (!dllcache)
+     {
