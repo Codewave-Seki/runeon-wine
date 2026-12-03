@@ -3,7 +3,7 @@ Subject: [PATCH] Backport targeted Wine 11.23 fixes.
 
 Squashed backport of 27 WineHQ commits first released in wine-11.23.
 Applied in upstream order on top of cx26.3-wine11.0-runeon.46 patches
-0001-0218, each without fuzz (with line offsets). Test-only hunks are
+0001-0217, each without fuzz (with line offsets). Test-only hunks are
 omitted. ae5f898045 and e93c13bec0 (win32u) and 77f392c000 (ntdll)
 are carried under the Windows-behaviour exception for ntdll, win32u
 and server. 7e6e4d3709 (wow64) and 71a073df52 (server) were approved

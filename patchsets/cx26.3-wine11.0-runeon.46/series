@@ -200,6 +200,5 @@ patches/runeon/0214-ntdll-metal-shader-cache-own-directory.patch
 patches/runeon/0215-runeondxgi-wide-display-modes.patch
 patches/runeon/0216-ntdll-dual-stack-ipv4-options.patch
 patches/runeon/0217-winegstreamer-media-source-2d-buffers.patch
-patches/runeon/0218-ntdll-moltenvk-advertise-depth-bounds-cull-distance.patch
 patches/upstream/0219-wine-11.23-targeted-fixes.patch
 patches/runeon/0220-msvcrt-strerror-s.patch

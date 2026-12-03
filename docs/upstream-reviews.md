@@ -1861,52 +1861,15 @@ Each keeps a fixed string in its built module so a launcher can tell a build sup
 - Seed `2026.11.30.1` passed Dev validation on 2026-12-01 with programs that set none of the three policies.
 - Not done: `0215` in a 32-bit process, on a list that already has a 16:9 mode outside the stub check, or with full screen; datagrams sent with the options of `0216`; Wine's own tests; and any program.
 
-<a id="moltenvk-advertise-policy"></a>
-
-## Opt-in MoltenVK depth bounds and cull distance policy
-
-Patch set `cx26.3-wine11.0-runeon.46` adds `patches/runeon/0218` after `0217`. It is a downstream change, not a WineHQ commit, in `ntdll`, which is ABI-sensitive; it changes no unix-call table, wineserver protocol or shared structure. The maintainer approved its admission on 2026-12-02.
-
-### Defect
-
-- DOOM (2016) with its Vulkan renderer requests the `depthBounds` and `shaderCullDistance` features, and `vkCreateDevice()` fails because MoltenVK does not report them on GPUs without a Metal depth bounds test ([KhronosGroup/MoltenVK issue 1909](https://github.com/KhronosGroup/MoltenVK/issues/1909)). The patched MoltenVK of this runtime reports them with `MVK_CONFIG_ADVERTISE_DEPTH_BOUNDS_CULL_DISTANCE=1`, read from the Unix environment when it starts.
-- Setting it for a whole session would reach every program, and `SetEnvironmentVariable()` does not reach the Unix environment.
-
-### `0218` MoltenVKAdvertiseDepthBoundsCullDistance (ntdll)
-
-- With `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon` DWORD `MoltenVKAdvertiseDepthBoundsCullDistance` = 1, read once at process start with the reader of `0157`, `signal_init_process()` sets the variable to 1 and logs one `RUNEON_MOLTENVK_ADVERTISE_DEPTH_BOUNDS_CULL_DISTANCE` line; a value the caller set is kept.
-- As for `0169`, `RUNEON_MVK_ADVERTISE_SET` records that the policy set the variable, and every process drops both at start, so a child does not inherit its parent's policy.
-- Without the value, with another type or value, or on a failed lookup, nothing changes. It never identifies a program.
-- The Unix `ntdll.so` keeps the string `runeon-moltenvk-advertise-policy-1`, in the log line, so a launcher can tell this build supports the policy.
-
-### Validation
-
-- Static and integration checks pass for `.46`.
-- A complete i386/x86_64 build from the patch-set bundle of `3a110b9` (2026-12-02, with MoltenVK `1.4.2-patched.7`) passes; the Unix `ntdll.so` carries the marker once.
-- `tests/moltenvk-advertise-policy-probe.c` on that build (macOS 27, Apple M3 Max, fresh prefix, x86_64; the probe as `parent.exe`, which runs a copy as `child.exe`), as depthBounds/shaderCullDistance of parent and child:
-
-| Case | parent | child |
-|---|---|---|
-| No policy | 0 0 | 0 0 |
-| Policy on the parent only | 1 1 | 0 0 |
-| Policy on both | 1 1 | 1 1 |
-| Policy on the child only | 0 0 | 1 1 |
-| Caller sets the variable to 0, policy on the parent | 0 0 | 0 0 |
-| Caller sets the variable to 0, policy on both | 0 0 | 0 0 |
-| Policy removed again | 0 0 | 0 0 |
-
-- The marker line appears once per process with the policy, with the value it leaves (`"1"`, or the caller's `"0"`), and nowhere else.
-- Not done: a 32-bit process, Wine's own tests, and a program through Steam on this exact build. Earlier, with `0218` before its marker string was added, in a hand-replaced `ntdll.so` of `.45`, DOOM (2016) created its Vulkan device and ran in windowed mode.
-
 <a id="backports-11.23-sweep"></a>
 
 ## Wine 11.23 user-mode fix sweep
 
-Candidate patch set `cx26.3-wine11.0-runeon.46` adds `patches/upstream/0219-wine-11.23-targeted-fixes.patch` after `0218`. `.46` is not tagged, so the sweep goes into it rather than a new patch-set ID. `0219` squashes 27 WineHQ commits first released in `wine-11.23`. The patch lists every commit with its author, and the manifest records the full commit IDs. Test-only hunks are omitted. Production code is identical to upstream except one line each in `42725cb373` and `71a073df52` (below).
+Candidate patch set `cx26.3-wine11.0-runeon.46` adds `patches/upstream/0219-wine-11.23-targeted-fixes.patch` after `0217`. `.46` is not tagged, so the sweep goes into it rather than a new patch-set ID. `0219` squashes 27 WineHQ commits first released in `wine-11.23`. The patch lists every commit with its author, and the manifest records the full commit IDs. Test-only hunks are omitted. Production code is identical to upstream except one line each in `42725cb373` and `71a073df52` (below).
 
 ### Selection
 
-All 301 commits of `wine-11.22..wine-11.23` were reviewed with the rules of the [previous sweep](#backports-11.22-sweep), against a tree made of the pinned CrossOver archive plus patches `0001`–`0218`:
+All 301 commits of `wine-11.22..wine-11.23` were reviewed with the rules of the [previous sweep](#backports-11.22-sweep), against a tree made of the pinned CrossOver archive plus patches `0001`–`0217`:
 
 - 48 commits change only tests.
 - 139 commits change only `ntdll`, `server`, `win32u`, `winemac.drv`, `wow64`, the loader, `include`, the build tools, fonts, translations or the X11, Wayland and Android drivers. Most are feature work: ARM64 extended context and XState, the ARM64 macOS app bundle, signing and x18 handling, delayed page protection tables, DPI scale refactoring, window styles in shared memory, remote OpenGL swapchains, D3DKMT fd metadata and the winemac.drv focus and key repeat moves to wineserver. Each was read; three small fixes are taken under the Windows-behaviour exception and two with the maintainer's individual approval (below).
@@ -1992,6 +1955,7 @@ The 61 master commits after `wine-11.23` up to `26df2000ed` were checked for mac
 ### Validation
 
 - `scripts/static-check.sh`, `scripts/integration-check.sh` and `scripts/check-upstream-current.sh` pass for `.46`.
+- A downstream patch that sat before `0219` in `.46` was dropped on 2026-12-03, before any release. The build and module tests below ran with it in the tree; the static and integration checks were rerun without it.
 - A complete i386/x86_64 WoW64 build of `.46` with the 24-commit `0219` passes (2026-12-02), from the patch-set bundle of the commit that removed the four commits, with the product configuration in `BUILDING.md`, GStreamer, SDL2, FreeType, GnuTLS and MoltenVK; `win32u.so` links.
 - Runtimes compared: that build ("after"), and a copy of it with the 21 module files that differ when `0219` is reversed and the same build tree is rebuilt ("before": `dwrite`, `dinput`, `dinput8`, `gdi32`, `mf`, `rtworkq`, `odbccp32`, `wldap32`, `cmd` for both architectures, `wineboot` for x86_64, and the Unix `ntdll.so` and `win32u.so`). Both used a `wineserver` rebuilt from the same source without launch validation.
 - Test programs: Wine's tests built once from the patched tree plus the upstream test hunks of the taken commits and the test commits they finish (`70e9baac27`, `23ed5fcdb9`, `1edfbf3775`, `05e12d6a4c`, `042168394e`), applied to the test tree only. For `user32:win`, a local argument ran `test_FlashWindowEx()` alone, because the rest of the file needs interactive windows.

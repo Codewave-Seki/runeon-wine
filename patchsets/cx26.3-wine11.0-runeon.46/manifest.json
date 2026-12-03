@@ -5059,33 +5059,9 @@
       ]
     },
     {
-      "order": 248,
-      "path": "patches/runeon/0218-ntdll-moltenvk-advertise-depth-bounds-cull-distance.patch",
-      "sha256": "05f6f68279888081816044b933df6bdf6dfbdecf276223583a778cb2e49cfa31",
-      "kind": "runeon-product",
-      "status": "active",
-      "risk": "medium",
-      "summary": "With the opt-in policy MoltenVKAdvertiseDepthBoundsCullDistance = 1 (HKCU\\Software\\Wine\\AppDefaults\\<app.exe>\\Runeon, DWORD, read once at process start with the 0157 reader), signal_init_process() sets MVK_CONFIG_ADVERTISE_DEPTH_BOUNDS_CULL_DISTANCE=1 in the process Unix environment before any Windows code runs and logs one RUNEON_MOLTENVK_ADVERTISE_DEPTH_BOUNDS_CULL_DISTANCE line; a value the caller set is kept. The patched MoltenVK then reports depthBounds and shaderCullDistance, which some programs need for vkCreateDevice(). A missing value, another type or value, or a failed lookup changes nothing. RUNEON_MVK_ADVERTISE_SET records that the policy set the variable and every process drops both at start, so a program policy does not reach its children. Never keyed on a program in Wine. Keeps the string runeon-moltenvk-advertise-policy-1 in the Unix ntdll so a launcher can tell this build supports the policy. ABI-sensitive ntdll change; the maintainer approved its admission on 2026-12-02.",
-      "testStrategy": "tests/moltenvk-advertise-policy-probe.c reads depthBounds and shaderCullDistance from MoltenVK in a parent and a child process under different names, in a fresh prefix of a complete i386/x86_64 build: policy on the parent only, on both, on the child only, a caller value of 0 with the policy on, and a new process after the policy is removed. Local acceptance with a Vulkan program through Steam.",
-      "verification": [
-        {
-          "path": "dlls/ntdll/unix/signal_x86_64.c",
-          "contains": "static void moltenvk_advertise_policy(void)"
-        },
-        {
-          "path": "dlls/ntdll/unix/signal_x86_64.c",
-          "contains": "if (!runeon_app_policy( moltenvk_advertise_depth_bounds_cull_distanceW )) return;"
-        },
-        {
-          "path": "dlls/ntdll/unix/signal_x86_64.c",
-          "contains": "(runeon-moltenvk-advertise-policy-1)"
-        }
-      ]
-    },
-    {
       "order": 249,
       "path": "patches/upstream/0219-wine-11.23-targeted-fixes.patch",
-      "sha256": "2234404f620c3938fac51c4a476c8fd1eaa144d55a0e6523c41f1f460baba34b",
+      "sha256": "5b78d18df1bc880a9a8705a2a5a53fc0e08170884745883983058812d2aba381",
       "kind": "upstream-backport",
       "status": "active",
       "risk": "medium",
@@ -5121,7 +5097,7 @@
       ],
       "adaptation": "Two commits differ from upstream by one line each; the fixes themselves are unchanged. 42725cb373 adds array_offset to the dwrite_cmap_init() declaration that upstream's 2b3e3d7666 had already stripped of f; the base's shared Format 6 and 10 case still uses f because 2b3e3d7666 is not carried, so the adapted line keeps it. 71a073df52: the base's scale_dpi() uses its parameters dpi_to and dpi_from directly instead of the locals num and den, so the line reads ((__int64)val * dpi_to - (dpi_from / 2)) / dpi_from, the same cast and arithmetic as upstream.",
       "summary": "Squashed fixes for DLLs used by Steam, launchers, installers and games: 27 commits first released in wine-11.23. Crash, memory-safety, leak, hang and error-path fixes in dwrite (font file stream reads ending at the last byte failed, colour glyph enumerator failure paths, a layout use-after-free, an EUDC collection leak, QueryInterface results, rendering mode validation, and Format 4 cmap validation, whose segment arrays were used without checking that the table holds them and whose short length underflowed the glyph array size), mf (a sample request made before the source stream existed dereferenced NULL), rtworkq, odbccp32 (an unbounded copy into a fixed buffer and a usage count underflow), gdi32 (the EMF spool devmode array grew by bytes instead of entries), cmd (a find handle closed with CloseHandle), wineboot, and wldap32 (unloading it called WSACleanup() without a matching WSAStartup(), dropping the program's own Winsock reference). dinput, under the input rule, no longer lets non-queued messages reach a window procedure while Acquire() waits for its input thread. Under the Windows-behaviour exception for ntdll, win32u and server: ae5f898045 (win32u) stops FlashWindowEx() waiting for the window's thread, which deadlocked when that thread waited on the caller; e93c13bec0 (win32u) frees the icon bitmaps passed to the driver, which leaked on drivers that do not take them, winemac.drv included, and drops winex11.drv's own frees; 77f392c000 (ntdll) copies each WoW64 control message by its payload size instead of the 64-bit message length, which read past the 64-bit message and rejected control data that fitted the 32-bit buffer. Approved individually by the maintainer on 2026-12-03: 7e6e4d3709 (wow64) sizes the 64-bit FILE_RENAME_INFORMATION buffer at least as large as the structure, so a 32-bit rename or link with a name of at most one character is no longer rejected with STATUS_INVALID_PARAMETER_3; 71a073df52 (server) casts a negative coordinate to __int64 before scale_dpi() multiplies it by the unsigned DPI, so a minimised window's -32000 position no longer becomes a huge value when the DPIs differ. None changes a unix-call or server protocol, an export or a structure shared between modules. The ANSI LB_GETTEXT/CB_GETLBTEXT conversion (fb62d785f3, b8e488d8d8) and the cmap Format 10 change (2b3e3d7666) were reviewed and left out. Feature series, behaviour changes and other ABI-sensitive commits are excluded; see docs/upstream-reviews.md#backports-11.23-sweep.",
-      "testStrategy": "Every commit applies in upstream order without fuzz, with line offsets, on top of patches 0001-0218, 42725cb373 and 71a073df52 with their adapted lines; the defect each fixes was confirmed in the base source. A complete i386/x86_64 WoW64 build of the other 24 commits passes, and with 42725cb373, 7e6e4d3709 and 71a073df52, which have no upstream tests, dwrite (i386, x86_64), wow64 (x86_64 only) and wineserver build. Wine's tests for the affected modules, with the commits' own test hunks, were run on runtimes built with and without this patch; see docs/upstream-reviews.md#backports-11.23-sweep. Product acceptance is required before tagging. Upstream test hunks are omitted.",
+      "testStrategy": "Every commit applies in upstream order without fuzz, with line offsets, on top of patches 0001-0217, 42725cb373 and 71a073df52 with their adapted lines; the defect each fixes was confirmed in the base source. A complete i386/x86_64 WoW64 build of the other 24 commits passes, and with 42725cb373, 7e6e4d3709 and 71a073df52, which have no upstream tests, dwrite (i386, x86_64), wow64 (x86_64 only) and wineserver build. Wine's tests for the affected modules, with the commits' own test hunks, were run on runtimes built with and without this patch; see docs/upstream-reviews.md#backports-11.23-sweep. Product acceptance is required before tagging. Upstream test hunks are omitted.",
       "verification": [
         {
           "path": "dlls/dwrite/font.c",
