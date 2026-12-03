@@ -1973,6 +1973,7 @@ The 61 master commits after `wine-11.23` up to `26df2000ed` were checked for mac
 - Not covered by a test: the gdi32 EMF spool devmode allocation (`4f9fccac48`), the colour glyph enumerator, EUDC and layout failure paths (they need allocation failures), the mf session request queue (no upstream test; `mf:mf` shows no new failure), the odbccp32 and rtworkq failure paths, `e93c13bec0`'s icon handle leak, `77f392c000`, `668d6284d1`, `175e0bf743` and `db9ff3bea1`.
 - `42725cb373`, `7e6e4d3709` and `71a073df52` were added after these runs: the build and the tests above cover the other 24 commits. With all 27, `dwrite.dll` (i386, x86_64), `wow64.dll` (x86_64; wow64 is built only for 64-bit) and `wineserver` build without warnings in the changed files. None of the three has an upstream test hunk, and no test was run for them.
 - The follow-up check for `7e6e4d3709` and `71a073df52`: no master commit up to `26df2000ed` names them, and no later commit touches `dlls/wow64/file.c` or `server/user.h`.
-- Not done: product acceptance.
+- The tag `cx26.3-wine11.0-runeon.46` (`6604ff7`) carries all 27 commits and `0220`. A complete i386/x86_64 build of it is behind seed `2026.12.03`. On that build, the same module tests give the same failure counts as the "after" runs above, and `ucrtbase:misc`, with the `0220` test, passes with no failure in both architectures.
+- Seed `2026.12.03` passed Dev validation on 2026-12-04.
 
 `upstreamAuditThrough` stays at `wine-11.15`. The base manifest records `upstreamSweepThrough: wine-11.23`.
