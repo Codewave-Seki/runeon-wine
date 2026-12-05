@@ -1977,3 +1977,43 @@ The 61 master commits after `wine-11.23` up to `26df2000ed` were checked for mac
 - Seed `2026.12.03` passed Dev validation on 2026-12-04.
 
 `upstreamAuditThrough` stays at `wine-11.15`. The base manifest records `upstreamSweepThrough: wine-11.23`.
+
+<a id="app-policy-paths"></a>
+
+## Runeon policies looked up by image path
+
+Patch set `cx26.3-wine11.0-runeon.47` adds `patches/runeon/0221` after `0220`. It is a downstream change, not a WineHQ commit. It changes the Unix sides of `ntdll` and `win32u`, which are ABI-sensitive; the maintainer approved the design for development on 2026-12-05, and the patch itself awaits maintainer review before tagging. The approval covers this patch alone and is no precedent. It has not been built yet; see Validation.
+
+### Need
+
+- The opt-in policies under `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon` are matched on the file name, like every AppDefaults key.
+- In a prefix shared by many programs, helpers with common names (crash handlers, installers, embedded browser hosts) read values a launcher wrote for another program's helper of the same name.
+- Writing the full path into the AppDefaults key name does not help: Wine strips the directory before it opens the key.
+
+### Design
+
+- One REG_MULTI_SZ value, `HKCU\Software\Runeon\AppPolicyPaths\Paths`, replaced as a whole by the caller. Entries are `X:\dir\name.exe=Name1,Name2`; the list may be empty.
+- Three states, decided by one function in the new `include/wine/runeon_app_policy.h`:
+  - an entry for the process image lists the policies it gets, and no others;
+  - an entry with an empty list turns all of them off;
+  - without an entry the AppDefaults lookup is unchanged.
+- An image with an entry never falls back to AppDefaults, through any reader.
+- The image is `ProcessParameters->ImagePathName`, the path the process was started with; links are not resolved.
+- Paths are compared whole, ignoring the case of ASCII letters only, so modules with different case tables decide the same way.
+- Readers: `runeon_app_policy()` in `signal_x86_64.c` (Rosetta CPU fidelity, Metal shader cache, D3DMetal adapter identity, dual-stack socket options), the self-modifying code step in `virtual.c`, `kernelbase` (Vuplex host, looked up for the image that calls `CreateProcess`), `win32u` (`StandardDisplayMode`), `winegstreamer` (`MediaSource2DBuffers`) and `runeondxgi` (`DXGIWideDisplayModes`).
+- The Unix side reads the value with `NtQueryValueKey()`, growing the buffer up to 1 MiB as `0109` does; the PE side uses `RegQueryValueExW()`.
+- Each of those modules keeps `runeon-app-policy-paths-1` in its built file, so a launcher can check every reader before it writes a table. It is kept in a trace format or an unreferenced `used` constant; no reader emits a debug string at run time to carry it.
+
+### Limits
+
+- A missing table, a value of the wrong type or odd length, one without a final terminator or above 1 MiB means no entries, so processes keep the file-name lookup.
+- A malformed entry is skipped; two entries for one image count as an empty list.
+- The same file started through another path (`Z:`, an 8.3 name, another drive letter) has no entry.
+- Non-ASCII letters must match exactly.
+- The table is read when each policy is read, mostly at process start; a table changed while a program runs applies to processes started afterwards.
+- `DllOverrides` and other AppDefaults keys are not affected.
+
+### Validation
+
+- `scripts/static-check.sh` passes for every patch set; the series applies to the pinned archive without fuzz and `scripts/verify-source.sh` passes for `.47`.
+- `tests/app-policy-paths-check.py` (run by `scripts/integration-check.sh`) has not been run, and no part of `.47` has been compiled. A complete i386/x86_64 build, that check, and a probe of every reader in a fresh prefix are required before tagging.

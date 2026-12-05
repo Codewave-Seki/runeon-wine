@@ -108,6 +108,13 @@ if grep -Fqx 'patches/runeon/0215-runeondxgi-wide-display-modes.patch' "$series_
     || die "DXGI wide display mode check failed"
 fi
 
+# The image path table lookup shared by the policy readers (0221) is checked
+# from the patched header.
+if grep -Fqx 'patches/runeon/0221-runeon-app-policy-paths.patch' "$series_file"; then
+  python3 "$script_dir/../tests/app-policy-paths-check.py" "$candidate_root" >/dev/null \
+    || die "image path table check failed"
+fi
+
 if "$script_dir/apply-series.sh" "$candidate_root" >"$temp_root/reapply.stdout" 2>"$temp_root/reapply.stderr"; then
   die "a second patch application unexpectedly succeeded"
 fi
