@@ -1982,7 +1982,7 @@ The 61 master commits after `wine-11.23` up to `26df2000ed` were checked for mac
 
 ## Runeon policies looked up by image path
 
-Patch set `cx26.3-wine11.0-runeon.47` adds `patches/runeon/0221` after `0220`. It is a downstream change, not a WineHQ commit. It changes the Unix sides of `ntdll` and `win32u`, which are ABI-sensitive; the maintainer approved the design for development on 2026-12-05, and the patch itself awaits maintainer review before tagging. The approval covers this patch alone and is no precedent. It has not been built yet; see Validation.
+Patch set `cx26.3-wine11.0-runeon.47` adds `patches/runeon/0221` after `0220`. It is a downstream change, not a WineHQ commit. It changes the Unix sides of `ntdll` and `win32u`, which are ABI-sensitive; the maintainer approved the design for development on 2026-12-05 and the patch for release on 2026-12-06. The approval covers this patch alone and is no precedent.
 
 ### Need
 
@@ -2016,4 +2016,8 @@ Patch set `cx26.3-wine11.0-runeon.47` adds `patches/runeon/0221` after `0220`. I
 ### Validation
 
 - `scripts/static-check.sh` passes for every patch set; the series applies to the pinned archive without fuzz and `scripts/verify-source.sh` passes for `.47`.
-- `tests/app-policy-paths-check.py` (run by `scripts/integration-check.sh`) has not been run, and no part of `.47` has been compiled. A complete i386/x86_64 build, that check, and a probe of every reader in a fresh prefix are required before tagging.
+- `scripts/integration-check.sh`, with `tests/app-policy-paths-check.py`, passes for `.47`, and a complete i386/x86_64 WoW64 build of `ebdd028` succeeds. Every reader module of that build carries `runeon-app-policy-paths-1`.
+- In a fresh prefix, one x86_64 test program started from three directories got only the policies of its own entry, none with an empty list, and the file-name policies without an entry or without the table (12 runs). This was observed in ntdll (policy reader and self-modifying code step), win32u, kernelbase and runeondxgi.
+- A launcher wrote a one-entry table for a 32-bit program on a FAT32 volume: only that image received its policy, and removing the table restored the file-name lookup.
+- Not covered: winegstreamer's lookup at run time (only the marker string was checked), the i386 readers in the fresh-prefix probe, and 64-bit programs through a launcher.
+- The tag `cx26.3-wine11.0-runeon.47` (`ebdd028`) is the build behind seed `2026.12.06`, which passed Dev validation on 2026-12-06.
