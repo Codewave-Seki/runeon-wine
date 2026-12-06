@@ -1,0 +1,32 @@
+From: Rémi Bernon <rbernon@codeweavers.com>
+Subject: [PATCH] imm32: Return success from WM_IME_CONTROL.
+
+Backported unchanged from Proton (ValveSoftware/wine) commit
+486f317d32b581bf761af885fca49cd607364536 (Rémi Bernon, 2023-08-08,
+CW-Bug-Id: #22569). WineHQ master still returns 1.
+
+On Windows, WM_IME_CONTROL subcommands return 0 on success; for
+IMC_CLOSESTATUSWINDOW the documentation says "Returns 0 if
+successful". Wine's built-in IME has no status window and implements
+none of these controls, yet its UI window returned 1, a failure, for
+every one of them. A program that sends IMC_CLOSESTATUSWINDOW to the
+default IME window at start and exits when the result is non-zero
+could not start.
+
+The query subcommands (IMC_GET*) still do not fill their structures,
+so a caller now sees success with an unfilled structure. No Wine
+component depends on this return value; only the imm32 tests send it.
+
+diff --git a/dlls/imm32/ime.c b/dlls/imm32/ime.c
+index c6e5dfe..8041c76 100644
+--- a/dlls/imm32/ime.c
++++ b/dlls/imm32/ime.c
+@@ -435,7 +435,7 @@
+     case WM_IME_CONTROL:
+         FIXME( "hwnd %p, himc %p, msg %s, wparam %s, lparam %#Ix stub!\n", hwnd, himc,
+                debugstr_wm_ime(msg), debugstr_imc(wparam), lparam );
+-        return 1;
++        return 0;
+     }
+ 
+     return DefWindowProcW( hwnd, msg, wparam, lparam );

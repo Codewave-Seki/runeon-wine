@@ -2021,3 +2021,34 @@ Patch set `cx26.3-wine11.0-runeon.47` adds `patches/runeon/0221` after `0220`. I
 - A launcher wrote a one-entry table for a 32-bit program on a FAT32 volume: only that image received its policy, and removing the table restored the file-name lookup.
 - Not covered: winegstreamer's lookup at run time (only the marker string was checked), the i386 readers in the fresh-prefix probe, and 64-bit programs through a launcher.
 - The tag `cx26.3-wine11.0-runeon.47` (`ebdd028`) is the build behind seed `2026.12.06`, which passed Dev validation on 2026-12-06.
+
+<a id="imm32-ime-control-success"></a>
+
+## Built-in IME returns success from WM_IME_CONTROL
+
+Patch set `cx26.3-wine11.0-runeon.48` adds `patches/runeon/0222` after `0221`. It is Proton commit [`486f317d32b5`](https://github.com/ValveSoftware/wine/commit/486f317d32b581bf761af885fca49cd607364536) (Rémi Bernon, 2023-08-08, CW-Bug-Id #22569), backported unchanged. `imm32` is not ABI-sensitive; the patch takes effect without an opt-in, which the maintainer approved individually on 2026-12-07. The approval covers this patch alone and is no precedent.
+
+### Defect reproduced on the base
+
+- In `ime_ui_window_proc()` the base answers every `WM_IME_CONTROL` subcommand with a `stub!` FIXME and 1.
+- On Windows these subcommands return 0 on success; for `IMC_CLOSESTATUSWINDOW` the documentation says "Returns 0 if successful".
+- Wine's built-in IME has no status window and implements none of the controls, so reporting failure for all of them is the defect.
+- A 32-bit Direct3D 11 game calls `ImmGetDefaultIMEWnd()`, then `SendMessageA(ime_wnd, WM_IME_CONTROL, IMC_CLOSESTATUSWINDOW, 0)` in `WinMain`, and exits with an error message when the result is non-zero.
+- On this base a `+message` trace showed the built-in IME window returning 1 to that call. The failure does not depend on the graphics back end.
+
+### Source and licence
+
+- Proton has carried the change since 2023 on `proton_10.0`, `experimental_10.0` and `bleeding-edge`.
+- WineHQ master still returns 1 (checked 2026-12-07); a commit search for `WM_IME_CONTROL` finds no later change to it in either tree.
+- Proton's Wine tree is LGPL-2.1-or-later; authorship is kept in the patch header and the manifest `provenance`.
+
+### Trade-off
+
+- The query subcommands (`IMC_GET*`) still fill nothing, so a caller now sees success with an unfilled structure.
+- No Wine component depends on the return value; only the imm32 tests send `WM_IME_CONTROL`.
+- Only this return value changes. The patch identifies no process and changes no unix call, server request, export or shared structure.
+
+### Validation
+
+- `0222` applies with zero fuzz to the pinned `dlls/imm32/ime.c` after `0065`, the only earlier entry touching that file.
+- Not yet done: a complete i386/x86_64 WoW64 build, the imm32 tests before and after, the reproducing game getting past its start, an IME input check and Steam text input.
