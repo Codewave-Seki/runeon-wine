@@ -5,17 +5,21 @@ Backported unchanged from Proton (ValveSoftware/wine) commit
 486f317d32b581bf761af885fca49cd607364536 (Rémi Bernon, 2023-08-08,
 CW-Bug-Id: #22569). WineHQ master still returns 1.
 
-On Windows, WM_IME_CONTROL subcommands return 0 on success; for
-IMC_CLOSESTATUSWINDOW the documentation says "Returns 0 if
-successful". Wine's built-in IME has no status window and implements
-none of these controls, yet its UI window returned 1, a failure, for
-every one of them. A program that sends IMC_CLOSESTATUSWINDOW to the
-default IME window at start and exits when the result is non-zero
-could not start.
+What WM_IME_CONTROL returns depends on the subcommand. For
+IMC_CLOSESTATUSWINDOW Windows returns 0 on success, and does nothing
+when the status window is already hidden. Wine's built-in IME has no
+status window, yet its UI window answered every subcommand with 1. A
+program that sends IMC_CLOSESTATUSWINDOW to the default IME window at
+start and exits when the result is non-zero could not start. Returning
+0 aligns that subcommand with Windows.
 
-The query subcommands (IMC_GET*) still do not fill their structures,
-so a caller now sees success with an unfilled structure. No Wine
-component depends on this return value; only the imm32 tests send it.
+The other subcommands follow Proton's uniform 0. That is not Windows
+behaviour for all of them: IMC_GETSTATUSWINDOWPOS returns the position
+itself, so 0 now reads as (0, 0), and IMC_GETCOMPOSITIONWINDOW,
+IMC_GETCANDIDATEPOS and IMC_GETCOMPOSITIONFONT report success without
+filling their output structure. How a caller uses that data is up to
+the caller. No Wine component depends on this return value; only the
+imm32 tests send it.
 
 diff --git a/dlls/imm32/ime.c b/dlls/imm32/ime.c
 index c6e5dfe..8041c76 100644

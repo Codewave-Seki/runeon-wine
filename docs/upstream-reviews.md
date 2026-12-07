@@ -2031,8 +2031,8 @@ Patch set `cx26.3-wine11.0-runeon.48` adds `patches/runeon/0222` after `0221`. I
 ### Defect reproduced on the base
 
 - In `ime_ui_window_proc()` the base answers every `WM_IME_CONTROL` subcommand with a `stub!` FIXME and 1.
-- On Windows these subcommands return 0 on success; for `IMC_CLOSESTATUSWINDOW` the documentation says "Returns 0 if successful".
-- Wine's built-in IME has no status window and implements none of the controls, so reporting failure for all of them is the defect.
+- What `WM_IME_CONTROL` returns depends on the subcommand. For `IMC_CLOSESTATUSWINDOW` Windows returns 0 on success and does nothing when the status window is already hidden.
+- Wine's built-in IME has no status window, so reporting failure for `IMC_CLOSESTATUSWINDOW` is the defect; returning 0 aligns that subcommand with Windows.
 - A 32-bit Direct3D 11 game calls `ImmGetDefaultIMEWnd()`, then `SendMessageA(ime_wnd, WM_IME_CONTROL, IMC_CLOSESTATUSWINDOW, 0)` in `WinMain`, and exits with an error message when the result is non-zero.
 - On this base a `+message` trace showed the built-in IME window returning 1 to that call. The failure does not depend on the graphics back end.
 
@@ -2044,11 +2044,13 @@ Patch set `cx26.3-wine11.0-runeon.48` adds `patches/runeon/0222` after `0221`. I
 
 ### Trade-off
 
-- The query subcommands (`IMC_GET*`) still fill nothing, so a caller now sees success with an unfilled structure.
+- The other subcommands follow Proton's uniform 0, which is not Windows behaviour for all of them: `IMC_GETSTATUSWINDOWPOS` returns the position itself, so 0 now reads as (0, 0); `IMC_GETCOMPOSITIONWINDOW`, `IMC_GETCANDIDATEPOS` and `IMC_GETCOMPOSITIONFONT` report success without filling their output structure. How a caller uses that data is up to the caller.
+- Risk is medium: it changes what every program using the built-in IME sees for the query subcommands.
 - No Wine component depends on the return value; only the imm32 tests send `WM_IME_CONTROL`.
 - Only this return value changes. The patch identifies no process and changes no unix call, server request, export or shared structure.
 
 ### Validation
 
 - `0222` applies with zero fuzz to the pinned `dlls/imm32/ime.c` after `0065`, the only earlier entry touching that file.
-- Not yet done: a complete i386/x86_64 WoW64 build, the imm32 tests before and after, the reproducing game getting past its start, an IME input check and Steam text input.
+- The `return 0;` occurrence count is an auxiliary check; the target branch is verified by a `+message` trace showing the outer Default IME window returning 0 for `wparam` 0x21.
+- Not yet done: a complete i386/x86_64 WoW64 build; the imm32 tests before and after; the reproducing game reaching its title screen with the same prefix and launch configuration; a probe that pre-fills `CANDIDATEFORM` with known values and records the `IMC_GETCANDIDATEPOS` return value and whether the structure was written, on `.47` and `.48`; IME input with candidate selection; Steam text input.
