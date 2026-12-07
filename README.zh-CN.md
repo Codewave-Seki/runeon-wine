@@ -10,7 +10,7 @@ Runeon Wine 是 Runeon Steam Baseline runtime 的公开源码维护仓库，包�
 
 - CodeWeavers 源码：`crossover-sources-26.3.0.tar.gz`，Wine `11.0`，固定于 [`base/crossover-26.3-wine-11.0.json`](base/crossover-26.3-wine-11.0.json)
 <!-- release-facts:current-patch-set -->
-- 当前正式源码：[`cx26.3-wine11.0-runeon.47`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.47)，对应 seed `2026.12.06`（App `>=1.16 (42)`）。定义见 [`patchsets/cx26.3-wine11.0-runeon.47`](patchsets/cx26.3-wine11.0-runeon.47/manifest.json)
+- 当前正式源码：[`cx26.3-wine11.0-runeon.48`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.48)，对应 seed `2026.12.07`（App `>=1.16 (42)`）。定义见 [`patchsets/cx26.3-wine11.0-runeon.48`](patchsets/cx26.3-wine11.0-runeon.48/manifest.json)
 - 上游审查范围：完整审计至 `wine-11.15`，筛选回移至 `wine-11.23`；见 [MAINTENANCE.md](MAINTENANCE.md#review-records)
 
 ## 仓库结构
@@ -44,7 +44,7 @@ scripts/integration-check.sh "$source_root"
 `integration-check.sh` 把全部补丁按顺序应用到固定基线的临时副本，检查校验标记，并确认同一 series 不能重复应用。为 Release 构建源码包：
 
 ```bash
-export RUNEON_WINE_PATCHSET_DEFINITION=patchsets/cx26.3-wine11.0-runeon.47
+export RUNEON_WINE_PATCHSET_DEFINITION=patchsets/cx26.3-wine11.0-runeon.48
 source_root="$(scripts/fetch-source.sh)"
 scripts/apply-series.sh "$source_root"
 scripts/build-source-bundle.sh "$source_root" dist
@@ -59,7 +59,8 @@ scripts/build-patchset-bundle.sh dist
 
 | 补丁集 | 状态 | Seed | 说明 |
 |---|---|---|---|
-| [`.47`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.47) | 正式版，latest | `2026.12.06` | 当前版本；分发给 App `>=1.16 (42)` |
+| [`.48`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.48) | 正式版，latest | `2026.12.07` | 当前版本；分发给 App `>=1.16 (42)` |
+| [`.47`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.47) | 正式版 | `2026.12.06` | 已被接替，保留 |
 | [`.46`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.46) | 正式版 | `2026.12.03` | 已被接替，保留 |
 | [`.45`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.45) | 正式版 | `2026.11.30.1` | 已被接替，保留 |
 | [`.44`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.44) | 正式版 | `2026.11.30` | 已被接替，保留 |

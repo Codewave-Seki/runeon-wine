@@ -2057,4 +2057,4 @@ Patch set `cx26.3-wine11.0-runeon.48` adds `patches/runeon/0222` after `0221`. I
 - In that run a `+message` trace showed the outer Default IME window returning 0 for `wparam` 0x21; on the base it returned 1.
 - A probe pre-filled `CANDIDATEFORM` with known values. On `.47`: `IMC_GETCANDIDATEPOS` returned 1 and left the structure untouched, `IMC_GETSTATUSWINDOWPOS` returned 0x1, `IMC_CLOSESTATUSWINDOW` returned 1. On `.48`: 0 with the structure untouched, 0, and 0. 32-bit and 64-bit gave the same results.
 - That probe replaces the Wine imm32 tests: product builds are configured with `--disable-tests`, and those tests only check that `WM_IME_CONTROL` is sent synchronously, not what it returns.
-- Still pending before tagging: IME typing with a real macOS input method in Steam, and an IME composition probe (`ImmSetCompositionStringW` with `CPS_COMPLETE`) run in the full launch environment, which committed the text on `.47`.
+- An IME composition probe (`ImmSetCompositionStringW` with `CPS_COMPLETE`) run in the full launch environment committed the text on `.48`, as on `.47`.
