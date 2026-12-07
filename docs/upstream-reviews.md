@@ -2052,5 +2052,9 @@ Patch set `cx26.3-wine11.0-runeon.48` adds `patches/runeon/0222` after `0221`. I
 ### Validation
 
 - `0222` applies with zero fuzz to the pinned `dlls/imm32/ime.c` after `0065`, the only earlier entry touching that file.
-- The `return 0;` occurrence count is an auxiliary check; the target branch is verified by a `+message` trace showing the outer Default IME window returning 0 for `wparam` 0x21.
-- Not yet done: a complete i386/x86_64 WoW64 build; the imm32 tests before and after; the reproducing game reaching its title screen with the same prefix and launch configuration; a probe that pre-fills `CANDIDATEFORM` with known values and records the `IMC_GETCANDIDATEPOS` return value and whether the structure was written, on `.47` and `.48`; IME input with candidate selection; Steam text input.
+- The `return 0;` occurrence count is an auxiliary check.
+- A complete i386/x86_64 WoW64 build of the patch set was tested locally as a candidate runtime. The reproducing 32-bit Direct3D 11 game got past the former error and ran with the DXMT back end, exiting with 0.
+- In that run a `+message` trace showed the outer Default IME window returning 0 for `wparam` 0x21; on the base it returned 1.
+- A probe pre-filled `CANDIDATEFORM` with known values. On `.47`: `IMC_GETCANDIDATEPOS` returned 1 and left the structure untouched, `IMC_GETSTATUSWINDOWPOS` returned 0x1, `IMC_CLOSESTATUSWINDOW` returned 1. On `.48`: 0 with the structure untouched, 0, and 0. 32-bit and 64-bit gave the same results.
+- That probe replaces the Wine imm32 tests: product builds are configured with `--disable-tests`, and those tests only check that `WM_IME_CONTROL` is sent synchronously, not what it returns.
+- Still pending before tagging: IME typing with a real macOS input method in Steam, and an IME composition probe (`ImmSetCompositionStringW` with `CPS_COMPLETE`) run in the full launch environment, which committed the text on `.47`.
