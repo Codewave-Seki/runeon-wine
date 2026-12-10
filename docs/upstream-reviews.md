@@ -2090,3 +2090,31 @@ Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0223` after `0222`. I
 - `scripts/static-check.sh` and `scripts/integration-check.sh` show that the series applies without fuzz.
 - The function, compiled alone with a stub policy reader, set, kept and dropped the variables as described for policy on and off, a child with and without its own policy, and a caller value. That compile is not the Wine build.
 - Not yet done: a complete i386/x86_64 WoW64 build, the marker in the built `x86_64-unix/ntdll.so`, and a probe of the variable on the Unix side with the policy on (both lookups), off, another value, a caller value, and a child without the policy.
+
+<a id="graphics-route-d3dmetal-steam"></a>
+
+## Graphics route for D3DMetal with Steam client imports
+
+Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0224` after `0223`. It extends the per-process graphics route (`0109`) the way `0204` and `0205` did. It is an ABI-sensitive `ntdll` change, opt-in through the route table and the launcher's variable; the maintainer's individual approval is pending.
+
+### Need
+
+- A program may run code in TLS callbacks of its main executable that hangs when Steam's client libraries are first loaded later, from another thread, under the loader lock.
+- A Direct3D 12 front end variant whose import table names Steam's client libraries makes the loader map them while the program's imports are resolved, before those callbacks run.
+- That variant must reach only the programs the launcher chooses, not every D3DMetal process, so it lives in its own directory.
+
+### Design
+
+- New backend id `d3dmetal-steam`. It behaves exactly as the `d3dmetal` route, except that `RUNEON_GFX_DIR_D3DMETAL_STEAM` is prepended to the builtin search path instead of `RUNEON_GFX_DIR_D3DMETAL`.
+- Input: `RUNEON_GFX_DIR_D3DMETAL_STEAM` must be absolute. If it is missing, empty or relative, the process behaves as on the `d3dmetal` route.
+- No load order or environment change. As on every route other than the two MetalFX ones, inherited MetalFX variables are dropped and the `0206` NGX file rules apply.
+- The variable alone also enables the route table, as each backend directory does.
+- The table format is unchanged. Older builds skip the unknown id as a malformed entry; the program gets the `d3dmetal` default.
+- Capability marker: `runeon-graphics-routes-d3dmetal-steam-1`, kept in a TRACE format string logged once for a routed process.
+- Nothing is keyed on a program; the launcher chooses the directories and fills them.
+
+### Validation
+
+- `scripts/static-check.sh` and `scripts/integration-check.sh` show that the series applies without fuzz.
+- `tests/graphics-route-check.py` compiles the patched route code. It checks the routed directory, that nothing else is added, the fallback for a relative, empty or missing directory, overlap, malformed ids, that the variable alone enables the table, and the marker. Against the tree before `0224` it checks that the id is skipped.
+- Not yet done: a complete i386/x86_64 WoW64 build, the marker in the built `x86_64-unix/ntdll.so`, and a program on this route loading the variant from its directory while another program in the same session keeps plain `d3dmetal`.

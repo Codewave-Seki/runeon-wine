@@ -205,3 +205,4 @@ patches/runeon/0220-msvcrt-strerror-s.patch
 patches/runeon/0221-runeon-app-policy-paths.patch
 patches/runeon/0222-imm32-ime-control-return-success.patch
 patches/runeon/0223-ntdll-moltenvk-vertex-attributes-from-buffer.patch
+patches/runeon/0224-ntdll-graphics-route-d3dmetal-steam.patch

@@ -1,0 +1,97 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Add a d3dmetal-steam graphics route.
+
+A program whose code runs in TLS callbacks of its main executable may
+hang if Steam's client libraries are first loaded later, from another
+thread, while the loader lock is held. A Direct3D 12 front end variant
+of the launcher's own, whose import table names Steam's client
+libraries, makes the loader map them while the program's imports are
+resolved, before those callbacks run. It must reach only the programs
+the launcher chooses, not every D3DMetal process.
+
+Add a "d3dmetal-steam" backend id to the per-process route table. A
+process whose own image is inside exactly one directory routed to it
+behaves exactly as on the d3dmetal route, except that the directory
+prepended to its builtin search path is RUNEON_GFX_DIR_D3DMETAL_STEAM
+instead of RUNEON_GFX_DIR_D3DMETAL. The launcher fills that directory;
+it must be an absolute path. If it is missing, empty or relative, the
+process behaves exactly as on the d3dmetal route. Like every route
+other than the two MetalFX ones, it drops inherited MetalFX variables
+(0204, 0205) and gets the NGX file rules (0206).
+
+RUNEON_GFX_DIR_D3DMETAL_STEAM alone also enables the route table, as
+each backend directory does. Nothing is keyed on a program: the
+launcher chooses the directories. The table format is unchanged; older
+builds skip the unknown id as a malformed entry, so a routed program
+falls back to the d3dmetal default there.
+
+The string "runeon-graphics-routes-d3dmetal-steam-1" is kept in the
+built module, through a TRACE format string logged once for a process
+on this route, so a launcher can tell that this route is understood
+before publishing it.
+
+--- a/dlls/ntdll/unix/loadorder.c
++++ b/dlls/ntdll/unix/loadorder.c
+@@ -389,7 +389,7 @@
+ 
+ /* Runeon graphics backend ids; the launcher supplies each directory. */
+ enum graphics_backend { GRAPHICS_DEFAULT, GRAPHICS_D3DMETAL, GRAPHICS_DXMT, GRAPHICS_WINE, GRAPHICS_MESAGL,
+-                        GRAPHICS_D3DMETAL_METALFX, GRAPHICS_DXMT_METALFX };
++                        GRAPHICS_D3DMETAL_METALFX, GRAPHICS_DXMT_METALFX, GRAPHICS_D3DMETAL_STEAM };
+ 
+ /* One route table is at most a few hundred games; a value whose query buffer
+  * would exceed this is not ours. */
+@@ -406,6 +406,9 @@
+ 
+ /* Likewise for the dxmt-metalfx route. */
+ #define GRAPHICS_ROUTES_DXMT_METALFX "runeon-graphics-routes-dxmt-metalfx-1"
++
++/* Likewise for the d3dmetal-steam route. */
++#define GRAPHICS_ROUTES_D3DMETAL_STEAM "runeon-graphics-routes-d3dmetal-steam-1"
+ 
+ /* D3DMetal reads these with getenv() on the Unix side when it initialises; its
+  * PE modules do not read them, so the Windows environment does not matter. */
+@@ -435,6 +438,7 @@
+     static const WCHAR mesaglW[] = {'m','e','s','a','g','l'};
+     static const WCHAR metalfxW[] = {'d','3','d','m','e','t','a','l','-','m','e','t','a','l','f','x'};
+     static const WCHAR dxmt_metalfxW[] = {'d','x','m','t','-','m','e','t','a','l','f','x'};
++    static const WCHAR d3dmetal_steamW[] = {'d','3','d','m','e','t','a','l','-','s','t','e','a','m'};
+     unsigned int i, sep = 0, id_len;
+     const WCHAR *id;
+ 
+@@ -464,6 +468,8 @@
+         return GRAPHICS_D3DMETAL_METALFX;
+     if (id_len == ARRAY_SIZE(dxmt_metalfxW) && !memcmp( id, dxmt_metalfxW, sizeof(dxmt_metalfxW) ))
+         return GRAPHICS_DXMT_METALFX;
++    if (id_len == ARRAY_SIZE(d3dmetal_steamW) && !memcmp( id, d3dmetal_steamW, sizeof(d3dmetal_steamW) ))
++        return GRAPHICS_D3DMETAL_STEAM;
+     return GRAPHICS_DEFAULT;
+ }
+ 
+@@ -599,7 +605,7 @@
+ 
+     if (!getenv( "RUNEON_GFX_DIR_D3DMETAL" ) && !getenv( "RUNEON_GFX_DIR_DXMT" ) &&
+         !getenv( "RUNEON_GFX_DIR_MESAGL" ) && !getenv( "RUNEON_GFX_DIR_METALFX" ) &&
+-        !getenv( "RUNEON_DXMT_NGX_PATH" )) return;
++        !getenv( "RUNEON_DXMT_NGX_PATH" ) && !getenv( "RUNEON_GFX_DIR_D3DMETAL_STEAM" )) return;
+ 
+     if (!open_hkcu_key( "Software\\Runeon\\GraphicsRoutes", &key ))
+     {
+@@ -658,6 +664,17 @@
+     }
+     switch (chosen)
+     {
++    case GRAPHICS_D3DMETAL_STEAM:
++        /* The launcher fills this directory; only its form is checked here. */
++        dir = getenv( "RUNEON_GFX_DIR_D3DMETAL_STEAM" );
++        if (dir && dir[0] == '/')
++        {
++            TRACE( GRAPHICS_ROUTES_D3DMETAL_STEAM ": dir %s\n", debugstr_a(dir) );
++            break;
++        }
++        WARN( "no valid D3DMetal Steam directory, using d3dmetal\n" );
++        chosen = GRAPHICS_D3DMETAL;
++        /* fall through */
+     case GRAPHICS_D3DMETAL:
+     case GRAPHICS_D3DMETAL_METALFX: dir = getenv( "RUNEON_GFX_DIR_D3DMETAL" ); break;
+     case GRAPHICS_DXMT:

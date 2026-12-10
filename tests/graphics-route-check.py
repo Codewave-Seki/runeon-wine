@@ -14,6 +14,8 @@ checks the load order and DXMT_ variables of that route, the fallback to plain d
 that processes outside the route drop the variables only while RUNEON_DXMT_NGX_PATH
 is set, and that each MetalFX route drops the other's variables. When it carries the
 NGX file isolation, it checks which exact-path disable rules each route outcome adds.
+When it carries the d3dmetal-steam backend, it checks that route's directory and its
+fallback to plain d3dmetal.
 Without a backend, it checks that its id is skipped as malformed. It does not start Wine, load any
 module, check that D3DMetal or DXMT honours the variables, or touch a prefix. Temporary C source and executable are
 removed when the check finishes.
@@ -201,6 +203,9 @@ int main(void)
     check("dxmt-metalfx id is skipped -> d3dmetal", exe, "apple");
 #endif
     if (prepended_second || override_set) { printf("FAIL dxmt-metalfx id without its variable added more\n"); failures++; }
+    /* skipped by an older build; without its directory a newer one is plain d3dmetal */
+    set_table("C:\\Game=d3dmetal-steam");
+    check("d3dmetal-steam id without its directory -> d3dmetal", exe, "apple");
 
     /* ~9 KB table: needs the buffer to grow past its first size */
     {
@@ -554,6 +559,33 @@ int main(void)
         expect_disabled("unmanaged launch adds no rule", 0, NULL, NULL);
     }
 #endif
+#ifdef HAS_D3DMETAL_STEAM
+    {
+        setenv("RUNEON_GFX_DIR_D3DMETAL", "apple", 1);
+        setenv("RUNEON_GFX_DIR_DXMT", "dxmt", 1);
+        setenv("RUNEON_GFX_DIR_D3DMETAL_STEAM", "/steam", 1);
+        set_table("C:\\Game=d3dmetal-steam");
+        check("d3dmetal-steam route loads its directory", exe, "/steam");
+        if (prepended_second || override_set) { printf("FAIL d3dmetal-steam route added more\n"); failures++; }
+        check("d3dmetal-steam route outside the directory", "C:\\Game2\\game.exe", "apple");
+        setenv("RUNEON_GFX_DIR_D3DMETAL_STEAM", "relative", 1);
+        check("relative d3dmetal-steam directory -> d3dmetal", exe, "apple");
+        setenv("RUNEON_GFX_DIR_D3DMETAL_STEAM", "", 1);
+        check("empty d3dmetal-steam directory -> d3dmetal", exe, "apple");
+        setenv("RUNEON_GFX_DIR_D3DMETAL_STEAM", "/steam", 1);
+        set_table("C:\\Game=d3dmetal-steam|C:\\Game\\Sub=dxmt");
+        check("d3dmetal-steam overlap -> default", exe, "apple");
+        set_table("C:\\Game=D3DMETAL-STEAM|C:\\Game=d3dmetal-stea|C:\\Game=d3dmetal-steam |C:\\Game=d3dmetalsteam");
+        check("malformed d3dmetal-steam ids are skipped", exe, "apple");
+        unsetenv("RUNEON_GFX_DIR_D3DMETAL");
+        unsetenv("RUNEON_GFX_DIR_DXMT");
+        set_table("C:\\Game=d3dmetal-steam");
+        opens = 0;
+        check("d3dmetal-steam dir alone enables the table", exe, "/steam");
+        if (!opens) { printf("FAIL d3dmetal-steam dir alone did not read the registry\n"); failures++; }
+        unsetenv("RUNEON_GFX_DIR_D3DMETAL_STEAM");
+    }
+#endif
     return failures != 0;
 }
 '''
@@ -573,6 +605,10 @@ def extract(source):
             '#define GRAPHICS_ROUTES_DXMT_METALFX "runeon-graphics-routes-dxmt-metalfx-1"' not in source
             or 'TRACE( GRAPHICS_ROUTES_DXMT_METALFX ": ' not in source):
         raise SystemExit('graphics route dxmt-metalfx marker missing')
+    if 'GRAPHICS_D3DMETAL_STEAM' in source and (
+            '#define GRAPHICS_ROUTES_D3DMETAL_STEAM "runeon-graphics-routes-d3dmetal-steam-1"' not in source
+            or 'TRACE( GRAPHICS_ROUTES_D3DMETAL_STEAM ": ' not in source):
+        raise SystemExit('graphics route d3dmetal-steam marker missing')
     start = source.index('/* Runeon graphics backend ids;')
     end = source.index('/***************************************************************************\n *\tget_load_order ', start)
     return source[start:end]
@@ -587,6 +623,7 @@ def main():
             + ('#define HAS_METALFX 1\n' if 'GRAPHICS_D3DMETAL_METALFX' in source else '')
             + ('#define HAS_DXMT_METALFX 1\n' if 'GRAPHICS_DXMT_METALFX' in source else '')
             + ('#define HAS_NGX_ISOLATION 1\n' if 'disable_ngx_files' in source else '')
+            + ('#define HAS_D3DMETAL_STEAM 1\n' if 'GRAPHICS_D3DMETAL_STEAM' in source else '')
             + HARNESS + source + MAIN)
     with tempfile.TemporaryDirectory(prefix='graphics-route-check-') as tmp:
         c = Path(tmp) / 'check.c'
