@@ -1,0 +1,93 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Let MoltenVK feed undescribed vertex attributes from a buffer, opt-in.
+
+A pipeline may read a vertex attribute that its vertex input state does
+not describe. Vulkan leaves the value undefined, and what a program
+then draws differs between implementations. MoltenVK builds that read
+MVK_MISSING_VERTEX_ATTRIBUTES_FROM_BUFFER feed such an attribute from a
+bound vertex buffer instead. MoltenVK reads the variable with getenv() on
+the Unix side; SetEnvironmentVariable() does not reach it, and a launcher
+setting it for a whole session would reach every process.
+
+This adds an opt-in policy, read at process start with the reader of
+0157 and the image path table of 0221:
+HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon, DWORD
+MoltenVKVertexAttributesFromBuffer = 1. With it, signal_init_process()
+sets MVK_MISSING_VERTEX_ATTRIBUTES_FROM_BUFFER=1 before any Windows code
+runs, so before winevulkan can load MoltenVK. A value the caller set is
+kept. A missing value, another type or value, or a failed lookup leaves
+the environment unchanged. It is never keyed on a program in Wine.
+
+A child process inherits the Unix environment. As for 0169,
+RUNEON_MVK_VA_SET records that the policy set the variable, and every
+process drops both at start, so one program's policy does not reach its
+children; a child with its own policy sets it again.
+
+One RUNEON_MOLTENVK_VERTEX_ATTRIBUTES line is logged per process with
+the policy on. Its format keeps the string
+"runeon-moltenvk-vertex-attributes-from-buffer-1" in the built module,
+so a launcher can tell this build supports the policy. MoltenVK builds
+that do not read the variable ignore it.
+---
+diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -1199,6 +1199,9 @@ static const WCHAR dual_stack_ipv4_optionsW[] =
+     {'D','u','a','l','S','t','a','c','k','I','P','v','4','O','p','t','i','o','n','s',0};
+ static const WCHAR d3dmetal_report_nvidiaW[] =
+     {'D','3','D','M','e','t','a','l','R','e','p','o','r','t','N','V','I','D','I','A',0};
++static const WCHAR moltenvk_vertex_attributes_from_bufferW[] =
++    {'M','o','l','t','e','n','V','K','V','e','r','t','e','x','A','t','t','r','i','b','u','t','e','s',
++     'F','r','o','m','B','u','f','f','e','r',0};
+ 
+ /* D3DMetal adapter identity (D3DMetalReportNVIDIA): D3DMetal takes
+  * D3DM_VENDOR_ID, D3DM_DEVICE_ID and D3DM_DEVICE_DESCRIPTION from the process
+@@ -1236,6 +1239,39 @@ static void d3dmetal_adapter_policy(void)
+                  debugstr_a( getenv( "D3DM_VENDOR_ID" )), debugstr_a( getenv( "D3DM_DEVICE_ID" )) );
+ }
+ 
++/* MoltenVK vertex attributes from a buffer (MoltenVKVertexAttributesFromBuffer):
++ * a pipeline may read a vertex attribute its vertex input state does not
++ * describe, which Vulkan leaves undefined; MoltenVK builds that read
++ * MVK_MISSING_VERTEX_ATTRIBUTES_FROM_BUFFER then feed it from a bound vertex
++ * buffer instead. MoltenVK reads the variable from the Unix environment, so it
++ * is set here, before winevulkan can load it. A value the caller set is kept.
++ * As for D3DMetalReportNVIDIA, RUNEON_MVK_VA_SET records that the policy set it
++ * and each process drops it first, so the policy of one program does not reach
++ * its children.
++ * ponytail: set whether or not the process uses Vulkan or its MoltenVK reads the
++ * variable; nothing else does. */
++static void moltenvk_vertex_attributes_policy(void)
++{
++    static const char var[] = "MVK_MISSING_VERTEX_ATTRIBUTES_FROM_BUFFER";
++
++    if (getenv( "RUNEON_MVK_VA_SET" ))
++    {
++        unsetenv( var );
++        unsetenv( "RUNEON_MVK_VA_SET" );
++    }
++    if (!runeon_app_policy( moltenvk_vertex_attributes_from_bufferW )) return;
++
++    if (!getenv( var ))
++    {
++        setenv( var, "1", 1 );
++        setenv( "RUNEON_MVK_VA_SET", "1", 1 );
++    }
++    /* the string stays in the built module, so a launcher can tell this build
++     * supports the policy */
++    ERR_(seh)( "RUNEON_MOLTENVK_VERTEX_ATTRIBUTES runeon-moltenvk-vertex-attributes-from-buffer-1 value=%s\n",
++               debugstr_a( getenv( var )) );
++}
++
+ /* Metal shader cache expansion (MetalShaderCacheExpand): Metal keeps the GPU
+  * binaries it compiles in a per-process disk cache whose size it clamps to
+  * 1 GiB; MTL_SHADER_CACHE_SIZE can only lower it. Once the cache is full, new
+@@ -3786,6 +3822,8 @@ void signal_init_process(void)
+         metal_shader_cache_path();
+     /* before D3DMetal is loaded; it reads the variables when an adapter is created */
+     d3dmetal_adapter_policy();
++    /* before winevulkan loads MoltenVK, which reads the variable */
++    moltenvk_vertex_attributes_policy();
+     /* see use_dual_stack_option() */
+     dual_stack_ipv4_options = runeon_app_policy( dual_stack_ipv4_optionsW );
+     {

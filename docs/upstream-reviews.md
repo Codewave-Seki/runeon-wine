@@ -2058,3 +2058,35 @@ Patch set `cx26.3-wine11.0-runeon.48` adds `patches/runeon/0222` after `0221`. I
 - A probe pre-filled `CANDIDATEFORM` with known values. On `.47`: `IMC_GETCANDIDATEPOS` returned 1 and left the structure untouched, `IMC_GETSTATUSWINDOWPOS` returned 0x1, `IMC_CLOSESTATUSWINDOW` returned 1. On `.48`: 0 with the structure untouched, 0, and 0. 32-bit and 64-bit gave the same results.
 - That probe replaces the Wine imm32 tests: product builds are configured with `--disable-tests`, and those tests only check that `WM_IME_CONTROL` is sent synchronously, not what it returns.
 - An IME composition probe (`ImmSetCompositionStringW` with `CPS_COMPLETE`) run in the full launch environment committed the text on `.48`, as on `.47`.
+
+<a id="moltenvk-vertex-attributes-from-buffer"></a>
+
+## MoltenVK vertex attributes from a buffer
+
+Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0223` after `0222`. It is a downstream change, not a WineHQ commit. It changes the Unix side of `ntdll`, which is ABI-sensitive; it needs the maintainer's individual approval, which is pending. An approval would cover this patch alone and be no precedent.
+
+### Need
+
+- A pipeline may read a vertex attribute its vertex input state does not describe; Vulkan leaves the value undefined.
+- MoltenVK builds that read `MVK_MISSING_VERTEX_ATTRIBUTES_FROM_BUFFER` feed such an attribute from a bound vertex buffer instead.
+- MoltenVK reads the variable with `getenv()` on the Unix side. `SetEnvironmentVariable()` does not reach it, and a launcher setting it for a session would reach every process.
+
+### Design
+
+- Opt-in only: `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon`, DWORD `MoltenVKVertexAttributesFromBuffer` = 1, or an entry of the `0221` image path table, read with `runeon_app_policy()`. Any other value or a failed lookup leaves it off.
+- Set in `signal_init_process()`, next to `0169`: after the server connection, before any Windows code runs, so before `winevulkan` can load MoltenVK.
+- A value the caller set is kept.
+- Children inherit the Unix environment. As in `0169`, `RUNEON_MVK_VA_SET` records that the policy set the variable, and every process drops both at start.
+- One `RUNEON_MOLTENVK_VERTEX_ATTRIBUTES` line per process with the policy on. Its format keeps `runeon-moltenvk-vertex-attributes-from-buffer-1` in `ntdll.so`, so a launcher can tell this build supports the policy.
+
+### Limits
+
+- The variable has an effect only with a MoltenVK build that reads it; others ignore it.
+- It is set for the whole process whether or not it uses Vulkan.
+- Without the policy the only change is that a variable this policy set in a parent is dropped.
+
+### Validation
+
+- `scripts/static-check.sh` and `scripts/integration-check.sh` show that the series applies without fuzz.
+- The function, compiled alone with a stub policy reader, set, kept and dropped the variables as described for policy on and off, a child with and without its own policy, and a caller value. That compile is not the Wine build.
+- Not yet done: a complete i386/x86_64 WoW64 build, the marker in the built `x86_64-unix/ntdll.so`, and a probe of the variable on the Unix side with the policy on (both lookups), off, another value, a caller value, and a child without the policy.
