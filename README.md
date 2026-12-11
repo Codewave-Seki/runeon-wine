@@ -10,7 +10,7 @@ Runeon Wine is the public source-maintenance repository for Runeon's Steam Basel
 
 - CodeWeavers source: `crossover-sources-26.3.0.tar.gz`, Wine `11.0`, pinned in [`base/crossover-26.3-wine-11.0.json`](base/crossover-26.3-wine-11.0.json)
 <!-- release-facts:current-patch-set -->
-- Current stable source: [`cx26.3-wine11.0-runeon.48`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.48), for seed `2026.12.07` (App `>=1.16 (42)`). Definition in [`patchsets/cx26.3-wine11.0-runeon.48`](patchsets/cx26.3-wine11.0-runeon.48/manifest.json)
+- Current stable source: [`cx26.3-wine11.0-runeon.48`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.48). Definition in [`patchsets/cx26.3-wine11.0-runeon.48`](patchsets/cx26.3-wine11.0-runeon.48/manifest.json)
 - Upstream reviewed through: `wine-11.15` (complete audit), `wine-11.23` (filtered sweeps); see [MAINTENANCE.md](MAINTENANCE.md#review-records)
 
 ## Repository layout
@@ -30,7 +30,7 @@ Runeon Wine is the public source-maintenance repository for Runeon's Steam Basel
 - `D3DMetal.framework`, `libd3dshared.dylib` and GPTK private overlays are never downloaded, mirrored or distributed.
 - A clean apply does not put an upstream commit into a patch set; every commit is reviewed first. Changes to `ntdll`, `server`, `wow64`, the loader, `winemac.drv`, `win32u` or Unix/server protocols are ABI-sensitive and excluded unless individually approved. The exception is upstream fixes for macOS-specific behaviour that apply to Wine code CrossOver keeps unchanged and change no protocol or shared structure; they are carried in reviewed batches (see `CLAUDE.md` §3).
 - Runeon patches are opt-in, never match game names or AppIDs, and the exceptions are listed in [MAINTENANCE.md](MAINTENANCE.md#product-patches-without-an-opt-in).
-- Every runtime shipped to Production has an immutable stable Release with the exact patch-set bundle, complete corresponding source and SHA-256 files. Candidates stay Pre-releases. Tags and Release assets are never moved, replaced or deleted.
+- Every runtime shipped to users has an immutable stable Release with the exact patch-set bundle, complete corresponding source and SHA-256 files. Candidates stay Pre-releases. Tags and Release assets are never moved, replaced or deleted.
 - Packaging, signing and distribution of the runtime are done by the Runeon product repository.
 
 ## Verify and build
@@ -55,57 +55,57 @@ To rebuild an earlier patch set, select its definition the same way, or check ou
 
 ## Release history
 
-Each Release carries the patch-set bundle, the complete corresponding source and both SHA-256 files; its notes describe what the patch set adds. "Delivered" means the product still serves that seed to the App builds shown.
+Each Release carries the patch-set bundle, the complete corresponding source and both SHA-256 files; its notes describe what the patch set adds.
 
-| Patch set | State | Seed | Status |
-|---|---|---|---|
-| [`.48`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.48) | stable, latest | `2026.12.07` | Current; delivered to App `>=1.16 (42)` |
-| [`.47`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.47) | stable | `2026.12.06` | Superseded, retained |
-| [`.46`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.46) | stable | `2026.12.03` | Superseded, retained |
-| [`.45`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.45) | stable | `2026.11.30.1` | Superseded, retained |
-| [`.44`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.44) | stable | `2026.11.30` | Superseded, retained |
-| [`.43`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.43) | stable | `2026.11.29` | Superseded, retained |
-| [`.42`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.42) | stable | `2026.11.27` | Superseded, retained |
-| [`.41`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.41) | stable | `2026.11.22` | Delivered to App `1.16 (41)` |
-| [`.40`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.40) | stable | `2026.11.20` | Delivered to App `1.16 (39)`–`1.16 (40)` |
-| [`.39`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.39) | stable | `2026.11.19` | Superseded, retained |
-| [`.38`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.38) | stable | `2026.11.17` | Superseded, retained |
-| [`.37`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.37) | stable | `2026.11.16` | Delivered to App `1.16 (38)` |
-| [`.36`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.36) | stable | `2026.11.12` | Delivered to App `1.16 (31)`–`1.16 (37)` |
-| [`.35`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.35) | stable | `2026.11.11` | Superseded, retained |
-| [`.34`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.34) | stable | `2026.11.08` | Superseded, retained |
-| [`.33`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.33) | stable | `2026.11.07` | Delivered to App `1.16 (30)` |
-| [`.32`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.32) | stable | `2026.11.05` | Delivered to App `1.14 (16)`–`1.16 (28)` |
-| [`.31`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.31) | stable | `2026.11.04` | Superseded, retained |
-| [`.30`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.30) | stable | `2026.11.02` | Superseded, retained |
-| [`.29`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.29) | stable | `2026.11.01` | Superseded, retained |
-| [`.28`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.28) | stable | `2026.10.30` | Superseded, retained |
-| [`.27`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.27) | stable | `2026.10.26` | Superseded, retained |
-| [`.26`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.26) | stable | `2026.10.25.2` | Superseded, retained |
-| [`.25`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.25) | pre-release | `2026.10.25.1` | Dev candidate, superseded by `.26`, never in Production |
-| [`.24`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.24) | stable | `2026.10.25` | Superseded, retained |
-| [`.23`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.23) | stable | `2026.10.24` | Superseded, retained |
-| [`.22`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.22) | stable | `2026.10.20` | Delivered to App `1.13 (10)`–`1.13 (15)` |
-| [`.21`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.21) | stable | `2026.10.18` | Superseded, retained |
-| [`.20`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.20) | stable | `2026.10.16.1` | Superseded, retained |
-| [`.19`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.19) | pre-release | `2026.10.16` | Dev candidate, never in Production |
-| [`.18`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.18) | stable | `2026.10.14` | Delivered to App `1.12 (6)`–`1.13 (9)` |
-| [`.17`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.17) | stable | `2026.10.10` | Delivered to App `1.10 (3)`–`1.11 (4)` |
-| [`.16`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.16) | stable | `2026.10.06` | Delivered to App `1.10 (0)`–`1.10 (2)` |
-| [`.15`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.15) | stable | `2026.10.04` | Superseded, retained |
-| [`.14`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.14) | stable | `2026.10.02` | Superseded, retained |
-| [`.13`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.13) | stable | `2026.09.28.1`, `2026.09.28` | `2026.09.28.1` delivered to App `1.8 (0)` and later, before `1.10 (0)` |
-| [`.12`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.12) | pre-release | `2026.09.27` | Dev candidate, never in Production |
-| [`.11`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.11) | stable | `2026.09.26` | Superseded, retained |
-| [`.10`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.10) | stable | `2026.09.22` | Superseded, retained |
-| [`.9`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.9) | stable | `2026.09.13` | Superseded, retained |
-| [`.8`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.8) | stable | `2026.09.06` | Superseded, retained |
-| [`.7`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.7) | pre-release | — | **Does not compile**; never build it (fixed in `.8`) |
-| [`.6`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.6) | stable | `2026.08.11.1` | Superseded, retained |
-| [`.5`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.5) | stable | `2026.08.03.2` | Superseded, retained |
-| [`.2`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.2)–[`.4`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.4) | pre-release | — | Historical candidates, never shipped |
-| [`.1`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.1) | pre-release | — | First candidate, never shipped |
-| [`.0`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.0) | stable | `2026.07.22` | Superseded, retained |
+| Patch set | State | Status |
+|---|---|---|
+| [`.48`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.48) | stable, latest | Current |
+| [`.47`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.47) | stable | Superseded by `.48` |
+| [`.46`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.46) | stable | Superseded by `.47` |
+| [`.45`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.45) | stable | Superseded by `.46` |
+| [`.44`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.44) | stable | Superseded by `.45` |
+| [`.43`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.43) | stable | Superseded by `.44` |
+| [`.42`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.42) | stable | Superseded by `.43` |
+| [`.41`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.41) | stable | Superseded by `.42` |
+| [`.40`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.40) | stable | Superseded by `.41` |
+| [`.39`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.39) | stable | Superseded by `.40` |
+| [`.38`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.38) | stable | Superseded by `.39` |
+| [`.37`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.37) | stable | Superseded by `.38` |
+| [`.36`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.36) | stable | Superseded by `.37` |
+| [`.35`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.35) | stable | Superseded by `.36` |
+| [`.34`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.34) | stable | Superseded by `.35` |
+| [`.33`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.33) | stable | Superseded by `.34` |
+| [`.32`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.32) | stable | Superseded by `.33` |
+| [`.31`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.31) | stable | Superseded by `.32` |
+| [`.30`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.30) | stable | Superseded by `.31` |
+| [`.29`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.29) | stable | Superseded by `.30` |
+| [`.28`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.28) | stable | Superseded by `.29` |
+| [`.27`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.27) | stable | Superseded by `.28` |
+| [`.26`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.26) | stable | Superseded by `.27` |
+| [`.25`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.25) | pre-release | Pre-release candidate, superseded by `.26`, never shipped |
+| [`.24`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.24) | stable | Superseded by `.26` |
+| [`.23`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.23) | stable | Superseded by `.24` |
+| [`.22`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.22) | stable | Superseded by `.23` |
+| [`.21`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.21) | stable | Superseded by `.22` |
+| [`.20`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.20) | stable | Superseded by `.21` |
+| [`.19`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.19) | pre-release | Pre-release candidate, superseded by `.20`, never shipped |
+| [`.18`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.18) | stable | Superseded by `.20` |
+| [`.17`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.17) | stable | Superseded by `.18` |
+| [`.16`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.16) | stable | Superseded by `.17` |
+| [`.15`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.15) | stable | Superseded by `.16` |
+| [`.14`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.14) | stable | Superseded by `.15` |
+| [`.13`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.13) | stable | Superseded by `.14` |
+| [`.12`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.12) | pre-release | Pre-release candidate, superseded by `.13`, never shipped |
+| [`.11`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.11) | stable | Superseded by `.13` |
+| [`.10`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.10) | stable | Superseded by `.11` |
+| [`.9`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.9) | stable | Superseded by `.10` |
+| [`.8`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.8) | stable | Superseded by `.9` |
+| [`.7`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.7) | pre-release | **Does not compile**; never build it (fixed in `.8`) |
+| [`.6`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.6) | stable | Superseded by `.8` |
+| [`.5`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.5) | stable | Superseded by `.6` |
+| [`.2`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.2)–[`.4`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.4) | pre-release | Historical candidates, never shipped |
+| [`.1`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.1) | pre-release | First candidate, never shipped |
+| [`.0`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.0) | stable | Superseded by `.5` |
 
 ## Documentation
 

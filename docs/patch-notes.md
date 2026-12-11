@@ -24,7 +24,7 @@ Local checks: x64/i386 module builds, policy checks, App compilation, prefix sco
 
 ## FlsGetValue2 candidate
 
-`cx26.3-wine11.0-runeon.10` preserves `.9` and adds one downstream patch. Its immutable stable/latest Release and corresponding source support Dev and Production seed `2026.09.22`, with App gate `>=1.8 (0)`. Production reuses the exact signed Dev archive; tag, commit and all four assets are unchanged. The default source definition remains the historical `.9`; select `.10` explicitly.
+`cx26.3-wine11.0-runeon.10` preserves `.9` and adds one downstream patch. Its immutable stable Release and corresponding source match a runtime shipped to users as the exact signed archive the maintainer validated; tag, commit and all four assets are unchanged. The default source definition remains the historical `.9`; select `.10` explicitly.
 
 ### Cause and implementation
 
@@ -40,7 +40,7 @@ Run `scripts/static-check.sh` and `scripts/integration-check.sh <unpatched-sourc
 
 Local validation on 2026-09-22: the complete Wine build passed with the corrected product pipe2 configuration. Both x86 and x64 passed the API probe in a clean prefix and in a copy of an old test prefix upgraded by the candidate. The old runtime reproduced both missing exports; all legacy-getter negative controls failed as expected.
 
-Native Windows equivalence and an affected game have not been independently tested. The user reported no issues in Dev and authorized Production on 2026-09-23. This general feedback does not establish that every Steam/CEF or game scenario has been independently tested. The product repository records packaging, readiness and distribution evidence. No per-game exception or new compatibility claim is introduced. The product build must retain its macOS pipe2 feature override: SDK 27 can otherwise weak-link this unavailable symbol on older supported systems before Windows DLLs load.
+Native Windows equivalence and an affected game have not been independently tested. The maintainer reported no issues in testing and shipped it to users on 2026-09-23. This general feedback does not establish that every Steam/CEF or game scenario has been independently tested. The product repository records packaging, readiness and distribution evidence. No per-game exception or new compatibility claim is introduced. The product build must retain its macOS pipe2 feature override: SDK 27 can otherwise weak-link this unavailable symbol on older supported systems before Windows DLLs load.
 
 ```sh
 export RUNEON_WINE_PATCHSET_DEFINITION=patchsets/cx26.3-wine11.0-runeon.10
@@ -95,6 +95,6 @@ Candidate `cx26.3-wine11.0-runeon.11` inherits `.10` and adds `0104-steam-nwjs-a
 
 Only process creation by `steam.exe` is considered, with the App session flag `RUNEON_NWJS_AUTO_V1=1`, a grant, a nonzero SteamAppId, an x64 PE and adjacent `nw.dll`, `nw_elf.dll` and `package.json`. The original command is routed to the fixed App-owned helper. Debug launches are left alone. If the first command argument differs from the actual executable, the wrapped command would exceed the Windows length limit, or allocation fails, creation is left untouched. No game ID or game executable name is matched.
 
-The matching App/helper authenticates the local request and first checks actual runtime eligibility read-only, then checks the account, installation, command, protection, component, saves and user settings only for eligible games. It either launches the managed NW.js, explicitly passes through an ineligible original command, or reports preparation failure. The hook does not modify game files or live Steam configuration. Old Apps never set the capability flag; new Apps require the capability marker in both kernelbase architectures of the actual selected runtime, plus an installed helper and ready receiver, before enabling the flag and removing the old guidance.
+The matching App/helper authenticates the local request and first checks actual runtime eligibility read-only, then checks the account, installation, command, protection, component, saves and user settings only for eligible games. It either launches the managed NW.js, explicitly passes through an ineligible original command, or reports preparation failure. The hook does not modify game files or live Steam configuration. Older launchers never set the flag; a newer launcher requires the support marker in both kernelbase architectures of the actual selected runtime, plus an installed helper and ready receiver, before enabling the flag and removing the old guidance.
 
 Local development checks: the modified process translation unit compiles for i686 and x86_64; the App/helper protocol check covers managed launch, pass-through, denial, timeout and session cancellation. These are not a full Wine build or a real Steam/game launch. Build and distribute the matching runtime and App together through the existing release process; this candidate is not a published runtime.

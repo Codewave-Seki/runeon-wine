@@ -58,7 +58,7 @@ scripts/build-patchset-bundle.sh dist
 
 The Runeon product repository downloads and verifies this smaller bundle, then applies `series` to the CrossOver archive at the pinned SHA. The patch-set bundle and complete corresponding-source bundle must come from the same tag and must not be rebuilt independently and mixed.
 
-Candidate tags must be published as GitHub Pre-releases. The same immutable tag may become a stable Release only after the matching runtime passes Dev validation and is actually promoted to Production. Production builds must not use branch archives or `latest` URLs.
+Candidate tags must be published as GitHub Pre-releases. The same immutable tag may become a stable Release only after the maintainer has validated the matching runtime and shipped it to users. Shipped builds must not use branch archives or `latest` URLs.
 
 If a patch-set ID already has a tag with the same name, bundle scripts permit rebuilding only from the exact commit checked out at that tag. This prevents later documentation or script changes on `main` from silently changing historical assets. Create a new patch-set ID for continued development; do not move an old tag or replace an old Release asset.
 

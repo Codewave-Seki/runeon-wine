@@ -84,11 +84,11 @@ The authoritative path, SHA-256, risk, full commit ID, adaptation note, and orde
 
 ### Validation and release boundary
 
-Static manifest/SHA checks, full sequential application, source markers, and the second-application fail-closed gate pass on the pinned CrossOver source. A complete Rosetta x86_64/WoW64 source build also passes, including compilation of the carried upstream test binaries. Direct execution of the affected Wine tests from the bare build did not reach their test cases: the test host stalled during Wine initialization without the seed runtime's MoltenVK and RPC service environment. That result is environmental and therefore neither a test pass nor a patch failure.
+Static manifest/SHA checks, full sequential application, source markers, and the second-application fail-closed gate pass on the pinned CrossOver source. A complete Rosetta x86_64/WoW64 source build also passes, including compilation of the carried upstream test binaries. Direct execution of the affected Wine tests from the bare build did not reach their test cases: the test host stalled during Wine initialization without the shipped runtime's MoltenVK and RPC service environment. That result is environmental and therefore neither a test pass nor a patch failure.
 
-A candidate is not shipped merely because the source and compile gates pass. Affected runtime tests in the assembled seed, clean/existing-prefix probes, Steam lifecycle, VC14, Escape shutdown, audio/network, and graphics smoke must still pass through the Runeon product repository.
+A candidate is not shipped merely because the source and compile gates pass. Affected runtime tests in the assembled runtime, clean/existing-prefix probes, Steam lifecycle, VC14, Escape shutdown, audio/network, and graphics smoke must still pass through the Runeon product repository.
 
-Until those product gates pass, `.2` is only a source candidate. It must not replace the Production `.0` source entry or be described as available to users.
+Until those product gates pass, `.2` is only a source candidate. It must not replace the shipped `.0` source entry or be described as available to users.
 
 <a id="audit-11.0-11.15"></a>
 
@@ -178,15 +178,15 @@ Three failures in that build are environmental and unrelated to this patch set: 
 
 One verification item is open and must be closed by the build gate before `.6` advances: a full Rosetta x86_64/WoW64 build in the documented product configuration, including the D3DMetal and MoltenVK dependencies, has not been run for `.6`.
 
-A candidate is not shipped merely because the source gates pass. Affected runtime tests in the assembled seed, clean and existing-prefix probes, Steam CEF, stop/relaunch, D3DMetal overlay, and DXMT/DXVK smoke must still pass through the Runeon product repository.
+A candidate is not shipped merely because the source gates pass. Affected runtime tests in the assembled runtime, clean and existing-prefix probes, Steam CEF, stop/relaunch, D3DMetal overlay, and DXMT/DXVK smoke must still pass through the Runeon product repository.
 
-Until those product gates pass, `.6` is only a source candidate. It must not replace the Production source entry or be described as available to users.
+Until those product gates pass, `.6` is only a source candidate. It must not replace the shipped source entry or be described as available to users.
 
 <a id="backports-11.16-11.17"></a>
 
 ## Targeted Wine 11.16/11.17 backports
 
-Review date: 2026-09-13. `cx26.3-wine11.0-runeon.9` is the stable public source Release used by Dev and Production seed `2026.09.13` (promoted on 2026-09-14), based on the same pinned CrossOver 26.3 / Wine 11.0 archive as `.8`. It preserves all 47 existing patch files and adds 10 files carrying 13 upstream commits: 57 files in total, comprising 54 upstream backports and three unchanged product patches. No ABI-sensitive or product-policy code is changed by this increment.
+Review date: 2026-09-13. `cx26.3-wine11.0-runeon.9` is the stable public source Release of a runtime shipped to users on 2026-09-14, based on the same pinned CrossOver 26.3 / Wine 11.0 archive as `.8`. It preserves all 47 existing patch files and adds 10 files carrying 13 upstream commits: 57 files in total, comprising 54 upstream backports and three unchanged product patches. No ABI-sensitive or product-policy code is changed by this increment.
 
 This is a targeted review of selected Wine 11.16/11.17 changes, not a complete review of the 628 commits since 11.15. The complete audit boundary remains `wine-11.15`; neither `upstreamAuditThrough` nor the historical audit reports are advanced to silence the upstream-watch workflow. Shipped runtime status remains in [README](../README.md).
 
@@ -241,7 +241,7 @@ These decisions do not claim that upstream fixes are generally invalid. They ref
 | WIC read-result fault injection | [stream-read-check.py](../tests/stream-read-check.py) runs nine scenarios with 38 assertions: candidate passes; `.8` produces 12 expected failures. Covers NULL/non-NULL count, full/short reads, S_FALSE normalization, and preserving E_FAIL without reading unwritten count. This is function-level validation, not real codec execution. |
 | Repeat with new dependency build | Open Wine `.9` was fully rebuilt with MoltenVK `1.4.2` while retaining the existing GnuTLS/GStreamer dependency versions. It passes the same 70 API assertions per architecture and all four x64/x86 headers/PAC runs. Additional PAC tracing confirms one download followed by script-cache reuse and entry into the long-host path. These checks do not establish game compatibility or MoltenVK graphics capabilities. |
 | Complete affected-module suites and product regression | Full suite execution, product existing-prefix checks, Steam CEF/stop/relaunch, and D3DMetal/DXMT/DXVK game smoke remain pending. Isolated API-prefix results do not replace them. |
-| Source assets and runtime distribution | Seed `2026.09.13` uses `.9` with MoltenVK `1.4.2` in Dev and Production, with a minimum App gate of `1.8 (0)`. Production reuses the exact signed archive verified in Dev. Build, API regression, signing, readiness, authenticated feed/ticket and full-download verification are complete. The user confirmed component updates, runtime preparation and Steam startup with the current Xcode Dev source build. Distribution was checked for `1.8 (0-3)`; per-build game, stop/restart interaction and clean-prefix acceptance were not repeated. Published App installers remain `1.8 (3)`. The source Release is stable; tag, commit and all four asset bytes, sizes and digests are unchanged. `.8` / seed `2026.09.06` is retained history. |
+| Source assets and runtime distribution | The runtime built from `.9` with MoltenVK `1.4.2` ships to users as the exact signed archive the maintainer validated. Build, signing and full-download checks are complete; the maintainer confirmed runtime preparation and Steam startup with a local build. Per-build game, stop/restart and clean-prefix acceptance were not repeated. The source Release is stable; tag, commit and all four asset bytes, sizes and digests are unchanged. `.8` is retained history. |
 
 Reproducible check commands and the managed-runtime launch boundary are in [BUILDING](../BUILDING.md). Compiling upstream tests is not running them; API and function-level passes do not replace the remaining product release gates in [MAINTENANCE](../MAINTENANCE.md). Update this status only when the corresponding evidence exists.
 
@@ -292,7 +292,7 @@ Several fixes target code that does not exist in CrossOver 26.3. Examples are th
 
 ### Validation
 
-`scripts/static-check.sh` and `scripts/integration-check.sh` pass. Rebuilding the tree from the pinned archive plus the series matches the reviewed tree file for file. Every added low-level call was checked: only generic heap and critical-section functions are introduced. A full product Wine build is part of the local seed candidate. This sweep does not claim that any particular game issue is fixed.
+`scripts/static-check.sh` and `scripts/integration-check.sh` pass. Rebuilding the tree from the pinned archive plus the series matches the reviewed tree file for file. Every added low-level call was checked: only generic heap and critical-section functions are introduced. A full Wine build is part of the local runtime candidate. This sweep does not claim that any particular game issue is fixed.
 
 `upstreamAuditThrough` stays at `wine-11.15`, because this is a filtered sweep and not a complete audit. The base manifest records `upstreamSweepThrough: wine-11.18` instead, so the weekly upstream watch alerts again only when a newer tag appears.
 
@@ -518,7 +518,7 @@ Static and integration checks prove the series applies and its anchors are prese
 
 ## OpenGL surface presentation on swap (Wine 11.3–11.4)
 
-Candidate patch set `cx26.3-wine11.0-runeon.26` adds `patches/upstream/0144` after `0143`: WineHQ commits `62da9c02a7` (wine-11.3, Paul Gofman) and `b5ab3b155a` (wine-11.4, Rémi Bernon), applied unchanged as one patch because they decide one behaviour, which OpenGL surface a window shows. Upstream took them in this order and the second relies on the first. `.25` already ships as a built Dev runtime, so this goes into a new patch set rather than reopening it.
+Candidate patch set `cx26.3-wine11.0-runeon.26` adds `patches/upstream/0144` after `0143`: WineHQ commits `62da9c02a7` (wine-11.3, Paul Gofman) and `b5ab3b155a` (wine-11.4, Rémi Bernon), applied unchanged as one patch because they decide one behaviour, which OpenGL surface a window shows. Upstream took them in this order and the second relies on the first. `.25` was already built into a released runtime, so this goes into a new patch set rather than reopening it.
 
 `winemac.drv` and `win32u` are ABI-sensitive (§3 of `CLAUDE.md`). The maintainer approved this patch individually on 2026-10-25; the approval does not widen the rule for other patches. Neither commit changes a structure, export or driver entry point: one flag argument in `context_sync_drawables()` and the bodies of `macdrv_surface_flush()` and `macdrv_surface_swap()`.
 
@@ -1528,8 +1528,8 @@ Patch set `cx26.3-wine11.0-runeon.41` adds `patches/runeon/0204` after `0203`. S
 ### Validation
 
 - `tests/graphics-route-check.py` compiles the patched route code. It checks the route, load order and variables, the fallback for each invalid or missing input, overlap, malformed ids, the strip only while `RUNEON_GFX_DIR_METALFX` is set, and the marker. Against `.40` it checks that the id is skipped.
-- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.41` (tag on `45ef78a`) succeeded and ships in seed `2026.11.22`.
-- In one launcher session on macOS 27 (maintainer's local tests, local build and the released Dev build): a D3D12 title on this route loaded `nvngx.dll` from the bridge directory and offered DLSS; the same title off the route, and a D3D11 title on another route, loaded neither bridge file and offered no DLSS. Every run exited normally.
+- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.41` (tag on `45ef78a`) succeeded and ships in a released runtime.
+- In one launcher session on macOS 27 (maintainer's local tests, a local build and a released build): a D3D12 title on this route loaded `nvngx.dll` from the bridge directory and offered DLSS; the same title off the route, and a D3D11 title on another route, loaded neither bridge file and offered no DLSS. Every run exited normally.
 - Done in the maintainer's local testing: two programs running at the same time with and without the route.
 
 <a id="graphics-route-dxmt-metalfx"></a>
@@ -1562,8 +1562,8 @@ Patch set `cx26.3-wine11.0-runeon.41` adds `patches/runeon/0205` after `0204`. S
 ### Validation
 
 - `tests/graphics-route-check.py` compiles the patched route code. It checks the route, load order and variables, the fallback for each invalid or missing input, overlap, malformed ids, the strip only while `RUNEON_DXMT_NGX_PATH` is set, that each MetalFX route drops the other's variables, and the marker. Against `.40` it checks that the id is skipped. Removing the strip or the fallback makes it fail.
-- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.41` (tag on `45ef78a`) succeeded and ships in seed `2026.11.22`.
-- With DXMT `0.80-runeon.9`, in one launcher session on macOS 27 (maintainer's local tests, local build and the released Dev build): a D3D11 title on this route logged `runeon-dxmt-nvext-ngx-path-1` with the launcher's NGX directory, loaded `_nvngx.dll` from it and offered DLSS. Off the route, the same title enabled no vendor extension, loaded neither file and offered no DLSS. Every run exited normally.
+- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.41` (tag on `45ef78a`) succeeded and ships in a released runtime.
+- With DXMT `0.80-runeon.9`, in one launcher session on macOS 27 (maintainer's local tests, a local build and a released build): a D3D11 title on this route logged `runeon-dxmt-nvext-ngx-path-1` with the launcher's NGX directory, loaded `_nvngx.dll` from it and offered DLSS. Off the route, the same title enabled no vendor extension, loaded neither file and offered no DLSS. Every run exited normally.
 - Done in the maintainer's local testing: two programs running at the same time with and without the route.
 
 <a id="graphics-route-ngx-isolation"></a>
@@ -1590,7 +1590,7 @@ Patch set `cx26.3-wine11.0-runeon.41` adds `patches/runeon/0206` after `0205`. S
 ### Validation
 
 - `tests/graphics-route-check.py` checks the rules added for a plain route, an unrouted process, both MetalFX routes, each invalid-configuration fallback, directories containing separators and unmanaged launches.
-- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.41` (tag on `45ef78a`) succeeded and ships in seed `2026.11.22`.
+- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.41` (tag on `45ef78a`) succeeded and ships in a released runtime.
 - In one launcher session on macOS 27 (maintainer's local test with load tracing): after routed runs had pointed `FullPath` at the launcher's directories, later runs of a D3D11 and a D3D12 title not on a MetalFX route loaded neither `nvngx` nor `_nvngx` and offered no DLSS; switched back on, both loaded them again.
 - Done in the maintainer's local testing: two programs running at the same time, and the `Z:` and 8.3 names named under Limit.
 - Not verified: whether those unrouted runs attempted the load and were refused, or never tried it.
@@ -1599,7 +1599,7 @@ Patch set `cx26.3-wine11.0-runeon.41` adds `patches/runeon/0206` after `0205`. S
 
 ## mmdevapi device watch start and builtin code fault logging
 
-Patch set `cx26.3-wine11.0-runeon.42` adds `patches/runeon/0207` and `0208` after `0206`. Status: the maintainer approved the implementation of both individually on 2026-11-24, `0208` for `ntdll` and both without an opt-in; this is not a precedent. Both are in the complete `.42` build that ships in seed `2026.11.27`.
+Patch set `cx26.3-wine11.0-runeon.42` adds `patches/runeon/0207` and `0208` after `0206`. Status: the maintainer approved the implementation of both individually on 2026-11-24, `0208` for `ntdll` and both without an opt-in; this is not a precedent. Both are in the complete `.42` build that ships in a released runtime.
 
 ### Need
 
@@ -1619,14 +1619,14 @@ Patch set `cx26.3-wine11.0-runeon.42` adds `patches/runeon/0207` and `0208` afte
 ### Validation
 
 - `scripts/static-check.sh` and `scripts/integration-check.sh` pass for `.42`: the patches apply with zero fuzz and the verification anchors match once.
-- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.42` (tag on `04272dd`) succeeded and ships in seed `2026.11.27`.
+- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.42` (tag on `04272dd`) succeeded and ships in a released runtime.
 - Done in the maintainer's local testing: the mmdevapi Wine tests against `.41`, `tests/audio-device-change-probe.c` for notifications and stream invalidation, an event-synchronised probe for the watch thread at start and for both log lines, and a check that a real session log holds no protection-change line Wine itself caused, which would use up the limit of sixteen.
 
 <a id="timer-relative-overflow"></a>
 
 ## Distant relative timer due times
 
-Patch set `cx26.3-wine11.0-runeon.42` adds `patches/runeon/0209` after `0208`. It changes `server`, which is ABI-sensitive, and is not opt-in, so it needed the maintainer's individual approval, given on 2026-11-25. It is in the complete `.42` build that ships in seed `2026.11.27`.
+Patch set `cx26.3-wine11.0-runeon.42` adds `patches/runeon/0209` after `0208`. It changes `server`, which is ABI-sensitive, and is not opt-in, so it needed the maintainer's individual approval, given on 2026-11-25. It is in the complete `.42` build that ships in a released runtime.
 
 ### Need
 
@@ -1648,7 +1648,7 @@ Patch set `cx26.3-wine11.0-runeon.42` adds `patches/runeon/0209` after `0208`. I
 
 - `scripts/static-check.sh` and `scripts/integration-check.sh` pass for `.42`; the series applies with zero fuzz.
 - `tests/timer-relative-overflow-probe.c` builds with MinGW for x86 and x64 under `-Wall -Wextra -Werror`.
-- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.42` (tag on `04272dd`) succeeded and ships in seed `2026.11.27`.
+- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.42` (tag on `04272dd`) succeeded and ships in a released runtime.
 - Done in the maintainer's local testing: the probe on this patch set's runtime, and the kernel32 and ntdll sync and threadpool Wine tests against `.41`.
 
 <a id="tcp-connections-single-sample"></a>
@@ -1697,7 +1697,7 @@ Patch set `cx26.3-wine11.0-runeon.43` is `.42` plus `patches/runeon/0210` and `0
 - `tests/tcp-connections-single-sample-check.py`, run by `scripts/integration-check.sh`, compiles the patched handler with the system C compiler (clang locally; GCC runs first in CI) under AddressSanitizer and UndefinedBehaviorSanitizer and passes; its docstring lists the cases. Every case whose states do not change matches the unpatched handler byte for byte.
 - The same check runs the patched `tcp_conns_enumerate_all()` on top of the patched handler and the patched `udp_endpoint_enumerate_all()` on top of the unchanged `get_udp_endpoints`: server errors are returned with the count and the caller's buffers untouched, and the other results match the unpatched callers byte for byte. The unpatched callers return success with every row unfilled on an allocation failure.
 - Run with the patched-handler checks against the unpatched tree, it fails: the unpatched handler reads each state twice and fails the assertion on growth.
-- CI runs the check under GCC and passes. A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.43` (tag on `dafa962`, with `0212`) succeeded and ships in seed `2026.11.29`.
+- CI runs the check under GCC and passes. A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.43` (tag on `dafa962`, with `0212`) succeeded and ships in a released runtime.
 - Done in the maintainer's local testing: a `GetExtendedTcpTable()`/`GetExtendedUdpTable()` stress probe on clean prefixes, with four threads opening and closing loopback connections while the main thread lists the connection, listener and UDP tables for 30 seconds. On `.42` all four runs (i386 and x86_64, twice each) hit `assert( info->count )` within milliseconds and wineserver exited; on `.43` about 29,000 filtered enumerations completed with no assertion and no malformed rows, and the unfiltered tables behaved as on `.42`. A normal Steam start on `.43`.
 - Not done: the nsi and iphlpapi Wine tests on this runtime; the probe did not reach `0211`'s error path; IPv6 tables and `GetTcpTable2()` were not exercised.
 
@@ -1738,7 +1738,7 @@ Patch set `cx26.3-wine11.0-runeon.44` is `.43` plus `patches/runeon/0213`. It ch
 - `tests/large-file-io-probe.c` builds with MinGW for x64 under `-Wall -Wextra -Werror`. It checks `0x7fffffff`, `0x80000000`, `0x80000001` and `0xffffffff` with data verification; its header lists the cases. On `.43` every `0x7fffffff` check passes and 149 checks of the longer lengths fail; with `0213` all 458 pass.
 - Its full-volume mode, on a 1.7 GiB volume: an overlapped write of `0x80000001` that fails after its first part reports `ERROR_DISK_FULL` and no bytes, like an unsplit one of `0x7fffffff`; one relative to the file pointer succeeds with `0x40000000` bytes and the pointer after them. The file keeps the first part. On `.43` the longer ones fail with `ERROR_INVALID_PARAMETER`.
 - Wine's `ntdll:file` and `kernel32:file` tests (x86_64, twice each on both runtimes): no new failures. `ntdll:file` has the same 7 failures on both, `kernel32:file` the same one.
-- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.44` (tag on `6b5d443`) succeeded. Its runtime is in seed `2026.11.30`, released to Dev on 2026-11-30 and not in Production when this was written.
+- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.44` (tag on `6b5d443`) succeeded. Its runtime was a release candidate, not yet shipped to users, when this was written.
 - Not done: 32-bit processes, `EINTR` in a later part, media errors, unbuffered handles, file systems other than APFS, and a program that makes such requests.
 
 <a id="metal-shader-cache-own-directory"></a>
@@ -1799,15 +1799,15 @@ Patch set `cx26.3-wine11.0-runeon.44` also adds `patches/runeon/0214` after `021
 
 - Wine tests (before the same changes; x86_64, with both policies on for the test programs, against the control without them): `ntdll` `thread`, `env` and `virtual`, `kernel32` `process` and `loader`, and `user32` `class` have identical counts, including 20 failures of `kernel32:loader` on both. `ntdll:exception` reports an illegal privilege level from Rosetta and does not finish on either.
 - `scripts/static-check.sh` and `scripts/integration-check.sh` pass for `.44`; the series applies with zero fuzz.
-- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.44` (tag on `6b5d443`) succeeded. Its runtime is in seed `2026.11.30`, released to Dev on 2026-11-30 and not in Production when this was written.
-- Done in the maintainer's Dev acceptance on 2026-11-30, on that seed: one program with this policy and one with only `MetalShaderCacheExpand`. Both ran normally.
+- A complete i386/x86_64 WoW64 build of `cx26.3-wine11.0-runeon.44` (tag on `6b5d443`) succeeded. Its runtime was a release candidate, not yet shipped to users, when this was written.
+- Done in the maintainer's acceptance on 2026-11-30, on that runtime: one program with this policy and one with only `MetalShaderCacheExpand`. Both ran normally.
 - Not done: other programs, a cache above 1 GiB in the new directory, missing Metal functions, a name with lone surrogates (APFS does not store one), other macOS versions and Intel Macs, where the policy has no effect.
 
 <a id="macgamefix-opt-in-policies"></a>
 
 ## Opt-in policies after MacGameFix
 
-Patch set `cx26.3-wine11.0-runeon.45` adds `patches/runeon/0215`, `0216` and `0217` after `0214`. They are downstream changes, not WineHQ commits. Each is off unless `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon` holds its DWORD value 1; any other value or a failed lookup keeps the `.44` code path. None identifies a program. The maintainer approved their development on 2026-11-30; `0216` changes `ntdll`, which is ABI-sensitive. They are in the complete `.45` build (tag on `0b44983`) behind seed `2026.11.30.1`; see Validation.
+Patch set `cx26.3-wine11.0-runeon.45` adds `patches/runeon/0215`, `0216` and `0217` after `0214`. They are downstream changes, not WineHQ commits. Each is off unless `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon` holds its DWORD value 1; any other value or a failed lookup keeps the `.44` code path. None identifies a program. The maintainer approved their development on 2026-11-30; `0216` changes `ntdll`, which is ABI-sensitive. They are in the complete `.45` build (tag on `0b44983`) behind a released runtime; see Validation.
 
 Each keeps a fixed string in its built module so a launcher can tell a build supports the policy: `runeon-dxgi-wide-display-modes-1` in `runeondxgi.dll`, `runeon-dual-stack-ipv4-options-1` in the Unix `ntdll.so`, `runeon-media-source-2d-buffers-1` in `winegstreamer.dll`.
 
@@ -1858,7 +1858,7 @@ Each keeps a fixed string in its built module so a launcher can tell a build sup
 - `media-source-2d-buffer-probe.exe off` passes 12 of 12: the 64x64 NV12 frame of the GStreamer media source comes in a plain buffer without `IMF2DBuffer`. `on` fails only the 2D buffer check. The `0217` defect is reproduced on this base. The 66x64 frame's checksum over the whole buffer differed between the two runs; the probe now sums only the visible bytes of each row and compares them between modes.
 - Probes on that build (2026-11-30, macOS 27, fresh prefix, x86_64 and 32-bit): `dual-stack-ipv4-options-probe.exe` passes 37 of 37 with the policy (`on`) and without it (`off`). `media-source-2d-buffer-probe.exe` passes 14 of 14 `off`, with the checksums of `.44`, and 20 of 20 `on` with those checksums given: the 64x64 frame is in a 2D buffer and the 66x64 frame stays in a plain one. The `off` output of both probes is identical on the `.44` runtime.
 - `0215` on a D3DMetal output (x86_64, desktop 1512x982, a program not in this repository): without the policy the list has 132 modes, none 16:9, as on `.44`; with it 134, the two added being 1280x720 and 1366x768 at 120 Hz, the highest rate of the largest listed size. `GetDisplayModeList1()` has the same sizes, and a buffer one short gives `DXGI_ERROR_MORE_DATA` and is left untouched.
-- Seed `2026.11.30.1` passed Dev validation on 2026-12-01 with programs that set none of the three policies.
+- The runtime built from this patch set passed the maintainer's validation on 2026-12-01 with programs that set none of the three policies.
 - Not done: `0215` in a 32-bit process, on a list that already has a 16:9 mode outside the stub check, or with full screen; datagrams sent with the options of `0216`; Wine's own tests; and any program.
 
 <a id="backports-11.23-sweep"></a>
@@ -1973,8 +1973,8 @@ The 61 master commits after `wine-11.23` up to `26df2000ed` were checked for mac
 - Not covered by a test: the gdi32 EMF spool devmode allocation (`4f9fccac48`), the colour glyph enumerator, EUDC and layout failure paths (they need allocation failures), the mf session request queue (no upstream test; `mf:mf` shows no new failure), the odbccp32 and rtworkq failure paths, `e93c13bec0`'s icon handle leak, `77f392c000`, `668d6284d1`, `175e0bf743` and `db9ff3bea1`.
 - `42725cb373`, `7e6e4d3709` and `71a073df52` were added after these runs: the build and the tests above cover the other 24 commits. With all 27, `dwrite.dll` (i386, x86_64), `wow64.dll` (x86_64; wow64 is built only for 64-bit) and `wineserver` build without warnings in the changed files. None of the three has an upstream test hunk, and no test was run for them.
 - The follow-up check for `7e6e4d3709` and `71a073df52`: no master commit up to `26df2000ed` names them, and no later commit touches `dlls/wow64/file.c` or `server/user.h`.
-- The tag `cx26.3-wine11.0-runeon.46` (`6604ff7`) carries all 27 commits and `0220`. A complete i386/x86_64 build of it is behind seed `2026.12.03`. On that build, the same module tests give the same failure counts as the "after" runs above, and `ucrtbase:misc`, with the `0220` test, passes with no failure in both architectures.
-- Seed `2026.12.03` passed Dev validation on 2026-12-04.
+- The tag `cx26.3-wine11.0-runeon.46` (`6604ff7`) carries all 27 commits and `0220`. A complete i386/x86_64 build of it is behind a released runtime. On that build, the same module tests give the same failure counts as the "after" runs above, and `ucrtbase:misc`, with the `0220` test, passes with no failure in both architectures.
+- That runtime passed the maintainer's validation on 2026-12-04.
 
 `upstreamAuditThrough` stays at `wine-11.15`. The base manifest records `upstreamSweepThrough: wine-11.23`.
 
@@ -2020,7 +2020,7 @@ Patch set `cx26.3-wine11.0-runeon.47` adds `patches/runeon/0221` after `0220`. I
 - In a fresh prefix, one x86_64 test program started from three directories got only the policies of its own entry, none with an empty list, and the file-name policies without an entry or without the table (12 runs). This was observed in ntdll (policy reader and self-modifying code step), win32u, kernelbase and runeondxgi.
 - A launcher wrote a one-entry table for a 32-bit program on a FAT32 volume: only that image received its policy, and removing the table restored the file-name lookup.
 - Not covered: winegstreamer's lookup at run time (only the marker string was checked), the i386 readers in the fresh-prefix probe, and 64-bit programs through a launcher.
-- The tag `cx26.3-wine11.0-runeon.47` (`ebdd028`) is the build behind seed `2026.12.06`, which passed Dev validation on 2026-12-06.
+- The tag `cx26.3-wine11.0-runeon.47` (`ebdd028`) is the build behind a released runtime, which passed the maintainer's validation on 2026-12-06.
 
 <a id="imm32-ime-control-success"></a>
 
