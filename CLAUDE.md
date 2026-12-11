@@ -15,7 +15,8 @@ This repository holds a pinned CrossOver/Wine source baseline plus ordered patch
 
 Write every commit, patch, manifest entry, Release note and document in English, for an outside reader:
 
-- Do not mention closed-source product internals: private repository paths, source files, internal task numbers or documents, release channels, accounts, services or credentials.
+- Do not mention closed-source product internals: release channels (such as Dev, Production or staging), runtime seed IDs or dates, App versions or build numbers, catalog, recipe or capability names, internal task numbers, private repository paths or source files, internal documents, accounts, services or credentials. Describe a change only by technical facts: what it changes, why (Windows, upstream or Vulkan/Metal behaviour) and how it was tested; "a launcher" or "the maintainer's tests" is enough.
+- Before committing, check the staged text: `git diff --cached -U0 | grep -n -w -E 'Dev|Production|staging|catalog|recipe|T[0-9]{3,4}'` and `grep -n -E '[0-9]+\.[0-9]+ \([0-9]+\)'`. Fix every hit that is a product internal.
 - Do not include diagnostics, logs, user data or machine-specific paths such as home directories.
 - Never download, mirror or commit `D3DMetal.framework`, `libd3dshared.dylib`, GPTK overlays or other Apple private components.
 
@@ -48,7 +49,7 @@ Scripts use the newest patch set unless `RUNEON_WINE_PATCHSET_DEFINITION=patchse
   5. It changes no unix-call or wineserver protocol and no structure layout shared with drivers.
   6. It takes effect on x86_64 under Rosetta; ARM64-only changes stay out.
 
-  Each batch records every commit taken or left out, with the reason, in `docs/upstream-reviews.md`, and goes through review, local acceptance, Dev and Production as usual. Run a macOS sweep after each upstream release. This exception covers macOS-specific fixes only; other ABI-sensitive changes still need individual approval.
+  Each batch records every commit taken or left out, with the reason, in `docs/upstream-reviews.md`, and goes through review, local acceptance and the maintainer's runtime validation as usual. Run a macOS sweep after each upstream release. This exception covers macOS-specific fixes only; other ABI-sensitive changes still need individual approval.
 - Exception, Windows-behaviour fixes in `ntdll`, `win32u` and `server` (maintainer decision 2026-10-26): a WineHQ commit merged into master that makes these behave as Windows does, in a case games, launchers or installers reach, may be carried in a reviewed batch when it applies with zero fuzz to the base plus earlier entries, touches no CrossOver change and no hunk near an earlier Runeon patch, changes no wineserver protocol, unix-call table, exported prototype or structure shared between modules, and takes effect on macOS x86_64 under Rosetta. The added lines must compile against the patched tree: check argument counts and the structure each accessed field belongs to, not only that names exist. Behaviour that differs between Windows versions, address-space and mapping layout, and code near CrossOver's synchronisation (esync/msync) are reviewed one by one instead.
 - For every candidate, confirm the defect exists in the pinned base (same code, or a reachable path). A clean apply alone proves nothing; a commit that does not apply cleanly is not forced in.
 - Before carrying a commit, search upstream master for later commits that name it (`git log --grep=<short hash>`) or fix the same behaviour, in any file, and carry or record them together. `0144` shipped without `1a1d1f3f38`, which fixes a regression of `b5ab3b155a` in another file.
@@ -106,7 +107,7 @@ These checks prove that patches apply, nothing more:
 
 - A patch-set ID is immutable once tagged. The tag points to the exact commit the runtime was built from, and is an annotated tag named after the patch-set ID.
 - A Release carries the patch-set bundle, the complete corresponding source and both `.sha256` files. Build bundles of a published patch set from its tag checkout; `build-patchset-bundle.sh` refuses otherwise.
-- A Release stays a Pre-release until its runtime is in Production. Marking it stable or latest is a maintainer decision and changes only its state and notes; the tag, commit, asset names, sizes and digests never change.
+- A Release stays a Pre-release until the maintainer ships its runtime to users. Marking it stable or latest is a maintainer decision and changes only its state and notes; the tag, commit, asset names, sizes and digests never change.
 - After publishing, confirm the server-side asset digests and sizes match `release-manifests/`, and that an anonymous download reproduces the SHA-256.
 - Record the Release in one commit: its `release-manifests/` file, plus the README current line and release-table row (§9).
 
