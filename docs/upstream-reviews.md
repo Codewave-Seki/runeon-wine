@@ -2095,7 +2095,7 @@ Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0223` after `0222`. I
 
 ## Graphics route for D3DMetal with Steam client imports
 
-Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0224` after `0223`. It extends the per-process graphics route (`0109`) the way `0204` and `0205` did. It is an ABI-sensitive `ntdll` change, opt-in through the route table and the launcher's variable; the maintainer's individual approval is pending.
+Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0224` after `0223`. It extends the per-process graphics route (`0109`) the way `0204` and `0205` did. It is an ABI-sensitive `ntdll` change, opt-in through the route table and the launcher's variable. The maintainer approved it individually on 2026-12-11; the approval covers this patch only and is no precedent.
 
 ### Need
 
