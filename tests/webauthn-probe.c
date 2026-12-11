@@ -1,7 +1,8 @@
 /* LGPL-2.1-or-later. Checks the builtin webauthn.dll (0225): it must answer as
  * Windows does with no usable authenticator. Run on each runtime in a fresh
- * prefix: wine webauthn-probe.exe. Does not cover a real authenticator, any
- * user interface, or how a browser reacts to the answers. */
+ * prefix: wine webauthn-probe.exe. The module is loaded from the system
+ * directory only, as Chromium loads it. Does not cover a real authenticator,
+ * any user interface, or how a browser reacts to the answers. */
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -49,7 +50,7 @@ int main(void)
     GUID id;
 
     setvbuf(stdout, NULL, _IONBF, 0);
-    module = LoadLibraryW(L"webauthn.dll");
+    module = LoadLibraryExW(L"webauthn.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
     printf("module=%s\n", module ? "loaded" : "missing");
     if (!module) return 1;
     for (i = 0; i < ARRAYSIZE(exports); ++i)

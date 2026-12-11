@@ -2152,6 +2152,7 @@ Patch set `cx26.3-wine11.0-runeon.50` is `.49` plus `patches/runeon/0225`. It is
 ### Validation
 
 - `scripts/static-check.sh` and `scripts/integration-check.sh` show that the series applies without fuzz.
-- `dlls/webauthn/main.c` compiles without warnings under `-Wall -Wextra -Wno-unused-parameter -Werror` with x86_64 and i686 MinGW against the patched headers. That is not the Wine build.
-- `tests/webauthn-probe.c` loads the module, resolves all ten exports and checks the answers above.
-- Not yet done: the complete i386/x86_64 WoW64 build and the probe on both runtimes in a fresh prefix.
+- A complete i386/x86_64 WoW64 build of the series has `webauthn.dll` in `x86_64-windows` and `i386-windows`; `wineboot` installs it in `system32` and `syswow64` of a fresh prefix.
+- `tests/webauthn-probe.c`, built for x86_64 and i386, passed on that build in a fresh prefix. It loads the module with `LOAD_LIBRARY_SEARCH_SYSTEM32`, as Chromium does, resolves all ten exports and checks the answers above.
+- Without the `system32` and `syswow64` files that load fails. The prefix update Wine runs after a runtime change installs them again; the probe then passed.
+- Not verified on this build: a browser sign-in page, and comparison with Windows.
