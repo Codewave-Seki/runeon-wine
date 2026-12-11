@@ -10,7 +10,7 @@ Runeon Wine 是 Runeon Steam Baseline runtime 的公开源码维护仓库，包�
 
 - CodeWeavers 源码：`crossover-sources-26.3.0.tar.gz`，Wine `11.0`，固定于 [`base/crossover-26.3-wine-11.0.json`](base/crossover-26.3-wine-11.0.json)
 <!-- release-facts:current-patch-set -->
-- 当前正式源码：[`cx26.3-wine11.0-runeon.48`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.48)。定义见 [`patchsets/cx26.3-wine11.0-runeon.48`](patchsets/cx26.3-wine11.0-runeon.48/manifest.json)
+- 当前正式源码：[`cx26.3-wine11.0-runeon.49`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.49)。定义见 [`patchsets/cx26.3-wine11.0-runeon.49`](patchsets/cx26.3-wine11.0-runeon.49/manifest.json)
 - 上游审查范围：完整审计至 `wine-11.15`，筛选回移至 `wine-11.23`；见 [MAINTENANCE.md](MAINTENANCE.md#review-records)
 
 ## 仓库结构
@@ -59,7 +59,8 @@ scripts/build-patchset-bundle.sh dist
 
 | 补丁集 | 状态 | 说明 |
 |---|---|---|
-| [`.48`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.48) | 正式版，latest | 当前版本 |
+| [`.49`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.49) | 正式版，latest | 当前版本 |
+| [`.48`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.48) | 正式版 | 已被 `.49` 接替 |
 | [`.47`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.47) | 正式版 | 已被 `.48` 接替 |
 | [`.46`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.46) | 正式版 | 已被 `.47` 接替 |
 | [`.45`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.45) | 正式版 | 已被 `.46` 接替 |
