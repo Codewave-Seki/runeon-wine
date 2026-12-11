@@ -952,10 +952,6 @@
       "kind": "runeon-product",
       "status": "active",
       "risk": "high",
-      "runeonTasks": [
-        "T49",
-        "T237"
-      ],
       "summary": "Append verified CEF arguments only to the scoped Steam and Rockstar main processes."
     },
     {
@@ -974,10 +970,6 @@
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
-      "runeonTasks": [
-        "T680",
-        "T681"
-      ],
       "summary": "Let an application opt its Vuplex CEF host out of accelerated paint, gated on a per-application registry policy."
     },
     {
@@ -987,9 +979,6 @@
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
-      "runeonTasks": [
-        "T784"
-      ],
       "summary": "Export FlsGetValue2 through kernelbase and kernel32 while preserving last error and native FLS storage.",
       "provenance": {
         "repository": "https://github.com/dappermint/winecx",
@@ -1026,10 +1015,6 @@
           "path": "dlls/kernelbase/process.c",
           "contains": "image.Machine != IMAGE_FILE_MACHINE_AMD64"
         }
-      ],
-      "runeonTasks": [
-        "T793",
-        "T801"
       ]
     },
     {
@@ -1040,9 +1025,6 @@
       "status": "active",
       "risk": "high",
       "summary": "Provide an optional DXGI shim that repairs successful -1 versions using the reported vendor and the pinned win32u table, with exact device LUID matching.",
-      "runeonTasks": [
-        "T797"
-      ],
       "testStrategy": "Standalone policy checks and cloned-runtime original/fixed/restored probes; App owns opt-in installation and private-provider removal.",
       "verification": [
         {
@@ -1087,9 +1069,6 @@
           "path": "dlls/winegstreamer/wg_transform.c",
           "contains": "if (!gst_video_info_from_caps(&pool->info, caps))"
         }
-      ],
-      "runeonTasks": [
-        "T806"
       ]
     },
     {
@@ -1121,9 +1100,6 @@
         "01e1aeaa3cddfd6b392428c0bb9fe22657d17e75",
         "8fd185f06bc79a2388be433bc27ae9ff3c9ff181",
         "d20b224e0b0c11e87c59e6074fb2c0dd5529b6c9"
-      ],
-      "runeonTasks": [
-        "T807"
       ],
       "summary": "Squashed user-mode fixes first released in wine-11.16 for DLLs used by Steam, launchers, installers and games; ABI-sensitive, driver-identity and dependent feature series excluded.",
       "testStrategy": "Every commit applies in upstream order without fuzz on top of patches 0001-0106; full Wine build and product smoke validation. Upstream test hunks are omitted.",
@@ -1255,9 +1231,6 @@
         "e240785fcb3f186a337b92e06767f39942eeda76",
         "1b1ef35b0a7be23c1ea9b69bdfc23f4089fcc6b0"
       ],
-      "runeonTasks": [
-        "T807"
-      ],
       "summary": "Squashed user-mode fixes first released in wine-11.17 for DLLs used by Steam, launchers, installers and games; ABI-sensitive, driver-identity and dependent feature series excluded.",
       "testStrategy": "Every commit applies in upstream order without fuzz on top of patches 0001-0106; full Wine build and product smoke validation. Upstream test hunks are omitted.",
       "verification": [
@@ -1357,9 +1330,6 @@
         "14f7c39e9b568279188b3915b20ef07740d9570c",
         "a0e3d94ec35e3dc700a2f32f20fbde838295d64c"
       ],
-      "runeonTasks": [
-        "T807"
-      ],
       "summary": "Squashed user-mode fixes first released in wine-11.18 for DLLs used by Steam, launchers, installers and games; ABI-sensitive, driver-identity and dependent feature series excluded.",
       "testStrategy": "Every commit applies in upstream order without fuzz on top of patches 0001-0106; full Wine build and product smoke validation. Upstream test hunks are omitted.",
       "verification": [
@@ -1385,9 +1355,6 @@
       "upstreamCommits": [
         "a6b30990426026e0db6fb8fa452b7b4cfbb8b378"
       ],
-      "runeonTasks": [
-        "T807"
-      ],
       "adaptation": "The CrossOver 26.3 base lacks the later STATUS_NOT_IMPLEMENTED branch; only the unconsumed-key WM_IME_KEYDOWN lParam is corrected.",
       "summary": "Put the scan code in the high word of WM_IME_KEYDOWN lParam produced by ImeToAsciiEx (Wine-Bug 59737).",
       "verification": [
@@ -1407,9 +1374,6 @@
       "firstWineRelease": "wine-11.8",
       "upstreamCommits": [
         "a55cddce9839a1516f882ad2e5a2ab689084da92"
-      ],
-      "runeonTasks": [
-        "T810"
       ],
       "summary": "Let x64 RtlVirtualUnwind2 accept NULL handler_ret, and NULL handler data with UNW_FLAG_NHANDLER, as Windows does, instead of faulting on a NULL write.",
       "verification": [
@@ -1434,9 +1398,6 @@
       "upstreamCommits": [
         "e0e8166da602c823b5039933de8a907461d09be2"
       ],
-      "runeonTasks": [
-        "T810"
-      ],
       "summary": "Stop tp_object_wait() from waiting forever once DLL shutdown is in progress (Wine-Bug 59178).",
       "verification": [
         {
@@ -1457,9 +1418,6 @@
         "064cdd87e33486f03ea1dc68f07784a7e66aef35",
         "02831b283ec70b5a4f92b33f49a6860f70697ce6"
       ],
-      "runeonTasks": [
-        "T810"
-      ],
       "summary": "Stop the x64 RtlWalkFrameChain() walk at a frame without a function entry, with the upstream RtlCaptureStackBackTrace() tests.",
       "verification": [
         {
@@ -1478,9 +1436,6 @@
       "firstWineRelease": "wine-11.1",
       "upstreamCommits": [
         "74272424dcccddaff0836a5826a3c379c20857ae"
-      ],
-      "runeonTasks": [
-        "T810"
       ],
       "summary": "Do not dereference a NULL cached directory entry when a restarted scan fails to initialize.",
       "verification": [
@@ -1501,9 +1456,6 @@
       "upstreamCommits": [
         "1306b22921a0f40f033f1fd25bd75fc5878e758d"
       ],
-      "runeonTasks": [
-        "T810"
-      ],
       "summary": "Call x64 vectored exception handlers through a wrapper that saves and restores the nonvolatile integer registers.",
       "verification": [
         {
@@ -1522,9 +1474,6 @@
       "firstWineRelease": "wine-11.13",
       "upstreamCommits": [
         "1ad0e3fed689421126677fd4889634384abbc03e"
-      ],
-      "runeonTasks": [
-        "T810"
       ],
       "summary": "Handle exit unwind (NULL end_frame) in RtlUnwindEx() without stopping early at the TEB frame list (Wine-Bug 59850).",
       "verification": [
@@ -1545,9 +1494,6 @@
       "upstreamCommits": [
         "8ad60112690b0171bcd6e07f1d604ba70f7ac003"
       ],
-      "runeonTasks": [
-        "T810"
-      ],
       "summary": "Use the kernel's fixed user address limit on macOS instead of probing for it.",
       "verification": [
         {
@@ -1566,9 +1512,6 @@
       "firstWineRelease": "wine-11.16",
       "upstreamCommits": [
         "a9673ffb56886991bde4bdd544761459915a0f1e"
-      ],
-      "runeonTasks": [
-        "T810"
       ],
       "summary": "Avoid sign extension when packing MaxVersionTested from an application manifest.",
       "verification": [
@@ -1589,9 +1532,6 @@
       "upstreamCommits": [
         "1276773f69890b63113d23647258f16f2957996e"
       ],
-      "runeonTasks": [
-        "T810"
-      ],
       "summary": "Keep map_free_area() inside the requested base and end limits.",
       "verification": [
         {
@@ -1610,9 +1550,6 @@
       "firstWineRelease": "wine-11.16",
       "upstreamCommits": [
         "e96bcf9eebf596d79b396e6e36487d477729c9ae"
-      ],
-      "runeonTasks": [
-        "T810"
       ],
       "summary": "Treat a reached count above the total the same as equal in RtlBarrier().",
       "verification": [
@@ -1633,9 +1570,6 @@
       "upstreamCommits": [
         "a5d6a7b0bf43bd1d14ee5b7e0c0516ac8135e2cc"
       ],
-      "runeonTasks": [
-        "T810"
-      ],
       "summary": "Report a partial overlap in mmap_is_in_reserved_area() when a reserved area starts inside the range (Wine-Bug 60275).",
       "verification": [
         {
@@ -1654,9 +1588,6 @@
       "firstWineRelease": "wine-11.18",
       "upstreamCommits": [
         "6987ca475f7dafe039c4ec104ab7915175d6b8f3"
-      ],
-      "runeonTasks": [
-        "T810"
       ],
       "summary": "Size RtlUpcaseUnicodeStringToOemString() output with the OEM length, not the ANSI length (Wine-Bug 60241).",
       "verification": [
@@ -1678,9 +1609,6 @@
       "upstreamCommits": [
         "35f715b4effa872e714be0673ef42c10b56f9fdc"
       ],
-      "runeonTasks": [
-        "T810"
-      ],
       "summary": "Bound NtQueryInformationToken() lookups by the size of the length table.",
       "verification": [
         {
@@ -1696,9 +1624,6 @@
       "kind": "runeon-product",
       "status": "active",
       "risk": "high",
-      "runeonTasks": [
-        "T811"
-      ],
       "summary": "Optionally single-step writes to writable executable pages under Rosetta, so an instruction rewritten by the one before it executes from its first byte; gated on a per-application registry policy.",
       "testStrategy": "Standalone self-modifying CPUID probe under Rosetta and under Wine with the policy off and on, a genuine wild-write counterexample, and the upstream ntdll unwind and exception suites off and on.",
       "verification": [
@@ -1723,9 +1648,6 @@
       "kind": "runeon-product",
       "status": "active",
       "risk": "high",
-      "runeonTasks": [
-        "T813"
-      ],
       "summary": "With the 0107 policy on, switch writable executable pages between a write-watched read/execute code phase and a non-executable read/write data phase, and single-step only writes near their own instruction or from the same page, instead of stepping every write.",
       "testStrategy": "Standalone self-modifying CPUID probe under Wine with the policy off and on, a genuine wild-write counterexample, a three-thread write/execute race probe, a native Rosetta execute-fault probe, the upstream ntdll unwind and exception suites off and on, and a user session of the affected game.",
       "verification": [
@@ -1750,9 +1672,6 @@
       "kind": "runeon-product",
       "status": "active",
       "risk": "high",
-      "runeonTasks": [
-        "T832"
-      ],
       "summary": "When the launcher sets backend directories in the environment, each process reads one atomic route table and prepends exactly one graphics backend directory chosen from its executable's install directory, so a process never mixes Direct3D modules from two backends.",
       "testStrategy": "tests/graphics-route-check.py compiles the patched parser against a registry stub (type, length, terminator, empty and zero-length values, size limit, buffer growth, malformed entries, boundaries, NT and UNC image paths, overlaps, empty or missing backend directories, capability off, protocol marker); scripts/integration-check.sh runs it on the patched tree. Clean-prefix module identity probes, which are not shipped in tests/, compared the in-memory PE headers of every graphics module with candidate files on a build of this patch: routed and unrouted processes, x86 and x64, a helper, parent and child, an absolute system32 load, overlapping and invalid routes, a backend missing a file and capability off, 14 of 14 as expected.",
       "verification": [
@@ -1777,9 +1696,6 @@
       "kind": "runeon-product",
       "status": "active",
       "risk": "low",
-      "runeonTasks": [
-        "T836"
-      ],
       "summary": "Maps the characters Windows draws with Segoe UI Emoji to that family in the dwrite system font fallback (BMP characters with default emoji presentation, ahead of Dingbats, whose emoji keep the Dingbats families after Segoe UI Emoji, and the supplementary emoji blocks), and reports only the run sharing a mapping when none of its families can render it, so text after an emoji keeps its own fallback. Without a font answering to Segoe UI Emoji every character resolves as before.",
       "testStrategy": "tests/emoji-fallback-check.py parses the patched fallback table and resolves characters with first-match semantics, as find_fallback_mapping() does for the neutral locale: sample emoji must reach Segoe UI Emoji, text-presentation symbols (check mark, heavy black heart, heart suit, arrow) must keep their previous mapping or none, emoji entries must stay within the parser's 16-range limit and must not be shadowed by an earlier entry, and without a Segoe UI Emoji font every character they cover must resolve to its previous families; it also checks that fallback_map_characters() keeps and reports the mapped run length. scripts/integration-check.sh runs it on the patched tree. Rendering was checked in a Chromium-based client with a COLRv0 emoji font registered as Segoe UI Emoji.",
       "verification": [
@@ -1889,9 +1805,6 @@
         "acedef2f0b29a3752691b8c854b67530d495c41f",
         "13625e51fd62639c8a60d7c2774ae70d93eaf446",
         "6964eb2b018a9029b561124269e7ceec5bde8086"
-      ],
-      "runeonTasks": [
-        "T836"
       ],
       "summary": "Squashed user-mode fixes first released in wine-11.19 for DLLs used by Steam, launchers, installers and games (crash, memory-safety, leak and error-path fixes); ABI-sensitive, driver-identity, feature series and behaviour changes without a stability benefit excluded.",
       "testStrategy": "Every commit applies in upstream order without fuzz on top of patches 0001-0110, except those documented as adapted; every affected module and every module sharing its sources builds for i386 and x86_64; full Wine build and product smoke validation. Upstream test hunks are omitted.",
@@ -2341,9 +2254,6 @@
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
-      "runeonTasks": [
-        "T880"
-      ],
       "summary": "Opt-in synchronous preparation of every x64 or i386 executable Steam creates, through the existing preparation helper and directory lock, before the original child is created; no game identity in Wine.",
       "testStrategy": "Run tests/launch-prepare-check.py on the patched selector and preparation, and a complete i386/x86_64 WoW64 build; validate the helper protocol and actual Steam launches separately.",
       "verification": [
@@ -2364,9 +2274,6 @@
       "kind": "runeon-product",
       "status": "active",
       "risk": "low",
-      "runeonTasks": [
-        "T898"
-      ],
       "summary": "Opt-in ERR marker, once per process, when a debug register set is faked under Rosetta on the 64-bit or WoW64 path, so a launcher can recognise a hardware-breakpoint dependency; register handling is unchanged. No game identity in Wine.",
       "testStrategy": "Static and integration checks prove the patch applies; it compiles only in a complete WoW64 build, which is still pending. With the variable set, a program that sets debug registers under Rosetta must log the marker once.",
       "verification": [
@@ -2392,9 +2299,6 @@
       "kind": "runeon-product",
       "status": "active",
       "risk": "low",
-      "runeonTasks": [
-        "T904"
-      ],
       "summary": "dsound is compiled with SSE2 and SSE scalar floating point math, so the 32-bit build no longer resamples and mixes on the x87 FPU, which Rosetta translates slowly enough for two 44.1 kHz streams on a 48 kHz device to overrun the mixer period, and the SSE resampler loops are enabled. No game identity in Wine.",
       "testStrategy": "Static and integration checks prove the patch applies; a complete WoW64 build must show SSE instead of x87 instructions in the i386 dsound.dll. Under Rosetta, a 32-bit DirectSound program playing two 44.1 kHz streams on a 48 kHz device must mix within the 10 ms period without audible stutter.",
       "verification": [
@@ -2751,9 +2655,6 @@
       "status": "active",
       "risk": "medium",
       "firstWineRelease": "wine-11.20",
-      "runeonTasks": [
-        "T948"
-      ],
       "upstreamCommits": [
         "5e5ca9fefcc84c91edf60f93cdf121b06ce47413",
         "076438fa7c5b6ea0ea726d5cc96c95cf15b14224",
