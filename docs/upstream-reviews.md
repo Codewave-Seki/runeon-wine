@@ -429,7 +429,7 @@ Each taken commit applies to that tree in upstream order, which shows that the b
 
 `msvcp90/ios.c` and `msvcp90/locale.c` are also built into the `msvcp100`–`msvcp140` builtins, so the msvcp90 rows apply to them too.
 
-`81e52628b2` and `48e2d50404` touch `ntdll` and `winemac.drv`, which this repository treats as ABI-sensitive and leaves out by default. The maintainer approved both as individual exceptions for this patch set on 2026-10-23; they do not widen the rule for later sweeps. Each is a small fix whose defect is present in the base: CrossOver's `RtlWaitOnAddress` and `macdrv_GetWindowStyleMasks()` match the upstream code before the fix. Neither changes a Unix-call ABI, the server protocol or a data structure shared across modules.
+`81e52628b2` and `48e2d50404` touch `ntdll` and `winemac.drv`, which this repository treats as ABI-sensitive and leaves out by default. Both are carried as individual exceptions for this patch set; they do not widen the rule for later sweeps. Each is a small fix whose defect is present in the base: CrossOver's `RtlWaitOnAddress` and `macdrv_GetWindowStyleMasks()` match the upstream code before the fix. Neither changes a Unix-call ABI, the server protocol or a data structure shared across modules.
 
 ### Left out after review
 
@@ -470,7 +470,7 @@ Each taken commit applies to that tree in upstream order, which shows that the b
 
 Candidate patch set `cx26.3-wine11.0-runeon.25` adds `patches/runeon/0137`–`0143` after `0136`. msync is CrossOver's Mach-based synchronisation path, enabled only when `WINEMSYNC` is set; WineHQ has no msync, so there is no upstream fix to backport. The source is the `wine1119` branch of [dappermint/winecx](https://github.com/dappermint/winecx), a CrossOver 26.3 / Wine 11.0 tree like the pinned base. All seven commits are by millia ampora and apply in branch order, with zero fuzz, to the pinned archive plus `0001`–`0136`. No commit on that branch touched msync after 2026-08-25.
 
-`ntdll` and `server` are ABI-sensitive. The maintainer approved the series as a whole on 2026-10-25; the approval does not widen the rule for other patches. Every changed line is in `server/msync.c` or `dlls/ntdll/unix/msync.c` and runs only when `do_msync()` is true, so without `WINEMSYNC` the runtime behaves as the base. The Mach message format and the Unix-call ABI are unchanged; `0141` changes the meaning of a shared object field (below). A wineserver and a client from different builds can still connect, so a mixed pair can hang; a later change to this layout must also rename the msync port.
+`ntdll` and `server` are ABI-sensitive. The series is carried as a whole; it does not widen the rule for other patches. Every changed line is in `server/msync.c` or `dlls/ntdll/unix/msync.c` and runs only when `do_msync()` is true, so without `WINEMSYNC` the runtime behaves as the base. The Mach message format and the Unix-call ABI are unchanged; `0141` changes the meaning of a shared object field (below). A wineserver and a client from different builds can still connect, so a mixed pair can hang; a later change to this layout must also rename the msync port.
 
 ### Defect reproduced on the base
 
@@ -520,7 +520,7 @@ Static and integration checks prove the series applies and its anchors are prese
 
 Candidate patch set `cx26.3-wine11.0-runeon.26` adds `patches/upstream/0144` after `0143`: WineHQ commits `62da9c02a7` (wine-11.3, Paul Gofman) and `b5ab3b155a` (wine-11.4, Rémi Bernon), applied unchanged as one patch because they decide one behaviour, which OpenGL surface a window shows. Upstream took them in this order and the second relies on the first. `.25` was already built into a released runtime, so this goes into a new patch set rather than reopening it.
 
-`winemac.drv` and `win32u` are ABI-sensitive (§3 of `CLAUDE.md`). The maintainer approved this patch individually on 2026-10-25; the approval does not widen the rule for other patches. Neither commit changes a structure, export or driver entry point: one flag argument in `context_sync_drawables()` and the bodies of `macdrv_surface_flush()` and `macdrv_surface_swap()`.
+`winemac.drv` and `win32u` are ABI-sensitive (§3 of `CLAUDE.md`). This patch is carried individually; it does not widen the rule for other patches. Neither commit changes a structure, export or driver entry point: one flag argument in `context_sync_drawables()` and the bodies of `macdrv_surface_flush()` and `macdrv_surface_swap()`.
 
 ### Defect reproduced on the base
 
@@ -545,7 +545,7 @@ Both apply with zero fuzz on top of `0143`; `0080`, `0114` and `0117` also touch
 | Change | Reason |
 |---|---|
 | `02d01544dd` (DC own drawable in `get_updated_drawable()` on flush) | Lets a context flush with no HDC find the DC's own drawable (pbuffer or D3D swapchain) through a new `owner_hdc`, reached only after the client surface was detached. It also inserts a field into `struct opengl_drawable`, changing the layout win32u shares with the drivers. The defect above does not need it. |
-| `b3c408b3c0` (`flags |= GL_FLUSH_INTERVAL` in `opengl_drawable_flush()`) | Landed between the two taken commits. Without it, a flush that coincides with a swap-interval change drops `GL_FLUSH_PRESENT`, so that one front-buffer flush does not present; swaps always present. A separate win32u change that would need its own approval. |
+| `b3c408b3c0` (`flags |= GL_FLUSH_INTERVAL` in `opengl_drawable_flush()`) | Landed between the two taken commits. Without it, a flush that coincides with a swap-interval change drops `GL_FLUSH_PRESENT`, so that one front-buffer flush does not present; swaps always present. A separate win32u change that would need its own decision. |
 | `ae1053abc3` (opengl32 reads the drawable after `wgl_context_flush()`) | The base has the same pattern in the `GL_FLUSH_FORCE_SWAP` branch, which is not reachable on macOS because the macdrv buffer map is the identity. |
 
 ### New behaviour and risks
@@ -566,7 +566,7 @@ No self-contained check exists: the behaviour needs Cocoa views and CGL contexts
 
 ## macOS fix batch 1 (Wine 11.0 to master, 2026-10-22)
 
-Candidate patch set `cx26.3-wine11.0-runeon.27` adds `patches/upstream/0145` after `0144`: seven WineHQ commits in upstream order, test-only hunks omitted, the first batch carried under the macOS-fix exception in §3 of `CLAUDE.md` (maintainer decision 2026-10-26); `d56f36c1aa` was also approved individually. All are applied unchanged except one Runeon adaptation, described with `98a370e5e1` below. Before that rule, every sweep left `winemac.drv`, `win32u` and `ntdll` out, so most macOS fixes since `wine-11.0` were never carried.
+Candidate patch set `cx26.3-wine11.0-runeon.27` adds `patches/upstream/0145` after `0144`: seven WineHQ commits in upstream order, test-only hunks omitted, the first batch carried under the macOS-fix exception in §3 of `CLAUDE.md`; `d56f36c1aa` is carried individually. All are applied unchanged except one Runeon adaptation, described with `98a370e5e1` below. Before that rule, every sweep left `winemac.drv`, `win32u` and `ntdll` out, so most macOS fixes since `wine-11.0` were never carried.
 
 ### Selection
 
@@ -586,7 +586,7 @@ For each candidate, a script compared the pinned CrossOver files with `wine-11.0
 | `98a370e5e1`, `c8b7150680` | 11.2, 11.7 | `NtQueryVolumeInformationFile` reports the free space macOS makes available for important data, as Finder does, and falls back to `statfs` when that is 0 (non-APFS volumes). Taken together. Runeon adaptation: CoreFoundation allows `CFURLCopyResourcePropertyForKey()` to succeed without a value, and upstream then passes NULL to `CFNumberGetValue()`; the result is now also checked, so that case falls back to `statfs`. No volume returning that was observed. |
 | `7d29860d06` | 11.3 | Registered clipboard formats (RTF, HTML, application formats; not the fixed-number ones such as `CF_UNICODETEXT`) are registered through `NtUserRegisterWindowMessage` (WineHQ bug 59257); the base registered them in the user atom table while winemac looked them up with `NtAddAtom`. |
 | `4f1ecabee9` | 11.5 | `GetKeyNameText` no longer matches keys whose scan code is 0. |
-| `d56f36c1aa` | 11.8 | A window restored from the Dock is activated before `SC_RESTORE`, so it gets `WM_ACTIVATE` first as on Windows (upstream: Warhammer: Vermintide 2 could not return to fullscreen after losing focus). It also reverts `win32u` and `winex11.drv` code that macOS does not reach: `winemac.drv` does not implement `GetWindowStateUpdates`, so `handle_internal_message` returns early. For that reason it is outside the macOS exception; it was approved individually on 2026-10-26 after confirming upstream master still carries it, and is applied unchanged. Its later fix `852e39a89c` relies on an unlock call only `winex11.drv` implements. |
+| `d56f36c1aa` | 11.8 | A window restored from the Dock is activated before `SC_RESTORE`, so it gets `WM_ACTIVATE` first as on Windows (upstream: Warhammer: Vermintide 2 could not return to fullscreen after losing focus). It also reverts `win32u` and `winex11.drv` code that macOS does not reach: `winemac.drv` does not implement `GetWindowStateUpdates`, so `handle_internal_message` returns early. For that reason it is outside the macOS exception; it is carried individually, upstream master still carries it, and it is applied unchanged. Its later fix `852e39a89c` relies on an unlock call only `winex11.drv` implements. |
 | `eefbbc07a8` | 11.10 | `ClipCursor` with the reset flag releases the clip instead of returning early. |
 | `53a91cdcbe` | 11.17 | `get_format_entries()`, used when a drag enters a window (`query_drag_drop_enter()`), releases the pasteboard data it imports (leak). |
 
@@ -672,11 +672,11 @@ No self-contained check. A complete WoW64 build and an application run must show
 
 ## ntdll, win32u and server fixes (Wine 11.1 to master)
 
-Candidate patch set `cx26.3-wine11.0-runeon.27` also adds `patches/upstream/0148`: twenty-eight WineHQ commits applied unchanged in upstream order, test-only hunks omitted, carried under the `ntdll`/`win32u`/`server` exception in §3 of `CLAUDE.md` (maintainer decision 2026-10-26). One, `06c0cb5c5e`, is on master after `wine-11.20` and not yet in a release.
+Candidate patch set `cx26.3-wine11.0-runeon.27` also adds `patches/upstream/0148`: twenty-eight WineHQ commits applied unchanged in upstream order, test-only hunks omitted, carried under the `ntdll`/`win32u`/`server` exception in §3 of `CLAUDE.md`. One, `06c0cb5c5e`, is on master after `wine-11.20` and not yet in a release.
 
 ### Selection
 
-Of the 753 commits in `wine-11.0..master` that change `dlls/ntdll`, `dlls/win32u` or `server`, 202 apply with zero fuzz on top of `0001`–`0147`; 62 of those read as defect fixes from their message. The maintainer approved the behaviour fixes games and launchers reach together with the smaller ones; each was then checked:
+Of the 753 commits in `wine-11.0..master` that change `dlls/ntdll`, `dlls/win32u` or `server`, 202 apply with zero fuzz on top of `0001`–`0147`; 62 of those read as defect fixes from their message. The behaviour fixes games and launchers reach were taken together with the smaller ones; each was checked:
 
 - no hunk within three lines of a CrossOver change (compared with `wine-11.0`) or of an earlier Runeon patch;
 - no later upstream commit names it, and no later commit to the same function fixes the same behaviour;
@@ -736,7 +736,7 @@ Candidate built from `94dd4e2` in empty source and build directories (complete W
 
 Candidate patch set `cx26.3-wine11.0-runeon.29` adds `patches/runeon/0150`–`0154` after `0149`. The source is [AsherJN/recall](https://github.com/AsherJN/recall) at commit `a436e4cd4fac`, whose Wine patches are LGPL-2.1-or-later and target the same CrossOver 26.3.0 source. All changes taken are by AsherJN. WineHQ and CodeWeavers had not fixed any of them as of this base.
 
-`ntdll`, `server` and `winemac.drv` are ABI-sensitive. The maintainer approved the series patch by patch on 2026-10-31; the approval does not widen the rule for other patches. None of them changes the wineserver protocol or matches a process. `0154` adds a unix call to the shared audio driver table, so mmdevapi and the driver must come from the same build; the runtime is replaced as a whole.
+`ntdll`, `server` and `winemac.drv` are ABI-sensitive. Each patch of the series is carried individually; none widens the rule for other patches. None of them changes the wineserver protocol or matches a process. `0154` adds a unix call to the shared audio driver table, so mmdevapi and the driver must come from the same build; the runtime is replaced as a whole.
 
 ### Taken
 
@@ -745,7 +745,7 @@ Candidate patch set `cx26.3-wine11.0-runeon.29` adds `patches/runeon/0150`–`01
 | `0150` | Thread exit no longer close()s the msync alert index as a file descriptor. | `tests/msync-alert-fd-probe.c`, x86_64, `WINEMSYNC=1`: 2 failed reads of 6000 in each of 3 runs; 0 without msync. The alert indices seen in a server trace ranged from 115 to 6835. |
 | `0151` | The periodic registry save runs in a forked child on macOS. | `tests/registry-save-stall-probe.c`, no msync, about 10 MB in HKCU: one 813.9 ms stall at the 30-second save. |
 | `0152` | `dlopen()` of a builtin module's Unix library runs outside `virtual_mutex`. | `tests/unixlib-load-lock-probe.c`, warm Rosetta cache: slowest VirtualAlloc/VirtualFree 2.9 ms during the loads, 0.0 ms idle (3 runs). Small; kept only if the patched runtime shows a smaller stall. |
-| `0153` | The displays-changed event on activation only follows a real resign, a screen change or a permission dialog. | Not reproduced: `tests/activation-click-probe.c` with `WINEDEBUG=+event`, 43 left clicks in a window gave one `DISPLAYS_CHANGED`, at the first activation. Adopted by maintainer decision on the recall project's report for full-screen games; to be checked in a full-screen game. |
+| `0153` | The displays-changed event on activation only follows a real resign, a screen change or a permission dialog. | Not reproduced: `tests/activation-click-probe.c` with `WINEDEBUG=+event`, 43 left clicks in a window gave one `DISPLAYS_CHANGED`, at the first activation. Adopted on the recall project's report for full-screen games; to be checked in a full-screen game. |
 | `0154` | mmdevapi follows Core Audio device and default device changes and notifies clients. | `tests/audio-device-change-probe.c`: switching the Mac output device several times in 60 seconds gave no notification. |
 
 Adapted: `0151` forks only on macOS and closes inherited descriptors in the child; `0152` checks the library path again before recording the handle; `0154` places one `create_stream` hunk by hand, pins mmdevapi and the driver for its watch thread, and adds the unix call as not implemented to the ALSA, PulseAudio and OSS drivers.
@@ -772,9 +772,9 @@ Candidate patch set `cx26.3-wine11.0-runeon.30` adds `patches/runeon/0157`–`01
 
 Rosetta's x86 differs from a real CPU in ways a program can observe: CPUID leaf 7 omits CLFLUSHOPT, which Rosetta executes; CLWB and RDPID are missing; there are no debug registers; and a non-canonical access is reported at its address instead of as #GP. Copy protection that checks the CPU this way faults endlessly under Rosetta. CrossOver 26.3 fails the same way.
 
-`0157`–`0159` change `ntdll`, which is ABI-sensitive. The maintainer approved them as one opt-in group on 2026-11-02; the approval covers these patches only and is no precedent. They take effect only under Rosetta and only when `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon` has DWORD `RosettaCpuFidelity` = 1. Wine never decides by game name, Steam AppID or executable name; a launcher sets the value for a program it has decided needs it. The changes make the emulated CPU report and behave as Intel and Windows define it, and hide the trap flag Wine sets for stepping; while a breakpoint is armed, a trap flag the program sets with popf is hidden too and not delivered, one it sets in the context it continues with is delivered. They do not read, change or skip program code, licence data or activation results.
+`0157`–`0159` change `ntdll`, which is ABI-sensitive. They are carried as one opt-in group; this covers these patches only and is no precedent. They take effect only under Rosetta and only when `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon` has DWORD `RosettaCpuFidelity` = 1. Wine never decides by game name, Steam AppID or executable name; a launcher sets the value for a program it has decided needs it. The changes make the emulated CPU report and behave as Intel and Windows define it, and hide the trap flag Wine sets for stepping; while a breakpoint is armed, a trap flag the program sets with popf is hidden too and not delivered, one it sets in the context it continues with is delivered. They do not read, change or skip program code, licence data or activation results.
 
-`0160` is a data-only Windows-behaviour fix without an opt-in, approved individually on the same date and listed in `MAINTENANCE.md`.
+`0160` is a data-only Windows-behaviour fix without an opt-in, listed in `MAINTENANCE.md`.
 
 ### Taken
 
@@ -816,7 +816,7 @@ Candidate patch set `cx26.3-wine11.0-runeon.31` adds `patches/upstream/0164-wine
 All 261 commits of `wine-11.20..wine-11.21` were reviewed with the rules of the [previous sweep](#backports-11.20-sweep), against a tree made of the pinned CrossOver archive plus patches `0001`–`0163`:
 
 - 32 commits change only tests.
-- 77 commits change only `ntdll`, `server`, `win32u`, `winemac.drv`, `wow64`, `include`, the build tools, bundled libraries, translations or the X11 and Wayland drivers. Most are feature work: d3dkmt swapchains and sync objects, memory-reservation changes, ARM64EC/noentry build support and token creation. Each was read. Three small fixes are carried with the maintainer's individual approval (below); the rest are left out. `06c0cb5c5e` (ntdll critical sections) is already carried in `0148`.
+- 77 commits change only `ntdll`, `server`, `win32u`, `winemac.drv`, `wow64`, `include`, the build tools, bundled libraries, translations or the X11 and Wayland drivers. Most are feature work: d3dkmt swapchains and sync objects, memory-reservation changes, ARM64EC/noentry build support and token creation. Each was read. Three small fixes are carried individually (below); the rest are left out. `06c0cb5c5e` (ntdll critical sections) is already carried in `0148`.
 - Of the 152 user-mode commits, the sweep takes crash, memory-safety, leak, hang and error-path fixes in DLLs that Steam, launchers, installers or games load, and two d3d11 fixes under the graphics rule. It leaves out feature series (mfwmaaec, ncrypt keys and padding, bcrypt DES, wbemprox services, msxml3 DTD and notation nodes, dmusic compressed waves, the winecoreaudio SpatialMixer, wpnapps stubs, the advapi32 user name rework), stubs and clean-ups.
 
 For each taken commit the defect listed below was confirmed in the base source, not inferred from a clean apply; each applies to that tree in upstream order, except the adapted ones. No later master commit names a taken one (checked up to `7692c6213e`).
@@ -869,7 +869,7 @@ For each taken commit the defect listed below was confirmed in the base source, 
 
 ### ABI-sensitive commits
 
-`c37cb58e4c` (ntdll), `45f00f925f` (win32u) and `98ebfcd75f` (winemac.drv) are in ABI-sensitive modules. The maintainer approved carrying them individually on 2026-11-04; the approval covers these three only and does not widen the rule. None changes a unix-call or server protocol or a shared structure. The thread pool timeout differs between Windows versions; 60 seconds is upstream's value.
+`c37cb58e4c` (ntdll), `45f00f925f` (win32u) and `98ebfcd75f` (winemac.drv) are in ABI-sensitive modules. They are carried individually; this covers these three only and does not widen the rule. None changes a unix-call or server protocol or a shared structure. The thread pool timeout differs between Windows versions; 60 seconds is upstream's value.
 
 The rest stay out:
 
@@ -898,7 +898,7 @@ The rest stay out:
 
 ### Downstream fixes in the same patch set
 
-`0162` (wined3d) and `0163` (ntdll) are downstream, approved individually by the maintainer on 2026-11-04 and listed in `MAINTENANCE.md`. For `0162`, `wined3d_stateblock_state_cleanup()` and `wined3d_stateblock_reset()` in WineHQ master (`7692c6213e`) still match the base, so there is no upstream commit to take.
+`0162` (wined3d) and `0163` (ntdll) are downstream and listed in `MAINTENANCE.md`. For `0162`, `wined3d_stateblock_state_cleanup()` and `wined3d_stateblock_reset()` in WineHQ master (`7692c6213e`) still match the base, so there is no upstream commit to take.
 
 ### Validation
 
@@ -914,7 +914,7 @@ Candidate patch set `cx26.3-wine11.0-runeon.32` adds `patches/runeon/0165` after
 
 Metal keeps the GPU binaries it compiles in a per-process disk cache. Its `MTLCompilerFSCache` constructor reads `MTL_SHADER_CACHE_SIZE` and `FS_CACHE_SIZE` with a 1 GiB default and clamps any larger value back to 1 GiB, so the variables can only lower the size. Once the cache is full, new binaries are not kept. A program whose pipelines compile to more than 1 GiB therefore compiles the remainder again on every start, even though its own caches and the translation layer's caches are intact.
 
-`0165` changes `ntdll`, which is ABI-sensitive. The maintainer approved it individually on 2026-11-05; the approval covers this patch only and is no precedent. It takes effect only under Rosetta and only when `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon` has DWORD `MetalShaderCacheExpand` = 1, which a launcher sets per program. It is never keyed on a program in Wine. It does not touch any file on disk, the program's own code or data, unix-call tables or the wineserver protocol.
+`0165` changes `ntdll`, which is ABI-sensitive. It is carried individually and is no precedent. It takes effect only under Rosetta and only when `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon` has DWORD `MetalShaderCacheExpand` = 1, which a launcher sets per program. It is never keyed on a program in Wine. It does not touch any file on disk, the program's own code or data, unix-call tables or the wineserver protocol.
 
 ### Taken
 
@@ -940,7 +940,7 @@ Not done yet at the time of writing: a complete i386/x86_64 build of `.32` and a
 
 ## Concurrent vector, SpatialMixer and D3DMetal diagnostics batch
 
-Candidate patch set `cx26.3-wine11.0-runeon.33` adds `patches/upstream/0166`–`0168` and `patches/runeon/0169`–`0170` after `0165`. The maintainer approved `0169` and `0170` as named items of this batch on 2026-11-06; both change `ntdll`, which is ABI-sensitive. The approval covers these patches only and is no precedent.
+Candidate patch set `cx26.3-wine11.0-runeon.33` adds `patches/upstream/0166`–`0168` and `patches/runeon/0169`–`0170` after `0165`. `0169` and `0170` are named items of this batch; both change `ntdll`, which is ABI-sensitive. This covers these patches only and is no precedent.
 
 The batch follows public reports of a game that runs on D3DMetal and crashes or loses audio there. The reports name the defects; each one below was checked against the base source, not inferred from the reports. Nothing in Wine is keyed on a program.
 
@@ -954,7 +954,7 @@ The batch follows public reports of a game that runs on D3DMetal and crashes or 
 | `0169` | Downstream | Opt-in policy `D3DMetalReportNVIDIA` (below). | D3DMetal reports a vendor of its own choosing; see below. |
 | `0170` | highball-engine patch `0028` (Andrii Rozhanskyi, LGPL-2.1, commit `0e9cb560a4`) | With `WINE_CRASH_ON_FOREIGN_FAULTS=1`, a fault on a thread without a TEB restores the signal's default action so the process ends with it. | `segv_handler`, `trap_handler` and `fpe_handler` read the TEB first (`save_context()`, the `0107` step check), which a thread Wine did not create does not have. |
 
-`0167` reverses the [11.21 sweep](#backports-11.21-sweep), which left the SpatialMixer out as a feature series: the missing downmix loses dialogue and engine audio on 2-channel outputs, so the maintainer now treats it as a defect fix. It does not meet the macOS exception in §3 of `CLAUDE.md`, whose fourth condition leaves out upstream refactors and any fix that only works with one: `199ae1d33c` moves code, the other helper commits extract code, and two hunks had to be placed by hand. It is carried on the maintainer's approval of this batch, which names these prerequisites, and that approval widens no rule. The other conditions hold: CrossOver changes only the capture authorisation in that file, which the batch does not touch, and no unix-call or structure shared with mmdevapi changes. Like upstream, it has no opt-in, so every stream it selects changes path.
+`0167` reverses the [11.21 sweep](#backports-11.21-sweep), which left the SpatialMixer out as a feature series: the missing downmix loses dialogue and engine audio on 2-channel outputs, so the maintainer now treats it as a defect fix. It does not meet the macOS exception in §3 of `CLAUDE.md`, whose fourth condition leaves out upstream refactors and any fix that only works with one: `199ae1d33c` moves code, the other helper commits extract code, and two hunks had to be placed by hand. It is carried as part of this batch, which names these prerequisites, and that widens no rule. The other conditions hold: CrossOver changes only the capture authorisation in that file, which the batch does not touch, and no unix-call or structure shared with mmdevapi changes. Like upstream, it has no opt-in, so every stream it selects changes path.
 
 ### Upstream follow-ups
 
@@ -1022,7 +1022,7 @@ Apple's libdispatch workers run Metal and D3DMetal code inside a Wine process on
 
 ## BOOLEAN system call arguments and msync node cleanup
 
-Candidate patch set `cx26.3-wine11.0-runeon.35` adds `patches/upstream/0173` and `patches/runeon/0174`–`0175` after `0172`. All three change ABI-sensitive code (`ntdll`, `server`). On 2026-11-10 the maintainer approved fixing them on the condition that code review confirms a defect; this review confirmed each one (reproduced on `.34` for `0173` and `0175`, by code reading for `0174`). The approval covers these patches only and is no precedent. Nothing is keyed on a program.
+Candidate patch set `cx26.3-wine11.0-runeon.35` adds `patches/upstream/0173` and `patches/runeon/0174`–`0175` after `0172`. All three change ABI-sensitive code (`ntdll`, `server`). They are carried only because code review confirmed a defect in each (reproduced on `.34` for `0173` and `0175`, by code reading for `0174`). This covers these patches only and is no precedent. Nothing is keyed on a program.
 
 Four candidates were checked against the base source; online reports were leads only.
 
@@ -1070,7 +1070,7 @@ A thread killed while it waits, by `TerminateThread()` or when its process exits
 
 ## Host mappings in macOS x86_64 memory queries
 
-Candidate patch set `cx26.3-wine11.0-runeon.36` adds `patches/runeon/0176` after `0175`. It changes `ntdll`, which is ABI-sensitive; the maintainer approved it individually on 2026-11-12. It is a downstream fix; no WineHQ commit addresses it, and its shape is meant to be submittable upstream.
+Candidate patch set `cx26.3-wine11.0-runeon.36` adds `patches/runeon/0176` after `0175`. It changes `ntdll`, which is ABI-sensitive. It is a downstream fix; no WineHQ commit addresses it, and its shape is meant to be submittable upstream.
 
 ### Defect in the base
 
@@ -1092,7 +1092,7 @@ Whether programs that scan for a large block then run.
 
 ## Application menu name
 
-Patch set `cx26.3-wine11.0-runeon.36` also adds `patches/runeon/0177` after `0176`. It changes the loader, which is ABI-sensitive; the maintainer approved it individually on 2026-11-12. It is product branding, not a Wine fix, and is not meant for upstream.
+Patch set `cx26.3-wine11.0-runeon.36` also adds `patches/runeon/0177` after `0176`. It changes the loader, which is ABI-sensitive. It is product branding, not a Wine fix, and is not meant for upstream.
 
 CrossOver embeds `CFBundleName` "CrossOver-Hosted Application" in the loader's `__info_plist` section (Hack 10913), and `apple_override_bundle_name()` (Hack 13438) rewrites it in place from `WINEPRELOADERAPPNAME`, which ntdll's `replace_wineloader_path_with_link()` sets from the exe name with the preloader or when `WINEDLLPATH` is set, or from `argv[1]`. The embedded name becomes Runeon and the rewrite, its call and its includes are removed, so every program shows Runeon. `CFBundleIdentifier` stays `com.codeweavers.CrossOver.wineloader`: Metal keys its shader cache directory on it.
 
@@ -1102,7 +1102,7 @@ The loader builds without warnings and its `__info_plist` section carries the ne
 
 ## Shared-memory surface flush under the USER lock
 
-Candidate patch set `cx26.3-wine11.0-runeon.37` adds `patches/runeon/0178` after `0177`. It changes `win32u`, which is ABI-sensitive, and CrossOver's own Hack 23950; the maintainer approved it individually on 2026-11-14. The approval covers this patch alone and is not a precedent. It is a downstream fix, not a WineHQ backport: upstream Wine has no shared-memory surface.
+Candidate patch set `cx26.3-wine11.0-runeon.37` adds `patches/runeon/0178` after `0177`. It changes `win32u`, which is ABI-sensitive, and CrossOver's own Hack 23950. It is carried individually and is not a precedent. It is a downstream fix, not a WineHQ backport: upstream Wine has no shared-memory surface.
 
 ### Defect in the base
 
@@ -1124,7 +1124,7 @@ A windowed WebView2 game presenting and updating was checked only together with 
 
 ## Foreign window DC surface and cursors
 
-Candidate patch set `cx26.3-wine11.0-runeon.37` adds `patches/runeon/0179`, `0180` and `0181` after `0178`. They change `win32u`, which is ABI-sensitive, and `0179` builds on CrossOver's own Hack 23950. The maintainer approved each of the three patches individually on 2026-11-14; the approvals cover these patches alone, are not a precedent, and were not derived from the approval of `0178`. They are downstream changes, not WineHQ backports: upstream Wine has no shared-memory surface. All three are opt-in through `RUNEON_FOREIGN_WINDOW_SURFACE=1`, which the caller sets for every process of a session; without it behaviour is that of the base, and the receiving side of each new request does not answer.
+Candidate patch set `cx26.3-wine11.0-runeon.37` adds `patches/runeon/0179`, `0180` and `0181` after `0178`. They change `win32u`, which is ABI-sensitive, and `0179` builds on CrossOver's own Hack 23950. Each of the three patches is carried individually; they are not a precedent and do not follow from `0178`. They are downstream changes, not WineHQ backports: upstream Wine has no shared-memory surface. All three are opt-in through `RUNEON_FOREIGN_WINDOW_SURFACE=1`, which the caller sets for every process of a session; without it behaviour is that of the base, and the receiving side of each new request does not answer.
 
 ### Defects in the base
 
@@ -1156,7 +1156,7 @@ Owner drawing between a seed and its flush, window resizing or destruction while
 
 ## User hive Software shared between registry views
 
-Candidate patch set `cx26.3-wine11.0-runeon.37` adds `patches/runeon/0183` after `0182`. It changes `kernelbase` and `server`. `server` is ABI-sensitive and the patch is not opt-in, so it needed the maintainer's individual approval: the maintainer approved it on 2026-11-15, for `server` and for shipping without an opt-in, for this patch alone; it is not a precedent. It is a downstream fix written for upstream submission, as a fix for WineHQ bug 57892; once an equivalent fix is merged upstream it is replaced by that backport.
+Candidate patch set `cx26.3-wine11.0-runeon.37` adds `patches/runeon/0183` after `0182`. It changes `kernelbase` and `server`. `server` is ABI-sensitive and the patch is not opt-in; it is carried individually and is not a precedent. It is a downstream fix written for upstream submission, as a fix for WineHQ bug 57892; once an equivalent fix is merged upstream it is replaced by that backport.
 
 ### Defect in the base
 
@@ -1194,7 +1194,7 @@ No native Windows machine was available, so the expected values come from Micros
 
 ## Last error mirrored into the macOS %gs slot
 
-Candidate patch set `cx26.3-wine11.0-runeon.38` adds `patches/runeon/0184` after `0183`. It changes `ntdll` and the inline `SetLastError()` in `include/winbase.h`, which every Wine PE module compiles in. `ntdll` is ABI-sensitive and the patch is not opt-in, so it needed the maintainer's individual approval: the maintainer approved it on 2026-11-16, for `ntdll`, for the `include/winbase.h` change and for shipping without an opt-in, for this patch alone; it is not a precedent. Its shape differs from upstream, which instead swaps GSBASE between the TEB and the host thread data (WineHQ `3a16aabbf5`, Wine 10.5), so it is not written for upstream submission.
+Candidate patch set `cx26.3-wine11.0-runeon.38` adds `patches/runeon/0184` after `0183`. It changes `ntdll` and the inline `SetLastError()` in `include/winbase.h`, which every Wine PE module compiles in. `ntdll` is ABI-sensitive and the patch is not opt-in; it is carried individually, with the `include/winbase.h` change, and is not a precedent. Its shape differs from upstream, which instead swaps GSBASE between the TEB and the host thread data (WineHQ `3a16aabbf5`, Wine 10.5), so it is not written for upstream submission.
 
 ### Defect in the base
 
@@ -1230,7 +1230,7 @@ i386 code reading `fs:[0x34]` was not examined. Whether threads created by host 
 
 ## DWM sheet of glass and click-through on macOS
 
-Candidate patch set `cx26.3-wine11.0-runeon.38` adds `patches/runeon/0185` and `0186` after `0184`. Both change `winemac.drv`, which is ABI-sensitive, and neither is opt-in, so each needed the maintainer's individual approval: the maintainer approved both on 2026-11-17, for `winemac.drv` and for default use without an opt-in, for these two patches alone; it is not a precedent.
+Candidate patch set `cx26.3-wine11.0-runeon.38` adds `patches/runeon/0185` and `0186` after `0184`. Both change `winemac.drv`, which is ABI-sensitive, and neither is opt-in; each is carried individually and is not a precedent.
 
 ### Defects in the base
 
@@ -1275,7 +1275,7 @@ Candidate patch set `cx26.3-wine11.0-runeon.38` adds `patches/upstream/0187-wine
 All 324 commits of `wine-11.21..wine-11.22` were reviewed with the rules of the [previous sweep](#backports-11.21-sweep), against a tree made of the pinned CrossOver archive plus patches `0001`–`0186`:
 
 - 35 commits change only tests.
-- 126 commits change only `ntdll`, `server`, `win32u`, `winemac.drv`, `wow64`, the loader and preloader, `include`, the build tools, bundled libraries, fonts, locale data, translations or the X11 and Wayland drivers. Most are feature work: address-space randomisation and reservation growth, ARM64EC extended state, moving `NtSetInformationFile()` classes to the server, CD-ROM pass-through, the OpenGL context rework and IOSurface window surfaces in `winemac.drv`. Each was read; three small fixes are taken under the exceptions in `CLAUDE.md` §3 and four with the maintainer's individual approval (below).
+- 126 commits change only `ntdll`, `server`, `win32u`, `winemac.drv`, `wow64`, the loader and preloader, `include`, the build tools, bundled libraries, fonts, locale data, translations or the X11 and Wayland drivers. Most are feature work: address-space randomisation and reservation growth, ARM64EC extended state, moving `NtSetInformationFile()` classes to the server, CD-ROM pass-through, the OpenGL context rework and IOSurface window surfaces in `winemac.drv`. Each was read; three small fixes are taken under the exceptions in `CLAUDE.md` §3 and four individually (below).
 - Of the 163 user-mode commits, the sweep takes crash, memory-safety, leak, hang and error-path fixes in DLLs that Steam, launchers, installers or games load, one ddraw regression fix and, in its own patch, one wined3d buffer upload fix under the graphics rule.
 
 For each taken commit the defect was confirmed in the base source, not inferred from a clean apply: every one applies without fuzz or offset, in upstream order; only the two adapted commits differ from upstream. Commit messages of the whole range and of master up to `433ffc868d` (2026-11-16) were searched for commits carried earlier: `c209164daf` names `6b486ec783` and `ede017e2b2` names `d56f36c1aa`, both carried, and both are taken. No later master commit names a taken one.
@@ -1313,7 +1313,7 @@ For each taken commit the defect was confirmed in the base source, not inferred 
 
 `ede017e2b2` is carried under the macOS fix exception: it fixes a defect present in the base, touches only unchanged Wine code (the hunk is about 300 lines below the closest CrossOver change in `window.c`), changes no protocol or shared structure, and takes effect on x86_64. `673e09be71` and `df33af7a82` are carried under the Windows-behaviour exception for `ntdll`, `win32u` and `server`: each applies without fuzz, no Runeon patch touches its file, and it changes no protocol, unix-call table, export or shared structure. The added lines use only fields and functions present in the base.
 
-`3d15b75cfa`, `6fd2ef6b19` (server), `83fddb06f5` (win32u) and `d7f7d8031a` (wow64win) need the maintainer's individual approval; the maintainer approved them on 2026-11-17, for these four commits only; it is not a precedent. None changes the server protocol, a request or reply structure, msync, a unix-call table or a structure shared between modules.
+`3d15b75cfa`, `6fd2ef6b19` (server), `83fddb06f5` (win32u) and `d7f7d8031a` (wow64win) are carried individually, these four commits only; it is not a precedent. None changes the server protocol, a request or reply structure, msync, a unix-call table or a structure shared between modules.
 
 ### Taken in `0188`, on condition
 
@@ -1373,7 +1373,7 @@ Unchanged in the base and not addressed here: `pdb_reader_TPI_fillin_enumlist()`
 
 Patch set `cx26.3-wine11.0-runeon.39` adds `patches/upstream/0192`–`0199` after `0191`, one patch per WineHQ commit, in upstream order. In wine-11.0 the streaming audio renderer (`dlls/mf/sar.c`) does not implement `IMFPresentationTimeSource`, so the media session clocks playback from the system clock. In a reproduced case (a game playing video through `IMFMediaEngine`), audio decoding was starved at video start, audio fell 2 to 6 seconds behind the video and never recovered. The session already prefers a sink's time source, so a renderer time source lets audio drive the clock. Upstream added it in wine-11.5.
 
-The series is a feature by §3, so it is carried as an exception; the maintainer approved it individually on 2026-11-19, together with `0189`–`0191` and `0200`. Only the time source, the prerequisites it depends on and its follow-up fixes are taken.
+The series is a feature by §3, so it is carried as an exception, together with `0189`–`0191` and `0200`. Only the time source, the prerequisites it depends on and its follow-up fixes are taken.
 
 ### Review
 
@@ -1417,7 +1417,7 @@ The series is a feature by §3, so it is carried as an exception; the maintainer
 
 The clock calls `GetCorrelatedTime()`, and the time source's state sink, while holding its own lock, and `0198` makes the renderer take its lock there. The renderer's `Shutdown()` and `SetPresentationClock()` held the renderer lock while they called `GetTimeSource()`, `AddClockStateSink()` and `RemoveClockStateSink()`, so reading the clock time while the renderer shut down or changed its clock could deadlock. Upstream master has the same order; `c771f1735c` fixed it only in the periodic timer callback. It was found in review, not observed.
 
-`patches/runeon/0200` (order 230, downstream, approved by the maintainer on 2026-11-19) makes both methods swap the clock pointer under the renderer lock and call the clock outside it. A bind lock taken only by these two methods keeps binding and unbinding serialized. Lock order: bind lock, clock lock, renderer lock. Its test checks from another thread that the time source answers while the renderer is inside each clock call.
+`patches/runeon/0200` (order 230, downstream) makes both methods swap the clock pointer under the renderer lock and call the clock outside it. A bind lock taken only by these two methods keeps binding and unbinding serialized. Lock order: bind lock, clock lock, renderer lock. Its test checks from another thread that the time source answers while the renderer is inside each clock call.
 
 ### Validation
 
@@ -1432,7 +1432,7 @@ The clock calls `GetCorrelatedTime()`, and the time source's state sink, while h
 
 ## Topology loader: converter output types inherit upstream attributes
 
-Patch set `cx26.3-wine11.0-runeon.40` adds `patches/upstream/0201` (WineHQ `8db38ea190`, wine-11.7, adapted) and its test `patches/runeon/0202` after `0200`, and the downstream audio renderer fix `patches/runeon/0203` for the same title (see the last subsection). Status: the maintainer approved each individually on 2026-11-20. `mf` is not in the module lists that allow behaviour fixes without one, and these are playback failures, not crashes, leaks or hangs.
+Patch set `cx26.3-wine11.0-runeon.40` adds `patches/upstream/0201` (WineHQ `8db38ea190`, wine-11.7, adapted) and its test `patches/runeon/0202` after `0200`, and the downstream audio renderer fix `patches/runeon/0203` for the same title (see the last subsection). Each is carried individually: `mf` is not in the module lists that allow behaviour fixes without one, and these are playback failures, not crashes, leaks or hangs.
 
 ### Defect
 
@@ -1505,7 +1505,7 @@ Patch set `cx26.3-wine11.0-runeon.40` adds `patches/upstream/0201` (WineHQ `8db3
 
 ## Graphics route for D3DMetal with MetalFX
 
-Patch set `cx26.3-wine11.0-runeon.41` adds `patches/runeon/0204` after `0203`. Status: the maintainer approved it individually on 2026-11-22 as an extension of the per-process graphics route (`0109`, `0113`). It is an ABI-sensitive `ntdll` change, opt-in through the route table and the launcher's variables.
+Patch set `cx26.3-wine11.0-runeon.41` adds `patches/runeon/0204` after `0203`. It extends the per-process graphics route (`0109`, `0113`). It is an ABI-sensitive `ntdll` change, opt-in through the route table and the launcher's variables.
 
 ### Need
 
@@ -1536,7 +1536,7 @@ Patch set `cx26.3-wine11.0-runeon.41` adds `patches/runeon/0204` after `0203`. S
 
 ## Graphics route for DXMT with MetalFX
 
-Patch set `cx26.3-wine11.0-runeon.41` adds `patches/runeon/0205` after `0204`. Status: the maintainer approved it individually on 2026-11-22 as an extension of `0204`. It is an ABI-sensitive `ntdll` change, opt-in through the route table and the launcher's variable.
+Patch set `cx26.3-wine11.0-runeon.41` adds `patches/runeon/0205` after `0204`. It extends `0204`. It is an ABI-sensitive `ntdll` change, opt-in through the route table and the launcher's variable.
 
 ### Need
 
@@ -1570,7 +1570,7 @@ Patch set `cx26.3-wine11.0-runeon.41` adds `patches/runeon/0205` after `0204`. S
 
 ## NGX file isolation for graphics routes
 
-Patch set `cx26.3-wine11.0-runeon.41` adds `patches/runeon/0206` after `0205`. Status: the maintainer approved it individually for `ntdll` on 2026-11-24, for this patch only; it is not a precedent. It is an ABI-sensitive `ntdll` change, opt-in through the launcher's variables.
+Patch set `cx26.3-wine11.0-runeon.41` adds `patches/runeon/0206` after `0205`. It is carried individually and is not a precedent. It is an ABI-sensitive `ntdll` change, opt-in through the launcher's variables.
 
 ### Need
 
@@ -1599,7 +1599,7 @@ Patch set `cx26.3-wine11.0-runeon.41` adds `patches/runeon/0206` after `0205`. S
 
 ## mmdevapi device watch start and builtin code fault logging
 
-Patch set `cx26.3-wine11.0-runeon.42` adds `patches/runeon/0207` and `0208` after `0206`. Status: the maintainer approved the implementation of both individually on 2026-11-24, `0208` for `ntdll` and both without an opt-in; this is not a precedent. Both are in the complete `.42` build that ships in a released runtime.
+Patch set `cx26.3-wine11.0-runeon.42` adds `patches/runeon/0207` and `0208` after `0206`. Both are carried individually without an opt-in, `0208` in `ntdll`; this is not a precedent. Both are in the complete `.42` build that ships in a released runtime.
 
 ### Need
 
@@ -1626,7 +1626,7 @@ Patch set `cx26.3-wine11.0-runeon.42` adds `patches/runeon/0207` and `0208` afte
 
 ## Distant relative timer due times
 
-Patch set `cx26.3-wine11.0-runeon.42` adds `patches/runeon/0209` after `0208`. It changes `server`, which is ABI-sensitive, and is not opt-in, so it needed the maintainer's individual approval, given on 2026-11-25. It is in the complete `.42` build that ships in a released runtime.
+Patch set `cx26.3-wine11.0-runeon.42` adds `patches/runeon/0209` after `0208`. It changes `server`, which is ABI-sensitive, and is not opt-in; it is carried individually. It is in the complete `.42` build that ships in a released runtime.
 
 ### Need
 
@@ -1655,7 +1655,7 @@ Patch set `cx26.3-wine11.0-runeon.42` adds `patches/runeon/0209` after `0208`. I
 
 ## TCP connection table read once per socket
 
-Patch set `cx26.3-wine11.0-runeon.43` is `.42` plus `patches/runeon/0210` and `0211`. `0210` changes `server` and `0211` the Unix side of nsiproxy, both ABI-sensitive, and neither is opt-in, so each needed the maintainer's individual approval, given on 2026-11-28. Both were built and run before release; see Validation.
+Patch set `cx26.3-wine11.0-runeon.43` is `.42` plus `patches/runeon/0210` and `0211`. `0210` changes `server` and `0211` the Unix side of nsiproxy, both ABI-sensitive, and neither is opt-in; each is carried individually. Both were built and run before release; see Validation.
 
 ### Need
 
@@ -1705,7 +1705,7 @@ Patch set `cx26.3-wine11.0-runeon.43` is `.42` plus `patches/runeon/0210` and `0
 
 ## Regular file transfers of 2 GiB and more
 
-Patch set `cx26.3-wine11.0-runeon.44` is `.43` plus `patches/runeon/0213`. It changes the Unix side of `ntdll`, which is ABI-sensitive, and is not opt-in, so it needed the maintainer's individual approval, given on 2026-11-29 as a minimal control-flow alignment with the documented Windows interface. The approval covers this patch alone. It is in the complete `.44` build; see Validation.
+Patch set `cx26.3-wine11.0-runeon.44` is `.43` plus `patches/runeon/0213`. It changes the Unix side of `ntdll`, which is ABI-sensitive, and is not opt-in; it is carried individually as a minimal control-flow alignment with the documented Windows interface. It is in the complete `.44` build; see Validation.
 
 ### Need
 
@@ -1745,7 +1745,7 @@ Patch set `cx26.3-wine11.0-runeon.44` is `.43` plus `patches/runeon/0213`. It ch
 
 ## Metal shader cache directory per program
 
-Patch set `cx26.3-wine11.0-runeon.44` also adds `patches/runeon/0214` after `0213`. It is a downstream change, not a WineHQ commit. It changes the Unix side of `ntdll`, which is ABI-sensitive; the maintainer approved it individually on 2026-11-29. The approval covers this patch alone and is no precedent. It is in the complete `.44` build; see Validation.
+Patch set `cx26.3-wine11.0-runeon.44` also adds `patches/runeon/0214` after `0213`. It is a downstream change, not a WineHQ commit. It changes the Unix side of `ntdll`, which is ABI-sensitive. It is carried individually and is no precedent. It is in the complete `.44` build; see Validation.
 
 ### Need
 
@@ -1807,7 +1807,7 @@ Patch set `cx26.3-wine11.0-runeon.44` also adds `patches/runeon/0214` after `021
 
 ## Opt-in policies after MacGameFix
 
-Patch set `cx26.3-wine11.0-runeon.45` adds `patches/runeon/0215`, `0216` and `0217` after `0214`. They are downstream changes, not WineHQ commits. Each is off unless `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon` holds its DWORD value 1; any other value or a failed lookup keeps the `.44` code path. None identifies a program. The maintainer approved their development on 2026-11-30; `0216` changes `ntdll`, which is ABI-sensitive. They are in the complete `.45` build (tag on `0b44983`) behind a released runtime; see Validation.
+Patch set `cx26.3-wine11.0-runeon.45` adds `patches/runeon/0215`, `0216` and `0217` after `0214`. They are downstream changes, not WineHQ commits. Each is off unless `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon` holds its DWORD value 1; any other value or a failed lookup keeps the `.44` code path. None identifies a program. `0216` changes `ntdll`, which is ABI-sensitive. They are in the complete `.45` build (tag on `0b44983`) behind a released runtime; see Validation.
 
 Each keeps a fixed string in its built module so a launcher can tell a build supports the policy: `runeon-dxgi-wide-display-modes-1` in `runeondxgi.dll`, `runeon-dual-stack-ipv4-options-1` in the Unix `ntdll.so`, `runeon-media-source-2d-buffers-1` in `winegstreamer.dll`.
 
@@ -1872,7 +1872,7 @@ Candidate patch set `cx26.3-wine11.0-runeon.46` adds `patches/upstream/0219-wine
 All 301 commits of `wine-11.22..wine-11.23` were reviewed with the rules of the [previous sweep](#backports-11.22-sweep), against a tree made of the pinned CrossOver archive plus patches `0001`–`0217`:
 
 - 48 commits change only tests.
-- 139 commits change only `ntdll`, `server`, `win32u`, `winemac.drv`, `wow64`, the loader, `include`, the build tools, fonts, translations or the X11, Wayland and Android drivers. Most are feature work: ARM64 extended context and XState, the ARM64 macOS app bundle, signing and x18 handling, delayed page protection tables, DPI scale refactoring, window styles in shared memory, remote OpenGL swapchains, D3DKMT fd metadata and the winemac.drv focus and key repeat moves to wineserver. Each was read; three small fixes are taken under the Windows-behaviour exception and two with the maintainer's individual approval (below).
+- 139 commits change only `ntdll`, `server`, `win32u`, `winemac.drv`, `wow64`, the loader, `include`, the build tools, fonts, translations or the X11, Wayland and Android drivers. Most are feature work: ARM64 extended context and XState, the ARM64 macOS app bundle, signing and x18 handling, delayed page protection tables, DPI scale refactoring, window styles in shared memory, remote OpenGL swapchains, D3DKMT fd metadata and the winemac.drv focus and key repeat moves to wineserver. Each was read; three small fixes are taken under the Windows-behaviour exception and two individually (below).
 - Of the 114 user-mode commits, counting `668d6284d1` in the bundled libldap that `wldap32` is built from, the sweep takes crash, memory-safety, leak, hang and error-path fixes in DLLs that Steam, launchers, installers or games load, and one dinput fix under the input rule.
 
 `673e09be71` (ntdll) is in this range and has been carried in `0187` since `.38`.
@@ -1909,7 +1909,7 @@ Follow-up check, master up to `26df2000ed` (2026-12-01):
 | win32u | `e93c13bec0` | The icon bitmaps passed to the driver's `SetWindowIcons` were never freed by drivers that do not take them, `winemac.drv` included, so every icon change leaked GDI objects; `winex11.drv` drops its own frees. |
 | ntdll | `77f392c000` | The WoW64 control message translation copied the 64-bit message length as the payload size, reading past each 64-bit message and rejecting control data that fits the 32-bit buffer. |
 
-`7e6e4d3709` (wow64) and `71a073df52` (server) were approved individually by the maintainer on 2026-12-03; neither has a CrossOver or Runeon change within 30 lines, and the approval covers these two commits only. `ae5f898045`, `e93c13bec0` and `77f392c000` are carried under the Windows-behaviour exception for `ntdll`, `win32u` and `server`: each applies without fuzz, its hunks are in code that matches `wine-11.0` with no CrossOver or Runeon change within 30 lines, and none changes a protocol, unix-call table, export or shared structure. The added lines use only functions and fields present in the base.
+`7e6e4d3709` (wow64) and `71a073df52` (server) are carried individually; neither has a CrossOver or Runeon change within 30 lines, and this covers these two commits only. `ae5f898045`, `e93c13bec0` and `77f392c000` are carried under the Windows-behaviour exception for `ntdll`, `win32u` and `server`: each applies without fuzz, its hunks are in code that matches `wine-11.0` with no CrossOver or Runeon change within 30 lines, and none changes a protocol, unix-call table, export or shared structure. The added lines use only functions and fields present in the base.
 
 ### Left out after review
 
@@ -1939,18 +1939,18 @@ Apart from the five taken, these were left out:
 | `9d639791ac`, `dedead43f2` | ntdll | W^X workarounds and limiting the Rosetta write-fault workaround to x86_64: no effect on x86_64 under Rosetta. |
 | `53ba24da06`, `48d67d3367` | ntdll | `NtYieldExecution()` through `swtch()` on macOS and fewer yields in `NtDelayExecution()`: scheduling changes, not defect fixes. |
 | `c18b7b410b`, `258e93697d`, `e34136a617`, `5c5aaf291b`, `a79470449d`, `37b692abc7`, `d87fb2f52e` | ntdll, server | Do not apply, or are features: token SID packing, `int 0x2e`, ECN and TOS options, serial baud rates, DLL relocation mitigations. |
-| `7f5ecb9561` | win32u | Deferred by maintainer decision 2026-12-03. A thread ignores a foreground loss once it has the foreground back: a focus behaviour change from the winemac.drv focus series, next to the `0145`, `0179` and `0181` hunks in `message.c`. To be re-evaluated with a reproduced user-visible focus problem and a targeted check. |
+| `7f5ecb9561` | win32u | Deferred. A thread ignores a foreground loss once it has the foreground back: a focus behaviour change from the winemac.drv focus series, next to the `0145`, `0179` and `0181` hunks in `message.c`. To be re-evaluated with a reproduced user-visible focus problem and a targeted check. |
 | `f90e1febde`, `a59aa45024`, `69ec7062df`, `0bf110f8cd`, `e2142035bc`, `c053869a6f`, `48bbc671d4`, `ca023cc7b0` | win32u | Display mode, OpenGL framebuffer and D3DKMT interop changes that do not apply: they build on post-11.0 code. |
-| `c9afae1540` | win32u | Deferred by maintainer decision 2026-12-03. An empty clip region is passed to the window surface as one empty rectangle instead of none: a drawing behaviour change in the window surface clipping that CrossOver extends, not a crash. To be re-evaluated with a reproduced user-visible problem and a targeted check. |
+| `c9afae1540` | win32u | Deferred. An empty clip region is passed to the window surface as one empty rectangle instead of none: a drawing behaviour change in the window surface clipping that CrossOver extends, not a crash. To be re-evaluated with a reproduced user-visible problem and a targeted check. |
 | `b1090a3e3b`, `b14b7782b2` | winemac.drv | Fix the display mode emulation backing size and the view selection order of the post-11.0 OpenGL client surface code (Wine-Bug 60736); the base selects views through its own `make_context_current()` with the client rect. |
 | `9df43df01b`, `8ab94a97e6`, `7500e105b1`, `caded8fea7` | winemac.drv | Move key repeat and focus events to wineserver: features. |
 | `433ffc868d`, `0a6a0dcb02`, `0e367b9393` | ntdll, server | `433ffc868d` changes the Mach message that sends the task port to wineserver (a protocol change) and does not apply; the other two correct return types without a stated defect. |
 | `c18d47f2ba` | server | Sets the user SID as owner of the admin token, as Windows does. A Windows-alignment change to token defaults with no reported crash or failure in Steam, launchers or games; not taken. |
 | `1e722e8d7e`, `d19584777d`, window style helpers | server | Fix `8bc4cedf9d` or build on server window style and DPI work the base does not carry. |
 
-`e99b39490d` (wined3d, graphics rule) is deferred by maintainer decision 2026-12-03. It makes `texture2d_blt_fbo()` set `GL_FRAMEBUFFER_SRGB` explicitly: off, except for a multisample resolve to an sRGB format. It applies and is a graphics-correctness candidate, but it changes the colours of FBO blits that currently inherit the sRGB state, and needs verification of sRGB resolves and blits on macOS OpenGL (its `test_multisample_resolve()` changes in `d3d10core` and `d3d11` are a starting point). It will be re-evaluated with a reproduced user-visible sRGB problem and a targeted check.
+`e99b39490d` (wined3d, graphics rule) is deferred. It makes `texture2d_blt_fbo()` set `GL_FRAMEBUFFER_SRGB` explicitly: off, except for a multisample resolve to an sRGB format. It applies and is a graphics-correctness candidate, but it changes the colours of FBO blits that currently inherit the sRGB state, and needs verification of sRGB resolves and blits on macOS OpenGL (its `test_multisample_resolve()` changes in `d3d10core` and `d3d11` are a starting point). It will be re-evaluated with a reproduced user-visible sRGB problem and a targeted check.
 
-The 61 master commits after `wine-11.23` up to `26df2000ed` were checked for macOS fixes; they will be swept with `wine-11.24`. None is taken: `c0acaa9bf1` checks exec mappings in wineserver with `mprotect()` instead of a `PROT_EXEC` `mmap()`, which macOS refuses, but it is in `server` and needs individual approval; the Mach port series (`c1b64b95ae`, `50e6ad5e73`, `e518e4a5f7`, `b6e937d6fc`, `ab138e8d8b`, `9b6b277d55`, `a4dc2f2156`) changes the wineserver protocol, and `97ef6847c6` and `cb34d5d2d9` are winemac.drv input features.
+The 61 master commits after `wine-11.23` up to `26df2000ed` were checked for macOS fixes; they will be swept with `wine-11.24`. None is taken: `c0acaa9bf1` checks exec mappings in wineserver with `mprotect()` instead of a `PROT_EXEC` `mmap()`, which macOS refuses, but it is in `server` and needs an individual decision; the Mach port series (`c1b64b95ae`, `50e6ad5e73`, `e518e4a5f7`, `b6e937d6fc`, `ab138e8d8b`, `9b6b277d55`, `a4dc2f2156`) changes the wineserver protocol, and `97ef6847c6` and `cb34d5d2d9` are winemac.drv input features.
 
 ### Validation
 
@@ -1982,7 +1982,7 @@ The 61 master commits after `wine-11.23` up to `26df2000ed` were checked for mac
 
 ## Runeon policies looked up by image path
 
-Patch set `cx26.3-wine11.0-runeon.47` adds `patches/runeon/0221` after `0220`. It is a downstream change, not a WineHQ commit. It changes the Unix sides of `ntdll` and `win32u`, which are ABI-sensitive; the maintainer approved the design for development on 2026-12-05 and the patch for release on 2026-12-06. The approval covers this patch alone and is no precedent.
+Patch set `cx26.3-wine11.0-runeon.47` adds `patches/runeon/0221` after `0220`. It is a downstream change, not a WineHQ commit. It changes the Unix sides of `ntdll` and `win32u`, which are ABI-sensitive. It is carried individually and is no precedent.
 
 ### Need
 
@@ -2026,7 +2026,7 @@ Patch set `cx26.3-wine11.0-runeon.47` adds `patches/runeon/0221` after `0220`. I
 
 ## Built-in IME returns success from WM_IME_CONTROL
 
-Patch set `cx26.3-wine11.0-runeon.48` adds `patches/runeon/0222` after `0221`. It is Proton commit [`486f317d32b5`](https://github.com/ValveSoftware/wine/commit/486f317d32b581bf761af885fca49cd607364536) (Rémi Bernon, 2023-08-08, CW-Bug-Id #22569), backported unchanged. `imm32` is not ABI-sensitive; the patch takes effect without an opt-in, which the maintainer approved individually on 2026-12-07. The approval covers this patch alone and is no precedent.
+Patch set `cx26.3-wine11.0-runeon.48` adds `patches/runeon/0222` after `0221`. It is Proton commit [`486f317d32b5`](https://github.com/ValveSoftware/wine/commit/486f317d32b581bf761af885fca49cd607364536) (Rémi Bernon, 2023-08-08, CW-Bug-Id #22569), backported unchanged. `imm32` is not ABI-sensitive; the patch takes effect without an opt-in and is no precedent.
 
 ### Defect reproduced on the base
 
@@ -2063,7 +2063,7 @@ Patch set `cx26.3-wine11.0-runeon.48` adds `patches/runeon/0222` after `0221`. I
 
 ## MoltenVK vertex attributes from a buffer
 
-Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0223` after `0222`. It is a downstream change, not a WineHQ commit. It changes the Unix side of `ntdll`, which is ABI-sensitive. The maintainer approved it individually on 2026-12-11; the approval covers this patch only and is no precedent.
+Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0223` after `0222`. It is a downstream change, not a WineHQ commit. It changes the Unix side of `ntdll`, which is ABI-sensitive. It is carried individually and is no precedent.
 
 ### Need
 
@@ -2096,7 +2096,7 @@ Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0223` after `0222`. I
 
 ## Graphics route for D3DMetal with Steam client imports
 
-Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0224` after `0223`. It extends the per-process graphics route (`0109`) the way `0204` and `0205` did. It is an ABI-sensitive `ntdll` change, opt-in through the route table and the launcher's variable. The maintainer approved it individually on 2026-12-11; the approval covers this patch only and is no precedent.
+Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0224` after `0223`. It extends the per-process graphics route (`0109`) the way `0204` and `0205` did. It is an ABI-sensitive `ntdll` change, opt-in through the route table and the launcher's variable. It is carried individually and is no precedent.
 
 ### Need
 
