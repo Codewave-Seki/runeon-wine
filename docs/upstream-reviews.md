@@ -2063,7 +2063,7 @@ Patch set `cx26.3-wine11.0-runeon.48` adds `patches/runeon/0222` after `0221`. I
 
 ## MoltenVK vertex attributes from a buffer
 
-Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0223` after `0222`. It is a downstream change, not a WineHQ commit. It changes the Unix side of `ntdll`, which is ABI-sensitive; it needs the maintainer's individual approval, which is pending. An approval would cover this patch alone and be no precedent.
+Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0223` after `0222`. It is a downstream change, not a WineHQ commit. It changes the Unix side of `ntdll`, which is ABI-sensitive. The maintainer approved it individually on 2026-12-11; the approval covers this patch only and is no precedent.
 
 ### Need
 
@@ -2089,7 +2089,8 @@ Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0223` after `0222`. I
 
 - `scripts/static-check.sh` and `scripts/integration-check.sh` show that the series applies without fuzz.
 - The function, compiled alone with a stub policy reader, set, kept and dropped the variables as described for policy on and off, a child with and without its own policy, and a caller value. That compile is not the Wine build.
-- Not yet done: a complete i386/x86_64 WoW64 build, the marker in the built `x86_64-unix/ntdll.so`, and a probe of the variable on the Unix side with the policy on (both lookups), off, another value, a caller value, and a child without the policy.
+- A complete i386/x86_64 WoW64 build of the series has the marker in `x86_64-unix/ntdll.so`.
+- Not yet done: a probe of the variable on the Unix side with the policy on (both lookups), off, another value, a caller value, and a child without the policy.
 
 <a id="graphics-route-d3dmetal-steam"></a>
 
@@ -2110,11 +2111,12 @@ Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0224` after `0223`. I
 - No load order or environment change. As on every route other than the two MetalFX ones, inherited MetalFX variables are dropped and the `0206` NGX file rules apply.
 - The variable alone also enables the route table, as each backend directory does.
 - The table format is unchanged. Older builds skip the unknown id as a malformed entry; the program gets the `d3dmetal` default.
-- Capability marker: `runeon-graphics-routes-d3dmetal-steam-1`, kept in a TRACE format string logged once for a routed process.
+- Marker: `runeon-graphics-routes-d3dmetal-steam-1`, kept in a TRACE format string logged once for a routed process.
 - Nothing is keyed on a program; the launcher chooses the directories and fills them.
 
 ### Validation
 
 - `scripts/static-check.sh` and `scripts/integration-check.sh` show that the series applies without fuzz.
 - `tests/graphics-route-check.py` compiles the patched route code. It checks the routed directory, that nothing else is added, the fallback for a relative, empty or missing directory, overlap, malformed ids, that the variable alone enables the table, and the marker. Against the tree before `0224` it checks that the id is skipped.
-- Not yet done: a complete i386/x86_64 WoW64 build, the marker in the built `x86_64-unix/ntdll.so`, and a program on this route loading the variant from its directory while another program in the same session keeps plain `d3dmetal`.
+- A complete i386/x86_64 WoW64 build of the series has the marker in `x86_64-unix/ntdll.so`.
+- Not yet done: a program on this route loading the variant from its directory while another program in the same session keeps plain `d3dmetal`.

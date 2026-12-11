@@ -28,7 +28,7 @@ falls back to the d3dmetal default there.
 The string "runeon-graphics-routes-d3dmetal-steam-1" is kept in the
 built module, through a TRACE format string logged once for a process
 on this route, so a launcher can tell that this route is understood
-before publishing it.
+before using it.
 
 --- a/dlls/ntdll/unix/loadorder.c
 +++ b/dlls/ntdll/unix/loadorder.c
