@@ -8,6 +8,7 @@ Conventions for working in this public repository, complete on their own: they a
 - Find the newest patch set under `patchsets/` and check whether it is tagged (`git tag -l` and `release-manifests/`). Tagged patch sets are frozen; new work goes into a new, untagged patch-set ID.
 - For a backport, read the latest section of `docs/upstream-reviews.md` and follow the same rules.
 - If a request conflicts with these rules, stop and ask the maintainer before doing anything.
+- Enable the commit message hook once per clone: `git config core.hooksPath .githooks`.
 
 ## 1. Public repository boundary
 
@@ -32,6 +33,7 @@ Write every commit, patch, manifest entry, Release note and document in English,
 | `tests/` | Probes and function-level checks shipped in the bundles |
 | `docs/upstream-reviews.md`, `docs/patch-notes.md` | Upstream review records and existing patch design notes, English only |
 | `scripts/` | Bash tools; all load `scripts/common.sh` |
+| `.githooks/commit-msg` | Rejects commit messages that are not English or that name product internals |
 
 Scripts use the newest patch set unless `RUNEON_WINE_PATCHSET_DEFINITION=patchsets/<id>` selects another. CI runs the static check for every patch set and the integration check for the newest.
 

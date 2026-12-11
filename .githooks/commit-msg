@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Rejects commit messages that are not English or that name product internals.
+# Enable once per clone: git config core.hooksPath .githooks
+set -euo pipefail
+msg="$(grep -v '^#' "$1")"
+if printf '%s' "$msg" | perl -CSD -ne '$found ||= /\p{Han}|\p{Hiragana}|\p{Katakana}/; END { exit($found ? 0 : 1) }'; then
+  printf 'error: commit messages in this repository are written in English\n' >&2
+  exit 1
+fi
+# Release channels, task numbers, App builds and approval records stay out of this public history.
+if printf '%s' "$msg" | grep -q -E '(^|[^[:alnum:]])(Dev|Production|staging|T[0-9]{3,4})([^[:alnum:]]|$)|[0-9]+\.[0-9]+ \([0-9]+\)|[Aa]pprov'; then
+  printf 'error: commit messages must not name release channels, internal task numbers, App builds or approvals\n' >&2
+  exit 1
+fi
