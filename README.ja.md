@@ -10,7 +10,7 @@ Runeon Wine は、Runeon の Steam Baseline runtime のソースを公開で管�
 
 - CodeWeavers ソース：`crossover-sources-26.3.0.tar.gz`、Wine `11.0`。[`base/crossover-26.3-wine-11.0.json`](base/crossover-26.3-wine-11.0.json) で固定
 <!-- release-facts:current-patch-set -->
-- 現在の正式ソース：[`cx26.3-wine11.0-runeon.49`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.49)。定義は [`patchsets/cx26.3-wine11.0-runeon.49`](patchsets/cx26.3-wine11.0-runeon.49/manifest.json)
+- 現在の正式ソース：[`cx26.3-wine11.0-runeon.50`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.50)。定義は [`patchsets/cx26.3-wine11.0-runeon.50`](patchsets/cx26.3-wine11.0-runeon.50/manifest.json)
 - 上流のレビュー範囲：完全な監査は `wine-11.15` まで、絞り込みスイープは `wine-11.23` まで。[MAINTENANCE.md](MAINTENANCE.md#review-records) を参照
 
 ## リポジトリ構成
@@ -59,7 +59,8 @@ scripts/build-patchset-bundle.sh dist
 
 | パッチセット | 状態 | 説明 |
 |---|---|---|
-| [`.49`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.49) | 正式版、latest | 現行版 |
+| [`.50`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.50) | 正式版、latest | 現行版 |
+| [`.49`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.49) | 正式版 | `.50` で置き換え済み |
 | [`.48`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.48) | 正式版 | `.49` で置き換え済み |
 | [`.47`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.47) | 正式版 | `.48` で置き換え済み |
 | [`.46`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.46) | 正式版 | `.47` で置き換え済み |
