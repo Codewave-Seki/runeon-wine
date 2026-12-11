@@ -1,0 +1,200 @@
+From: Runeon contributors
+Subject: [PATCH] webauthn: Add a module that reports no authenticator.
+
+Windows ships webauthn.dll in every installation. Without a usable
+authenticator it reports no user-verifying platform authenticator, and an
+operation ends with NTE_USER_CANCELLED, which WebAuthNGetErrorName() maps
+to NotAllowedError; a web page then offers another sign-in method.
+
+Wine has no webauthn.dll. Chromium-based browsers load it dynamically and,
+when it is missing, use their own FIDO flow, which shows no UI in an
+embedded CEF browser, so the request never settles and the page never
+offers another method.
+
+This adds a PE-only builtin that gives exactly the Windows answers for
+that case. API version 1 is reported, so callers use no newer entry
+point. It identifies no process and has no configuration. Real passkey
+and security key support is not provided.
+
+--- a/configure.ac
++++ b/configure.ac
+@@ -3301,6 +3301,7 @@ WINE_CONFIG_MAKEFILE(dlls/wbemdisp/tests)
+ WINE_CONFIG_MAKEFILE(dlls/wbemprox)
+ WINE_CONFIG_MAKEFILE(dlls/wbemprox/tests)
+ WINE_CONFIG_MAKEFILE(dlls/wdscore)
++WINE_CONFIG_MAKEFILE(dlls/webauthn)
+ WINE_CONFIG_MAKEFILE(dlls/webservices)
+ WINE_CONFIG_MAKEFILE(dlls/webservices/tests)
+ WINE_CONFIG_MAKEFILE(dlls/websocket)
+--- a/configure
++++ b/configure
+@@ -1498,6 +1498,7 @@ enable_w32skrnl
+ enable_wbemdisp
+ enable_wbemprox
+ enable_wdscore
++enable_webauthn
+ enable_webservices
+ enable_websocket
+ enable_wer
+@@ -23304,6 +23305,7 @@ wine_fn_config_makefile dlls/wbemdisp/tests enable_tests
+ wine_fn_config_makefile dlls/wbemprox enable_wbemprox
+ wine_fn_config_makefile dlls/wbemprox/tests enable_tests
+ wine_fn_config_makefile dlls/wdscore enable_wdscore
++wine_fn_config_makefile dlls/webauthn enable_webauthn
+ wine_fn_config_makefile dlls/webservices enable_webservices
+ wine_fn_config_makefile dlls/webservices/tests enable_tests
+ wine_fn_config_makefile dlls/websocket enable_websocket
+--- /dev/null
++++ b/dlls/webauthn/Makefile.in
+@@ -0,0 +1,4 @@
++MODULE    = webauthn.dll
++
++SOURCES = \
++	main.c
+--- /dev/null
++++ b/dlls/webauthn/webauthn.spec
+@@ -0,0 +1,10 @@
++@ stdcall WebAuthNAuthenticatorGetAssertion(ptr wstr ptr ptr ptr)
++@ stdcall WebAuthNAuthenticatorMakeCredential(ptr ptr ptr ptr ptr ptr ptr)
++@ stdcall WebAuthNCancelCurrentOperation(ptr)
++@ stdcall WebAuthNFreeAssertion(ptr)
++@ stdcall WebAuthNFreeCredentialAttestation(ptr)
++@ stdcall WebAuthNGetApiVersionNumber()
++@ stdcall WebAuthNGetCancellationId(ptr)
++@ stdcall WebAuthNGetErrorName(long)
++@ stdcall WebAuthNGetW3CExceptionDOMError(long)
++@ stdcall WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable(ptr)
+--- /dev/null
++++ b/dlls/webauthn/main.c
+@@ -0,0 +1,131 @@
++/*
++ * Web Authentication API
++ *
++ * Copyright 2026 Runeon contributors
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/*
++ * There is no authenticator behind this module. It answers as Windows does
++ * when none is usable: no platform authenticator, and every operation ends
++ * as if the user cancelled it, so a web page falls back to another sign-in
++ * method instead of waiting for an authenticator that never answers.
++ */
++
++#include <stdarg.h>
++#include <string.h>
++
++#include "windef.h"
++#include "winbase.h"
++#include "winerror.h"
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(webauthn);
++
++/* Callers use newer entry points only when the version is higher. */
++#define WEBAUTHN_API_VERSION_1 1
++
++DWORD WINAPI WebAuthNGetApiVersionNumber(void)
++{
++    TRACE("\n");
++    return WEBAUTHN_API_VERSION_1;
++}
++
++HRESULT WINAPI WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable(BOOL *available)
++{
++    TRACE("(%p)\n", available);
++
++    if (!available) return E_INVALIDARG;
++    *available = FALSE;
++    return S_OK;
++}
++
++HRESULT WINAPI WebAuthNAuthenticatorMakeCredential(HWND hwnd, const void *rp, const void *user,
++        const void *params, const void *client_data, const void *options, void **attestation)
++{
++    TRACE("(%p, %p, %p, %p, %p, %p, %p)\n", hwnd, rp, user, params, client_data, options, attestation);
++
++    if (attestation) *attestation = NULL;
++    return NTE_USER_CANCELLED;
++}
++
++HRESULT WINAPI WebAuthNAuthenticatorGetAssertion(HWND hwnd, const WCHAR *rp_id, const void *client_data,
++        const void *options, void **assertion)
++{
++    TRACE("(%p, %s, %p, %p, %p)\n", hwnd, debugstr_w(rp_id), client_data, options, assertion);
++
++    if (assertion) *assertion = NULL;
++    return NTE_USER_CANCELLED;
++}
++
++void WINAPI WebAuthNFreeCredentialAttestation(void *attestation)
++{
++    TRACE("(%p)\n", attestation);
++}
++
++void WINAPI WebAuthNFreeAssertion(void *assertion)
++{
++    TRACE("(%p)\n", assertion);
++}
++
++HRESULT WINAPI WebAuthNGetCancellationId(GUID *id)
++{
++    TRACE("(%p)\n", id);
++
++    if (!id) return E_INVALIDARG;
++    memset(id, 0, sizeof(*id));
++    return S_OK;
++}
++
++HRESULT WINAPI WebAuthNCancelCurrentOperation(const GUID *id)
++{
++    TRACE("(%p)\n", id);
++    return S_OK;
++}
++
++/* The mapping documented in the Windows SDK webauthn.h. */
++const WCHAR * WINAPI WebAuthNGetErrorName(HRESULT hr)
++{
++    TRACE("(%#lx)\n", hr);
++
++    switch (hr)
++    {
++    case S_OK:
++        return L"Success";
++    case NTE_EXISTS:
++        return L"InvalidStateError";
++    case __HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED):
++    case NTE_NOT_SUPPORTED:
++    case NTE_TOKEN_KEYSET_STORAGE_FULL:
++        return L"ConstraintError";
++    case NTE_INVALID_PARAMETER:
++        return L"NotSupportedError";
++    case NTE_DEVICE_NOT_FOUND:
++    case NTE_NOT_FOUND:
++    case __HRESULT_FROM_WIN32(ERROR_CANCELLED):
++    case NTE_USER_CANCELLED:
++    case __HRESULT_FROM_WIN32(ERROR_TIMEOUT):
++        return L"NotAllowedError";
++    default:
++        return L"UnknownError";
++    }
++}
++
++HRESULT WINAPI WebAuthNGetW3CExceptionDOMError(HRESULT hr)
++{
++    FIXME("(%#lx): semi-stub\n", hr);
++    return hr;
++}

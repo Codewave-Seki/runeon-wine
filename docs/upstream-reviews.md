@@ -2120,3 +2120,38 @@ Patch set `cx26.3-wine11.0-runeon.49` adds `patches/runeon/0224` after `0223`. I
 - `tests/graphics-route-check.py` compiles the patched route code. It checks the routed directory, that nothing else is added, the fallback for a relative, empty or missing directory, overlap, malformed ids, that the variable alone enables the table, and the marker. Against the tree before `0224` it checks that the id is skipped.
 - A complete i386/x86_64 WoW64 build of the series has the marker in `x86_64-unix/ntdll.so`.
 - Not yet done: a program on this route loading the variant from its directory while another program in the same session keeps plain `d3dmetal`.
+
+<a id="webauthn-no-authenticator"></a>
+
+## webauthn.dll without an authenticator
+
+Patch set `cx26.3-wine11.0-runeon.50` is `.49` plus `patches/runeon/0225`. It is a downstream change, not a WineHQ commit: WineHQ master (checked at `26df2000ed`) has neither `dlls/webauthn` nor `include/webauthn.h`. It adds a new PE-only module and changes no ABI-sensitive code. It takes effect without an opt-in; see `MAINTENANCE.md`.
+
+### Need
+
+- Windows provides `webauthn.dll` to every process. Without a usable authenticator it reports no user-verifying platform authenticator, and an operation ends with `NTE_USER_CANCELLED`, which `WebAuthNGetErrorName()` maps to `NotAllowedError`. A web page then offers another sign-in method.
+- Chromium loads `webauthn.dll` dynamically. Without it, it uses its own FIDO flow, which shows no UI in an embedded CEF browser, so a passkey request never settles and the page never offers another method.
+- Reproduced with a game's embedded CEF browser (Chromium 85) on a Microsoft account sign-in page: with a native DLL giving the answers below, a `webauthn.dll` trace showed `WebAuthNGetApiVersionNumber`, `WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable`, `WebAuthNAuthenticatorGetAssertion` and `WebAuthNGetErrorName` in that order, and the page offered another method.
+
+### Design
+
+- `WebAuthNGetApiVersionNumber()` returns 1. Callers use newer entry points only for higher versions.
+- `WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable()` reports `FALSE` and succeeds.
+- `WebAuthNAuthenticatorMakeCredential()` and `WebAuthNAuthenticatorGetAssertion()` set the result to NULL and return `NTE_USER_CANCELLED`.
+- The free functions accept NULL and do nothing. `WebAuthNGetCancellationId()` returns a zero GUID; `WebAuthNCancelCurrentOperation()` succeeds.
+- `WebAuthNGetErrorName()` follows the HRESULT table documented in the Windows SDK `webauthn.h`; any other value is `UnknownError`.
+- `WebAuthNGetW3CExceptionDOMError()` returns its argument with a FIXME; its Windows mapping is not documented.
+- No WebAuthn structure is declared: the module never reads its arguments, so it takes them as opaque pointers.
+- TRACE on the `webauthn` channel. No configuration, no process matching, no unix call, server request or shared structure. The only build-system change is the configure entry for the new module.
+
+### Limits
+
+- No real passkey or security key support.
+- Every process that loads `webauthn.dll`, including the Steam client's browser, now gets these answers instead of falling back to Chromium's own flow.
+
+### Validation
+
+- `scripts/static-check.sh` and `scripts/integration-check.sh` show that the series applies without fuzz.
+- `dlls/webauthn/main.c` compiles without warnings under `-Wall -Wextra -Wno-unused-parameter -Werror` with x86_64 and i686 MinGW against the patched headers. That is not the Wine build.
+- `tests/webauthn-probe.c` loads the module, resolves all ten exports and checks the answers above.
+- Not yet done: the complete i386/x86_64 WoW64 build and the probe on both runtimes in a fresh prefix.
