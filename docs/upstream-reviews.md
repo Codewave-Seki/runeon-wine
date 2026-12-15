@@ -2330,10 +2330,9 @@ Left out: everything else in the 12.0-rc2 tree, including the C++ build support 
 
 ### Validation
 
-- Done, with modules built from the identical tag tree (exported with `git archive`) using the configure, `make` and strip commands of the build script, but without its path-map flags: the launcher run and the probe above in a fresh prefix, and the missing-placeholder case. A build by the script records different `SHA256SUMS`, so the probe (the 13 exports and the time zone queries) is repeated on that build.
+- Done, with modules built from the identical tag tree (exported with `git archive`) using the configure, `make` and strip commands of the build script, but without its path-map flags: the launcher run and the probe above in a fresh prefix, and the missing-placeholder case. A build by the script records different `SHA256SUMS`, so the probe was repeated on that build.
+- Done, on a complete runtime build of the patch set, which built and installed the component from a clean work root: in a fresh prefix, placeholders in `system32` and `syswow64` identical to the builtins, and the probe on i386 and x86_64 (`icu.dll` loaded from `system32` as a builtin, the 13 exports present, time zone data 2022g, 634 time zone IDs, no error).
 - Planned, in order:
-  1. The build script on a clean work root, both architectures, and a complete runtime build of the patch set with the component.
-  2. A fresh prefix: placeholders in `system32` and `syswow64`, the probe on i386 and x86_64.
-  3. A prefix created by the previous patch set, with no ICU files: placeholders created by the update, then the probe.
-  4. The launcher: two consecutive cold starts.
-  5. Regression runs of other programs.
+  1. A prefix created by the previous patch set, with no ICU files: placeholders created by the update, then the probe.
+  2. The launcher: two consecutive cold starts.
+  3. Regression runs of other programs.
