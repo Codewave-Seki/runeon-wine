@@ -9,6 +9,7 @@ source "$script_dir/common.sh"
 [[ $# -eq 2 ]] || die "usage: $0 PATCHED_WINE_SOURCE_ROOT OUTPUT_DIRECTORY"
 source_root="$(cd "$1" && pwd)"
 output_dir="$2"
+work_root="${RUNEON_WINE_WORK_ROOT:-$repo_root/.work}"
 
 load_base_manifest
 require_release_tag_checkout_if_published
@@ -45,12 +46,29 @@ cp "$repo_root/LICENSE" "$bundle_root/LICENSE"
 cp "$series_file" "$bundle_root/series"
 cp "$repo_root"/*.md "$bundle_root/"
 
+# Components built from other pinned upstream sources ship that unmodified
+# archive; with base/, scripts/ and BUILDING.md it is their corresponding source.
+components_json='[]'
+while IFS= read -r relative_definition; do
+  [[ -n "$relative_definition" ]] || continue
+  component_archive="$(fetch_component_archive "$repo_root/$relative_definition" "$work_root")"
+  mkdir -p "$bundle_root/components"
+  cp "$component_archive" "$bundle_root/components/"
+  components_json="$(jq -c \
+    --arg definition "$relative_definition" \
+    --arg archive "components/$(basename "$component_archive")" \
+    --arg sha256 "$(sha256_file "$component_archive")" \
+    '. + [{definition: $definition, archive: $archive, sha256: $sha256}]' <<<"$components_json")"
+done < <(jq -r '.components[]?.definition' "$patch_manifest")
+
 jq -n \
   --arg baseId "$base_id" \
   --arg patchSetId "$patch_set_id" \
   --arg baseSourceUrl "$base_source_url" \
   --arg baseSourceSha256 "$base_archive_sha256" \
-  '{schemaVersion: 1, baseId: $baseId, patchSetId: $patchSetId, baseSourceUrl: $baseSourceUrl, baseSourceSha256: $baseSourceSha256}' \
+  --argjson components "$components_json" \
+  '{schemaVersion: 1, baseId: $baseId, patchSetId: $patchSetId, baseSourceUrl: $baseSourceUrl, baseSourceSha256: $baseSourceSha256}
+   + (if ($components | length) > 0 then {components: $components} else {} end)' \
   >"$bundle_root/SOURCE-MANIFEST.json"
 
 create_reproducible_tar_gz "$bundle_root" "$archive"

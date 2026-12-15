@@ -30,6 +30,16 @@ while IFS= read -r relative_patch || [[ -n "$relative_patch" ]]; do
     || die "patch SHA-256 mismatch: $relative_patch"
 done <<<"$series_paths"
 
+while IFS=$'\t' read -r component_id relative_definition relative_build; do
+  require_file "$repo_root/$relative_definition"
+  require_file "$repo_root/$relative_build"
+  jq -e --arg id "$component_id" '(.componentId == $id)
+    and (.sourceArchiveSha256 | test("^[0-9a-f]{64}$"))
+    and (.upstreamCommit | test("^[0-9a-f]{40}$"))
+    and (.modules | length > 0)' "$repo_root/$relative_definition" >/dev/null \
+    || die "invalid component definition or id mismatch: $relative_definition"
+done < <(jq -r '.components[]? | [.id, .definition, .build] | @tsv' "$patch_manifest")
+
 for shell_script in "$repo_root"/scripts/*.sh; do
   bash -n "$shell_script"
 done

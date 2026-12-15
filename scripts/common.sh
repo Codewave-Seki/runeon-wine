@@ -75,6 +75,34 @@ load_base_manifest() {
   bundle_timestamp="$(json_value "$base_manifest" '.bundleTimestamp')"
 }
 
+# Downloads, if needed, and verifies the upstream archive a component
+# definition under base/ pins, and prints its path.
+fetch_component_archive() {
+  local definition="$1"
+  local work_root="$2"
+  local url name expected archive actual
+
+  require_file "$definition"
+  url="$(json_value "$definition" '.sourceUrl')"
+  name="$(json_value "$definition" '.sourceArchiveName')"
+  expected="$(json_value "$definition" '.sourceArchiveSha256')"
+  case "$name" in
+    */*|.*|'') die "unsafe component archive name: $name" ;;
+  esac
+  archive="$work_root/downloads/$name"
+  mkdir -p "$work_root/downloads"
+  if [[ ! -f "$archive" ]]; then
+    require_command curl
+    printf 'downloading %s\n' "$url" >&2
+    curl --fail --location --connect-timeout 30 --speed-limit 1 --speed-time 30 --progress-bar "$url" -o "$archive.part"
+    mv "$archive.part" "$archive"
+  fi
+  actual="$(sha256_file "$archive")"
+  [[ "$actual" == "$expected" ]] \
+    || die "component archive SHA-256 mismatch for $name: expected $expected, got $actual"
+  printf '%s\n' "$archive"
+}
+
 require_release_tag_checkout_if_published() {
   local tag_commit head_commit
 

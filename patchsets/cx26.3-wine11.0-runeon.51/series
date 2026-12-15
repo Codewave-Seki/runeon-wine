@@ -208,5 +208,4 @@ patches/runeon/0223-ntdll-moltenvk-vertex-attributes-from-buffer.patch
 patches/runeon/0224-ntdll-graphics-route-d3dmetal-steam.patch
 patches/runeon/0225-webauthn-no-authenticator.patch
 patches/upstream/0226-wine-12.0-rc2-targeted-fixes.patch
-patches/upstream/0227-wine-11.21-ncrypt-ecdsa-p256.patch
 patches/runeon/0228-runeondxgi-driver-version-correction-off-switch.patch

@@ -42,13 +42,26 @@ SDL2 support is enabled: `configure` needs the SDL2 headers and records the `lib
 
 Dependency preparation, GStreamer, MoltenVK, SDL2, GnuTLS, the Rockstar-scoped D2D wrapper, Apple user-local overlays, signing, and runtime component packaging remain in the Runeon product repository.
 
+## 3a. Components built from other upstream sources
+
+A patch set may list `components` in its manifest: modules built from another pinned upstream source instead of from the patched base. `cx26.3-wine11.0-runeon.51` has one, the ICU modules of Wine 12.0-rc2 ([review](docs/upstream-reviews.md#icu-component)):
+
+```bash
+scripts/build-icu-component.sh --work-root "$PWD/.work" "$output_dir"
+```
+
+- The script downloads `wine-12.0-rc2.tar.xz` from WineHQ and accepts only the SHA-256 in `base/wine-12.0-rc2-icu.json`. The archive is not modified.
+- It needs `make`, `bison`, `flex` and MinGW-w64 with `g++` for i686 and x86_64. It builds only `dlls/icu`, `dlls/icuuc` and `dlls/icuin` and the Wine tools they need.
+- `$output_dir` must not exist or be empty. It receives `lib/wine/{i386,x86_64}-windows/{icu,icuuc,icuin}.dll`, `share/wine/nls/icudtl.dat`, the licence texts under `share/wine/licenses/wine-12.0-rc2-icu/` and `SHA256SUMS`. Add these files to the installed Wine tree of the patched base; they replace nothing, as the base has no ICU modules.
+- The build tree and the extracted source are removed afterwards; the verified archive stays in `.work/downloads`.
+
 ## 4. Build the corresponding-source bundle
 
 ```bash
 scripts/build-source-bundle.sh "$source_root" dist
 ```
 
-The output contains the patched Wine source, base and patch manifests, patch files, `series`, maintenance scripts, the license, and build instructions. For a Release, record the generated SHA-256 values, upload both bundles and their `.sha256` files to the public GitHub Release for the same tag, and place the immutable asset URLs in Runeon runtime component metadata and the public source offer.
+The output contains the patched Wine source, base and patch manifests, patch files, `series`, maintenance scripts, the license, and build instructions. For a patch set with components it also contains each component's unmodified upstream archive under `components/`, listed in `SOURCE-MANIFEST.json`; the script downloads and verifies it if it is not in `.work/downloads`. For a Release, record the generated SHA-256 values, upload both bundles and their `.sha256` files to the public GitHub Release for the same tag, and place the immutable asset URLs in Runeon runtime component metadata and the public source offer.
 
 ## 5. Build the patch-set bundle used by the product
 

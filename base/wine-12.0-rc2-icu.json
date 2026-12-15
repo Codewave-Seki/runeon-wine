@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "componentId": "wine-12.0-rc2-icu",
+  "sourceUrl": "https://dl.winehq.org/wine/source/12.0/wine-12.0-rc2.tar.xz",
+  "sourceArchiveName": "wine-12.0-rc2.tar.xz",
+  "sourceArchiveSha256": "0e4c8123a2ba8566712be857b0167d746fcb2a9c41d350163edb07f6d515f278",
+  "sourceRoot": "wine-12.0-rc2",
+  "wineVersionLine": "Wine version 12.0-rc2",
+  "upstreamTag": "wine-12.0-rc2",
+  "upstreamCommit": "a2dbe4e6354dfa797077a08d9674ddd274530a98",
+  "upstreamRepository": "https://github.com/wine-mirror/wine.git",
+  "modules": ["icu", "icuuc", "icuin"],
+  "dataFiles": ["nls/icudtl.dat"],
+  "licenseFiles": [
+    "COPYING.LIB",
+    "libs/icucommon/LICENSE",
+    "libs/icui18n/LICENSE",
+    "libs/c++/LICENSE.TXT",
+    "libs/c++abi/LICENSE.TXT",
+    "libs/unwind/LICENSE.TXT"
+  ]
+}

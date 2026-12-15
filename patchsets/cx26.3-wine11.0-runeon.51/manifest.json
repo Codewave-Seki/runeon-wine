@@ -5282,65 +5282,6 @@
       ]
     },
     {
-      "order": 257,
-      "path": "patches/upstream/0227-wine-11.21-ncrypt-ecdsa-p256.patch",
-      "sha256": "da32aaebc24f28475289ccdb4ab009eb40c2afa87f26bb9eba0cc42dac96d593",
-      "kind": "upstream-backport",
-      "status": "active",
-      "risk": "medium",
-      "firstWineRelease": "wine-11.21",
-      "upstreamCommits": [
-        "0a13e4af4bcc9deaa973bc6680f812899c81f8ee",
-        "f0d380f2ba0b4811668320fa90aae106ab12e24b",
-        "62d82e3761dc1cb9673ce001e44a1680c0e0e832"
-      ],
-      "adaptation": "Adapted from 0a13e4af4b (wine-11.1): the ECDSA_P256 key type and 256-bit key generation are retained, with allocation order and failure handling adjusted for the base. From f0d380f2ba only the P-256 parts are taken: NCRYPT_ALGORITHM_PROPERTY for the key, and NCryptImportKey() support for BCRYPT_ECDSA_PUBLIC_P256_MAGIC and BCRYPT_ECDSA_PRIVATE_P256_MAGIC blobs, written as a separate case in the base's per-case form; its P-384 and P-521 key types and its restructuring of NCryptCreatePersistedKey() and NCryptImportKey() around a shared algorithm handle are left out. 62d82e3761 writes NCRYPT_ALGORITHM_GROUP_PROPERTY through the common object header of 4404cd751b, which is not carried; the same property is set on the base's object for the P-256 key only. Unlike upstream, both P-256 paths call BCryptGenerateKeyPair() or BCryptImportKeyPair() into a local key handle before create_key_object(), and destroy that key if the object cannot be created: upstream and the base's RSA paths free the object after a bcrypt failure, which leaks the properties and the provider reference create_key_object() added. The P-256 import path also returns NTE_INVALID_HANDLE for a NULL provider and NTE_INVALID_PARAMETER for a NULL output handle or a blob shorter than BCRYPT_ECCKEY_BLOB; the NULL data check was already in the base. The existing pre-switch check in NCryptImportKey() also rejects, with NTE_INVALID_PARAMETER, data shorter than a BCRYPT_KEY_BLOB header, so the blob magic is no longer read out of bounds; only inputs that cannot hold a header are newly rejected. The P-256 branch of NCryptCreatePersistedKey() returns NTE_INVALID_PARAMETER for a NULL output handle before calling bcrypt (not compared with Windows). Otherwise the RSA paths are unchanged. Upstream's test hunks build on later test changes and do not apply; test_ecdsa_p256() is written for the base instead.",
-      "summary": "ncrypt supports ECDSA P-256 keys in the Microsoft Software Key Storage Provider. The base supports RSA keys only: NCryptCreatePersistedKey() with BCRYPT_ECDSA_P256_ALGORITHM failed with NTE_NOT_SUPPORTED (\"Algorithm not handled\"), and a launcher's 32-bit process that creates such a key fails later. Now the key is generated with BCryptGenerateKeyPair() (256 bits), reports ECDSA_P256 as its algorithm and ECDSA as its algorithm group, and can be finalized, used to sign and exported through bcrypt as before; NCryptImportKey() accepts P-256 ECC public and private blobs, and rejects a NULL provider, a NULL output handle and a short blob with an error; data too short for a blob header is now rejected before its magic is read. A feature, carried as an exception to the backport rules for a reproduced failure; see docs/upstream-reviews.md#ncrypt-ecdsa-p256. Limits, as upstream: keys exist in memory only, a key name is ignored with a FIXME, and NCryptOpenKey() and NCryptDeleteKey() remain stubs. Only P-256 is supported by this patch; P-384, P-521 and named-key persistence are not included. ncrypt only; no ABI-sensitive module, protocol or shared structure is touched.",
-      "testStrategy": "Applies without fuzz after 0226; the base's NTE_NOT_SUPPORTED path was confirmed in the source. dlls/ncrypt/main.c and dlls/ncrypt/tests/ncrypt.c pass a MinGW syntax check for x86_64 and i686. Not yet built or run. Before tagging, in order: a complete i386/x86_64 WoW64 build; Wine's ncrypt tests, including test_ecdsa_p256() (creation, algorithm and group properties, signing and verification, public export, re-import and verification, private export, import and signing, and the NULL output handle on creation, invalid provider, NULL handle, short ECC blob and too short header errors on import) on both architectures; the same launcher check with and without this patch on top of the previous patch set, under the same conditions. The result depends on the runtime's GnuTLS-backed bcrypt ECDSA P-256 path; the 32-bit WoW64 run is the gating check.",
-      "verification": [
-        {
-          "path": "dlls/ncrypt/ncrypt_internal.h",
-          "contains": "    ECDSA_P256,",
-          "occurrences": 1
-        },
-        {
-          "path": "dlls/ncrypt/main.c",
-          "contains": "status = BCryptGenerateKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE, &bcrypt_key, bitlen, 0);",
-          "occurrences": 1
-        },
-        {
-          "path": "dlls/ncrypt/main.c",
-          "contains": "set_object_property(object, NCRYPT_ALGORITHM_GROUP_PROPERTY, (BYTE *)BCRYPT_ECDSA_ALGORITHM,",
-          "occurrences": 1
-        },
-        {
-          "path": "dlls/ncrypt/main.c",
-          "contains": "case BCRYPT_ECDSA_PRIVATE_P256_MAGIC:",
-          "occurrences": 1
-        },
-        {
-          "path": "dlls/ncrypt/tests/ncrypt.c",
-          "contains": "static void test_ecdsa_p256(void)",
-          "occurrences": 1
-        },
-        {
-          "path": "dlls/ncrypt/main.c",
-          "contains": "if (!handle || datasize < sizeof(BCRYPT_ECCKEY_BLOB)) return NTE_INVALID_PARAMETER;",
-          "occurrences": 1
-        },
-        {
-          "path": "dlls/ncrypt/main.c",
-          "contains": "if (!header || datasize < sizeof(*header)) return NTE_INVALID_PARAMETER;",
-          "occurrences": 1
-        },
-        {
-          "path": "dlls/ncrypt/main.c",
-          "contains": "        if (!key) return NTE_INVALID_PARAMETER;",
-          "occurrences": 1
-        }
-      ]
-    },
-    {
       "order": 258,
       "path": "patches/runeon/0228-runeondxgi-driver-version-correction-off-switch.patch",
       "sha256": "992ea332a272f7832806378a6d2a3303bf0723dbe33f22a169eafbe0060aaae3",
@@ -5348,7 +5289,7 @@
       "status": "active",
       "risk": "low",
       "summary": "The DXGI shim of 0105 replaced IDXGIAdapter::CheckInterfaceSupport() of the provider's adapters whenever a factory was created, also where the module is installed as dxgi only for the wide display mode policy of 0215. With RUNEON_DXGI_DRIVER_VERSION_CORRECTION set to exactly \"0\" in the process environment, factories are still prepared but no adapter table is patched, so CheckInterfaceSupport() returns the provider's result unchanged. An absent variable or any other value keeps the correction, as in 0105. The variable is read with GetEnvironmentVariableA() each time a factory is prepared, before any adapter is patched; the caller's last error is restored as before. The wide display mode policy is read and applied as before. It identifies no process. Takes effect only where runeondxgi is installed as dxgi.",
-      "testStrategy": "Applies without fuzz after 0227. dlls/runeondxgi/driver.c passes a MinGW syntax check for x86_64 and i686. Not yet built or run. Before tagging: a complete i386/x86_64 WoW64 build, and on a D3DMetal output, CheckInterfaceSupport() with the variable absent (corrected version, as on the previous patch set), set to 0 (the provider's -1) and set to 1 (corrected), each with DXGIWideDisplayModes off and on, the mode list unchanged by the variable.",
+      "testStrategy": "Applies without fuzz after 0226. dlls/runeondxgi/driver.c passes a MinGW syntax check for x86_64 and i686. Not yet built or run. Before tagging: a complete i386/x86_64 WoW64 build, and on a D3DMetal output, CheckInterfaceSupport() with the variable absent (corrected version, as on the previous patch set), set to 0 (the provider's -1) and set to 1 (corrected), each with DXGIWideDisplayModes off and on, the mode list unchanged by the variable.",
       "verification": [
         {
           "path": "dlls/runeondxgi/driver.c",
@@ -5380,5 +5321,13 @@
     "protocol": 1,
     "status": "local-development",
     "report": "DXGI-DRIVER-VERSION.md"
-  }
+  },
+  "components": [
+    {
+      "id": "wine-12.0-rc2-icu",
+      "definition": "base/wine-12.0-rc2-icu.json",
+      "build": "scripts/build-icu-component.sh",
+      "review": "docs/upstream-reviews.md#icu-component"
+    }
+  ]
 }

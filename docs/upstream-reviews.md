@@ -2226,6 +2226,8 @@ None is taken. Apart from the three above, the ABI-sensitive commits of this ran
 
 ## ncrypt ECDSA P-256 keys
 
+Not shipped. `0227` was prepared for `cx26.3-wine11.0-runeon.51` and removed from its series before the patch set was built. The launcher failure it was meant to address turned out to be the missing `icu.dll` (see [the ICU component](#icu-component)): the thread that crashed is the one whose `icu.dll` load failed, while the refused ECDSA P-256 key was a metrics test key of the launcher's embedded Chromium, created on another thread. The patch file and this record are kept for a future need; a patch set that takes the patch again repeats the validation below.
+
 Patch set `cx26.3-wine11.0-runeon.51` adds `patches/upstream/0227-wine-11.21-ncrypt-ecdsa-p256.patch` after `0226`. It is a feature, which the backport rules leave out; it is carried as an individual exception, for a reproduced failure, and is no precedent.
 
 ### Need
@@ -2279,7 +2281,7 @@ The follow-up check up to `7a89cb87c7` found no commit naming the three. The oth
 
 ## Off switch for the DXGI driver version correction
 
-Patch set `cx26.3-wine11.0-runeon.51` adds `patches/runeon/0228` after `0227`. It changes only the DXGI shim of `0105`, whose patch stays unchanged.
+Patch set `cx26.3-wine11.0-runeon.51` adds `patches/runeon/0228` after `0226`. It changes only the DXGI shim of `0105`, whose patch stays unchanged.
 
 ### Need
 
@@ -2296,5 +2298,53 @@ Patch set `cx26.3-wine11.0-runeon.51` adds `patches/runeon/0228` after `0227`. I
 
 ### Validation
 
-- The patch applies without fuzz after `0227`. `dlls/runeondxgi/driver.c` passes a MinGW syntax check for x86_64 and i686.
+- The patch applies without fuzz after `0226`. `dlls/runeondxgi/driver.c` passes a MinGW syntax check for x86_64 and i686.
 - Not yet done: a complete build, and on a D3DMetal output `CheckInterfaceSupport()` with the variable absent, `0` and `1`, each with `DXGIWideDisplayModes` off and on.
+
+<a id="icu-component"></a>
+
+## ICU component from Wine 12.0-rc2
+
+Patch set `cx26.3-wine11.0-runeon.51` ships `icu.dll`, `icuuc.dll` and `icuin.dll` for i386 and x86_64, and the ICU data file `nls/icudtl.dat`, built from unmodified upstream Wine 12.0-rc2 next to the patched base. It is a feature, which the backport rules leave out; it is carried as an individual exception, for a reproduced failure, and is no precedent. It is not a patch: no file of the base changes, and the patch set records it under `components` in its manifest.
+
+### Need
+
+- Windows 10 1903 and later provide `icu.dll` in `system32`. The MSVC C++ time-zone library (`<chrono>` `tzdb`) loads it with `LoadLibraryExW(L"icu.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32)` and throws when it is missing.
+- The base, Wine 11.0, has no ICU modules. A launcher's 32-bit process that uses these time zones fails fast after the load fails with `STATUS_DLL_NOT_FOUND`.
+- With the three modules built from Wine 12.0-rc2 in the runtime and their placeholders in `system32` and `syswow64`, the launcher's 32-bit process loaded `C:\windows\system32\icu.dll` as a builtin; the run had no C++ exception (`0xe06d7363`) and no fail-fast (`0xc0000409`), the launcher started a game, and all three processes exited with code 0. Without the modules the same runtime and prefix showed `STATUS_DLL_NOT_FOUND` (`0xc0000135`) for `icu.dll`, the first C++ exception 1 ms later, then `0xc0000409`. That runtime still carried `0227`; a run without it is part of the plan below.
+- A probe found all 13 functions the library resolves exported, and read the time zone data version (2022g), the default time zone and 634 time zone IDs without error. Without the placeholder in `syswow64` the load fails as before: the base's loader does not fall back to the builtin directory for a DLL missing from the prefix.
+
+### Scope
+
+| Item | Source |
+|---|---|
+| Upstream archive | `wine-12.0-rc2.tar.xz` from `dl.winehq.org`, SHA-256 pinned in `base/wine-12.0-rc2-icu.json`; its tree is identical to tag `wine-12.0-rc2` (`a2dbe4e635`) |
+| Modules | `dlls/icu`, `dlls/icuuc`, `dlls/icuin` for i386 and x86_64; `icu.dll` links Microsoft's ICU 72.1 sources in `libs/icucommon` and `libs/icui18n`, and the bundled `libc++`, `libc++abi` and `libunwind` |
+| Data | `nls/icudtl.dat` as it is in the archive (31 MB); ICU reads it from `WINEDATADIR\nls`, which the base also sets |
+| Licences | ICU under the Unicode, Inc. licence and the ICU licence, double-conversion under BSD-3-Clause, `libc++`, `libc++abi` and `libunwind` under the NCSA or MIT licence, Wine's code under LGPL-2.1-or-later; the texts listed in the definition are staged with the modules |
+
+Left out: everything else in the 12.0-rc2 tree, including the C++ build support upstream added to `winegcc` and the base's build. Nothing of the ICU work is cherry-picked into the series.
+
+### Build
+
+- `scripts/build-icu-component.sh` verifies the archive, configures it out of tree with `--enable-archs=i386,x86_64` and every optional library disabled, and runs `make dlls/icu/all dlls/icuuc/all dlls/icuin/all`; the toolchain is MinGW-w64 with `g++` (checked with GCC 15.2.0 for both architectures).
+- It fails unless configure enables the C++ PE compiler for both architectures, strips debug information, and checks that each module is marked as a Wine builtin DLL.
+- Output: `lib/wine/{i386,x86_64}-windows/`, `share/wine/nls/icudtl.dat`, the licence texts under `share/wine/licenses/` and `SHA256SUMS`, all files with the bundle timestamp. Byte-identical output across toolchains is not guaranteed; `SHA256SUMS` records what a runtime ships.
+- The corresponding-source bundle of a patch set with components carries the unmodified upstream archive under `components/`.
+
+### Limits
+
+- The modules come from a newer Wine than the base. They import only `advapi32`, `kernel32`, `ucrtbase` and `vcruntime140`; every imported name exists in the base's builtins of the same architecture.
+- An existing prefix gets the `system32` and `syswow64` placeholders from the prefix update Wine runs when the runtime's `wine.inf` changes (`11,,*` in `[FakeDlls]` and `[FakeDllsWow64]` covers every builtin); a file that is not a Wine placeholder is not overwritten.
+- No process is identified; any program can load the modules, as on Windows.
+- ICU 72.1 and time zone data 2022g, as upstream 12.0-rc2; no newer data.
+
+### Validation
+
+- Done, with modules built from the identical tag tree (exported with `git archive`) using the configure, `make` and strip commands of the build script, but without its path-map flags: the launcher run and the probe above in a fresh prefix, and the missing-placeholder case. A build by the script records different `SHA256SUMS`, so the probe (the 13 exports and the time zone queries) is repeated on that build.
+- Planned, in order:
+  1. The build script on a clean work root, both architectures, and a complete runtime build of the patch set with the component.
+  2. A fresh prefix: placeholders in `system32` and `syswow64`, the probe on i386 and x86_64.
+  3. A prefix created by the previous patch set, with no ICU files: placeholders created by the update, then the probe.
+  4. The launcher: two consecutive cold starts.
+  5. Regression runs of other programs.
