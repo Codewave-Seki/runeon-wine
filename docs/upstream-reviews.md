@@ -2161,7 +2161,7 @@ Patch set `cx26.3-wine11.0-runeon.50` is `.49` plus `patches/runeon/0225`. It is
 
 ## Wine 12.0-rc2 user-mode fix sweep
 
-Patch set `cx26.3-wine11.0-runeon.51` is `.50` plus `patches/upstream/0226-wine-12.0-rc2-targeted-fixes.patch`, `0227` and `0228`. `.50` is tagged, so the work goes into a new patch-set ID. `0226` squashes 8 WineHQ commits first released in `wine-12.0-rc1` and `wine-12.0-rc2`. The patch lists every commit with its author, and the manifest records the full commit IDs. Test-only hunks are omitted. Production code is identical to upstream; two commits are placed by hand (below).
+Patch set `cx26.3-wine11.0-runeon.51` is `.50` plus `patches/upstream/0226-wine-12.0-rc2-targeted-fixes.patch`, `patches/runeon/0228` and the [ICU component from Wine 12.0-rc2](#icu-component); `0227` is [not shipped](#ncrypt-ecdsa-p256). `.50` is tagged, so the work goes into a new patch-set ID. `0226` squashes 8 WineHQ commits first released in `wine-12.0-rc1` and `wine-12.0-rc2`. The patch lists every commit with its author, and the manifest records the full commit IDs. Test-only hunks are omitted. Production code is identical to upstream; two commits are placed by hand (below).
 
 ### Selection
 
@@ -2224,17 +2224,14 @@ None is taken. Apart from the three above, the ABI-sensitive commits of this ran
 
 <a id="ncrypt-ecdsa-p256"></a>
 
-## ncrypt ECDSA P-256 keys
+## ncrypt ECDSA P-256 keys (not shipped)
 
-Not shipped. `0227` was prepared for `cx26.3-wine11.0-runeon.51` and removed from its series before the patch set was built. The launcher failure it was meant to address turned out to be the missing `icu.dll` (see [the ICU component](#icu-component)): the thread that crashed is the one whose `icu.dll` load failed, while the refused ECDSA P-256 key was a metrics test key of the launcher's embedded Chromium, created on another thread. The patch file and this record are kept for a future need; a patch set that takes the patch again repeats the validation below.
+Historical record. `patches/upstream/0227-wine-11.21-ncrypt-ecdsa-p256.patch` was prepared for `cx26.3-wine11.0-runeon.51` as an individual exception: it is a feature, which the backport rules leave out. An earlier `.51` candidate that contained it was built and tested with a launcher. Once that launcher's failure was traced to the missing `icu.dll` (see [the ICU component](#icu-component)), `0227` was withdrawn from the series; the final `.51` does not contain it. The patch file and this record are kept for a future need; a patch set that takes the patch again needs its own decision and the validation below.
 
-Patch set `cx26.3-wine11.0-runeon.51` adds `patches/upstream/0227-wine-11.21-ncrypt-ecdsa-p256.patch` after `0226`. It is a feature, which the backport rules leave out; it is carried as an individual exception, for a reproduced failure, and is no precedent.
+### Observation
 
-### Need
-
-- A launcher's 32-bit process opens the Microsoft Software Key Storage Provider and calls `NCryptCreatePersistedKey()` with `BCRYPT_ECDSA_P256_ALGORITHM`.
-- The base supports RSA keys only: the call fails with `NTE_NOT_SUPPORTED` and the FIXME "Algorithm not handled". About 15 seconds later the same process fails fast; that the two are linked is a hypothesis until an A/B run confirms it.
-- The base's bcrypt generates, finalizes and imports ECDSA P-256 keys; only ncrypt refused them.
+- A launcher's 32-bit process opens the Microsoft Software Key Storage Provider and calls `NCryptCreatePersistedKey()` with `BCRYPT_ECDSA_P256_ALGORITHM`. The base supports RSA keys only: the call fails with `NTE_NOT_SUPPORTED` and the FIXME "Algorithm not handled". The base's bcrypt generates, finalizes and imports ECDSA P-256 keys; only ncrypt refuses them.
+- About 15 seconds later the same process failed fast. The two are not linked: the key is a metrics test key of the launcher's embedded Chromium, created on another thread, while the thread that crashed is the one whose `icu.dll` load failed.
 
 ### Scope
 
@@ -2266,16 +2263,8 @@ The follow-up check up to `7a89cb87c7` found no commit naming the three. The oth
 
 ### Validation
 
-- The patch applies without fuzz after `0226`. `dlls/ncrypt/main.c` and `dlls/ncrypt/tests/ncrypt.c` pass a MinGW syntax check for x86_64 and i686.
-- `test_ecdsa_p256()` covers creation, the algorithm and group properties, signing and verification, public export, re-import and verification, private export, import and signing, and the NULL output handle on creation, invalid provider, NULL handle, short ECC blob and too short header errors on import. The error codes are checked on Wine only, not against Windows. Handles are freed at one cleanup point, only when set.
-- The result depends on the runtime's GnuTLS-backed bcrypt ECDSA P-256 path; the 32-bit WoW64 run is the gating check.
-- Planned, in order:
-  1. A complete i386/x86_64 WoW64 build.
-  2. Wine's ncrypt tests, with `test_ecdsa_p256()`, on both architectures.
-  3. A/B: the previous patch set against the previous patch set plus `0227` only, under the same conditions, with the launcher.
-  4. The full patch set: two consecutive cold starts of the launcher with `+ncrypt,+bcrypt`.
-  5. Regression runs of other programs.
-- If the launcher still fails with `0227`, the new failure point is analysed before ECDSA support is widened.
+- Done before the withdrawal: the patch applied without fuzz after `0226`, and `dlls/ncrypt/main.c` and `dlls/ncrypt/tests/ncrypt.c` passed a MinGW syntax check for x86_64 and i686. `test_ecdsa_p256()` covers creation, the algorithm and group properties, signing and verification, public export, re-import and verification, private export, import and signing, and the NULL output handle on creation, invalid provider, NULL handle, short ECC blob and too short header errors on import; the error codes are checked on Wine only, not against Windows.
+- Not done: Wine's ncrypt tests with `test_ecdsa_p256()` on both architectures (the 32-bit WoW64 run, which depends on the runtime's GnuTLS-backed bcrypt ECDSA P-256 path, is the gating check), and regression runs of other programs.
 
 <a id="dxgi-driver-version-correction-off-switch"></a>
 
@@ -2311,7 +2300,7 @@ Patch set `cx26.3-wine11.0-runeon.51` ships `icu.dll`, `icuuc.dll` and `icuin.dl
 
 - Windows 10 1903 and later provide `icu.dll` in `system32`. The MSVC C++ time-zone library (`<chrono>` `tzdb`) loads it with `LoadLibraryExW(L"icu.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32)` and throws when it is missing.
 - The base, Wine 11.0, has no ICU modules. A launcher's 32-bit process that uses these time zones fails fast after the load fails with `STATUS_DLL_NOT_FOUND`.
-- With the three modules built from Wine 12.0-rc2 in the runtime and their placeholders in `system32` and `syswow64`, the launcher's 32-bit process loaded `C:\windows\system32\icu.dll` as a builtin; the run had no C++ exception (`0xe06d7363`) and no fail-fast (`0xc0000409`), the launcher started a game, and all three processes exited with code 0. Without the modules the same runtime and prefix showed `STATUS_DLL_NOT_FOUND` (`0xc0000135`) for `icu.dll`, the first C++ exception 1 ms later, then `0xc0000409`. That runtime still carried `0227`; a run without it is part of the plan below.
+- With the three modules built from Wine 12.0-rc2 in the runtime and their placeholders in `system32` and `syswow64`, the launcher's 32-bit process loaded `C:\windows\system32\icu.dll` as a builtin; the run had no C++ exception (`0xe06d7363`) and no fail-fast (`0xc0000409`), the launcher started a game, and all three processes exited with code 0. Without the modules the same runtime and prefix showed `STATUS_DLL_NOT_FOUND` (`0xc0000135`) for `icu.dll`, the first C++ exception 1 ms later, then `0xc0000409`. That runtime still carried `0227`, which `.51` does not ship; the launcher runs in the plan below use a build without it.
 - A probe found all 13 functions the library resolves exported, and read the time zone data version (2022g), the default time zone and 634 time zone IDs without error. Without the placeholder in `syswow64` the load fails as before: the base's loader does not fall back to the builtin directory for a DLL missing from the prefix.
 
 ### Scope
