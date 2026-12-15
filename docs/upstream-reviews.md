@@ -2156,3 +2156,145 @@ Patch set `cx26.3-wine11.0-runeon.50` is `.49` plus `patches/runeon/0225`. It is
 - `tests/webauthn-probe.c`, built for x86_64 and i386, passed on that build in a fresh prefix. It loads the module with `LOAD_LIBRARY_SEARCH_SYSTEM32`, as Chromium does, resolves all ten exports and checks the answers above.
 - Without the `system32` and `syswow64` files that load fails. The prefix update Wine runs after a runtime change installs them again; the probe then passed.
 - Not verified on this build: a browser sign-in page, and comparison with Windows.
+
+<a id="backports-12.0-rc2-sweep"></a>
+
+## Wine 12.0-rc2 user-mode fix sweep
+
+Patch set `cx26.3-wine11.0-runeon.51` is `.50` plus `patches/upstream/0226-wine-12.0-rc2-targeted-fixes.patch`, `0227` and `0228`. `.50` is tagged, so the work goes into a new patch-set ID. `0226` squashes 8 WineHQ commits first released in `wine-12.0-rc1` and `wine-12.0-rc2`. The patch lists every commit with its author, and the manifest records the full commit IDs. Test-only hunks are omitted. Production code is identical to upstream; two commits are placed by hand (below).
+
+### Selection
+
+All 240 commits of `wine-11.23..7a89cb87c7` (`wine-12.0-rc1`, `wine-12.0-rc2` and master up to 2026-12-14) were reviewed with the rules of the [previous sweep](#backports-11.23-sweep), against a tree made of the pinned CrossOver archive plus the `.50` series:
+
+- 40 commits change only tests; 25 change only the build tools, `include`, translations or release files.
+- 78 touch `ntdll`, `server`, `wow64`, `win32u`, `winemac.drv` or the loader; 10 the X11 or Wayland drivers; 1 is the Vulkan spec update.
+- Of the 86 other user-mode commits, the sweep takes the error-path and hang fix in `setupapi`, three `xmllite` fixes as one group, and four fixes under the graphics rule.
+
+For each taken commit the defect was confirmed in the base source, not inferred from a clean apply. Every commit applies in upstream order without fuzz, with line offsets; two are placed by hand (below).
+
+Follow-up check, master up to `7a89cb87c7` (2026-12-14):
+
+- Commit messages were searched for the short hash of every taken commit (`git log --grep`). None is named by a later commit.
+- No later master commit touches `dlls/setupapi/devinst.c`, `dlls/xmllite/reader.c`, `dlls/wined3d/stateblock.c`, `dlls/wined3d/utils.c`, `dlls/d3dx9_36/d3dx_helpers.c` or `dlls/d3d11/view.c`.
+- The Wine bug tracker was not searched.
+
+### Taken
+
+| Area | Commits | Defect fixed |
+|---|---|---|
+| setupapi | `bba498b42b` | `SetupCopyOEMInf()` committed its file queue with the default callback, which answers every `SPFILENOTIFY_NEEDMEDIA` with the same path; for a missing source file `SetupCommitFileQueueW()` asked again forever and the call never returned. It now fails with `ERROR_FILE_NOT_FOUND`, as on Windows. Adapted: the base has `driver_package_install_to_store()` after `queue_copy_file()` instead of after `driver_package_delete()`, so the hunk was regenerated at that position; the callback, its context and the function body are upstream's. |
+| xmllite | `43cd1bd762`, `581ecf5f41`, `b81d6cd02d` | Taken as one group. When a chunk ended inside a multibyte UTF-8 sequence, the reader cut it at the wrong byte and decoded a partial sequence; shrinking the raw buffer moved the wrong bytes; consumed UTF-16 input was never removed from the raw buffer, so the next read copied it again. The base's `reader.c` matches upstream before `43cd1bd762`. |
+| wined3d | `1a09125707` | Graphics rule: with colour keying enabled, switching stage 0 from a colour-keyed to a non-colour-keyed texture did not invalidate the fragment pipeline settings. |
+| wined3d | `1118873428` | Graphics rule: `R8G8_B8G8` and `G8R8_G8B8` had a byte count of 1 and no 2x1 block layout, so their pitch and size were wrong. |
+| d3dx9 | `11bc45e820` | Graphics rule: the same formats were already described as 2x1 blocks, but with 1 byte per pixel; the fix sets it to 2. |
+| d3d11 | `be88abe3b8` | Graphics rule: resolving `ArraySize` -1 for a 1D array shader resource view compared the first array slice with the mip level count instead of the layer count. Adapted: the base reaches the description through the union member `u`, so the line reads `desc->u.Texture1DArray.FirstArraySlice < layer_count`. |
+
+### Left out after review
+
+| Commit | Reason |
+|---|---|
+| `db8ab14355` winhttp | Reverts the 21-second default receive timeout of `5f93179744` (wine-9.7) to an infinite one. The base carries its own form of that timeout (`request_receive_response_timeout()`), so the commit does not apply, and an infinite default may bring back requests that block without bound. |
+| `7c226261d4` winegstreamer | `IAMStreamSelect::Enable()` returns `S_OK` without doing anything: a stub reporting success without an implementation is a behaviour risk, not a defect fix. |
+| `45d4eab691` ntdll | `is_inside_thread_stack()` boundary conditions: ABI-sensitive, no defect reproduced here. |
+| `7a89cb87c7`, `c0acaa9bf1` server | Overflow in `timeout_to_abstime()` and exec mappings checked with `mprotect()` on macOS: ABI-sensitive, no defect reproduced here; each would need an individual decision. |
+| `6909eb240b` mfreadwrite | Depends on the refactor `a488ce9075`. Applied alone, it releases the processor branch's output type a second time in `source_reader_create_transform()` (a use-after-free) while the input type still leaks; it waits for a newer base. |
+| `48e3b99694` dwrite | No defect in the base: `language_index` is read only after `script_index != ~0u` is checked, in `opentype_layout_collect_lookups()` and `opentype_get_langsys()`. |
+| `4da7244ba8` d3d11 | `ID3D11VideoDecoder::GetDevice()` is reachable only with the Vulkan renderer: the OpenGL adapter uses `wined3d_null_decoder_ops`, so decoder creation fails earlier. |
+| `aad77110c0` wined3d, `9ee2ea762c` opengl32, `2e3415c7ef` conhost | Fix code the base does not have: `975b8929de` (wine-11.16), the client pointer handling of post-11.0 opengl32, and `7a947170e9` in this range. |
+| `7c1a2f86e0`, `929cac9527` wined3d, `00bebd7f54` msxml3, `3be366273b` mountmgr | Do not apply to the base. |
+| `182f51d957` wined3d, `787c7939e6` winevulkan | Vulkan renderer only. |
+| `506b1585dd` dwrite | Part of the dwrite cmap group deferred in the [previous sweep](#backports-11.23-sweep). |
+| `d18e3b558f` msi | Removes excess buffer space only; no defect. |
+| `2d239a6931` msi, `d77626330b` crypt32, `07b5986435` msv1_0, `57e4d432fd` winhttp, `167391a7f6` gdiplus, `e4b6e739a2` quartz | Behaviour changes with no crash, leak, hang or error path in the base. |
+| Features, stubs and clean-ups | vcomp dynamic scheduling, gdiplus pen units and encoder parameters, dmime playback, d2d1 effects and SVG documents, quartz FFmpeg buffers, winhttp autologon policy, windowscodecs pixel formats, CJK fallback fonts, version bumps, the RTX PRO device entry, comctl32, comdlg32, shell32 and readme changes, delay imports, traces and format typos. |
+| X11 and Wayland | Keyboard layout tables, scancode maps and offscreen rendering in drivers macOS does not use. |
+
+### ABI-sensitive commits
+
+None is taken. Apart from the three above, the ABI-sensitive commits of this range were not included in this round and are left for a separate dedicated review. `d5fc2b8f63` (winemac.drv keyboard layout selection) is a macOS fix that was not checked against the base in this batch; it is left for the next macOS sweep.
+
+### Validation
+
+- `scripts/static-check.sh` and `scripts/integration-check.sh` pass for `.51`; every new patch also applies with `patch -F0` on top of the `.50` series without fuzz or offset.
+- `setupapi/devinst.c`, `xmllite/reader.c`, `wined3d/stateblock.c`, `wined3d/utils.c` and `d3dx9_36/d3dx_helpers.c` pass a MinGW syntax check for x86_64 and i686, using generated headers of an earlier build. `d3d11/view.c` was not compiled; its change replaces one variable with another already in scope.
+- Not yet done: a complete i386/x86_64 WoW64 build, and Wine's tests for `setupapi:devinst`, `xmllite:reader`, `d3d11`, `d3d9` and `d3dx9_36` on runtimes with and without `0226`, with the commits' own test hunks.
+
+`upstreamSweepThrough` stays at `wine-11.23` on purpose. `scripts/check-upstream-current.sh` watches only `wine-11.*` tags, so `wine-12.x` releases are not covered by the upstream watch, and a `wine-12.0-rc2` marker would fail it against `wine-11.23`. The marker stays until the watcher is fixed.
+
+<a id="ncrypt-ecdsa-p256"></a>
+
+## ncrypt ECDSA P-256 keys
+
+Patch set `cx26.3-wine11.0-runeon.51` adds `patches/upstream/0227-wine-11.21-ncrypt-ecdsa-p256.patch` after `0226`. It is a feature, which the backport rules leave out; it is carried as an individual exception, for a reproduced failure, and is no precedent.
+
+### Need
+
+- A launcher's 32-bit process opens the Microsoft Software Key Storage Provider and calls `NCryptCreatePersistedKey()` with `BCRYPT_ECDSA_P256_ALGORITHM`.
+- The base supports RSA keys only: the call fails with `NTE_NOT_SUPPORTED` and the FIXME "Algorithm not handled". About 15 seconds later the same process fails fast; that the two are linked is a hypothesis until an A/B run confirms it.
+- The base's bcrypt generates, finalizes and imports ECDSA P-256 keys; only ncrypt refused them.
+
+### Scope
+
+| Commit | Taken |
+|---|---|
+| `0a13e4af4b` (wine-11.1) | Adapted: the `ECDSA_P256` key type and 256-bit key generation with `BCryptGenerateKeyPair()` are retained, with allocation order and failure handling adjusted for the base (below). |
+| `f0d380f2ba` (wine-11.21) | P-256 parts only: the key's `NCRYPT_ALGORITHM_PROPERTY`, and `NCryptImportKey()` for `BCRYPT_ECDSA_PUBLIC_P256_MAGIC` and `BCRYPT_ECDSA_PRIVATE_P256_MAGIC` blobs, written as a separate case in the base's form. |
+| `62d82e3761` (wine-11.21) | Adapted: `NCRYPT_ALGORITHM_GROUP_PROPERTY` "ECDSA" on the P-256 key. Upstream sets it through the common object header of `4404cd751b`, which is not carried, so it is set on the base's object directly. |
+
+Deviations from upstream, in the P-256 paths only:
+
+- Both paths call `BCryptGenerateKeyPair()` or `BCryptImportKeyPair()` into a local key handle before `create_key_object()`, and destroy that key if the object cannot be created. Upstream, and the base's RSA paths, create the object first and `free()` it after a bcrypt failure, which leaks the properties and the provider reference `create_key_object()` added.
+- The import path returns `NTE_INVALID_HANDLE` for a NULL provider, and `NTE_INVALID_PARAMETER` for a NULL output handle or a blob shorter than `BCRYPT_ECCKEY_BLOB`, the codes `NCryptImportKey()` documents for an invalid provider and invalid parameters. Without them a NULL provider reached `create_key_object()` and was dereferenced. The NULL data check was already in the base.
+- `NCryptImportKey()` returns `NTE_INVALID_PARAMETER` before reading the blob magic when the data is shorter than a `BCRYPT_KEY_BLOB` header; the base read the magic of any non-NULL buffer. Only inputs that cannot hold a blob header are newly rejected.
+- The P-256 branch of `NCryptCreatePersistedKey()` returns `NTE_INVALID_PARAMETER` for a NULL output handle instead of writing the new key through it. The code is not compared with Windows.
+- Otherwise the RSA paths are unchanged.
+
+Left out: the P-384 and P-521 key types, the restructuring of `NCryptCreatePersistedKey()` and `NCryptImportKey()` around a shared algorithm handle, `4404cd751b`, and `2020261203` (`NCryptImportKey()` parameter handling). Upstream's test hunks build on later test changes and do not apply; `test_ecdsa_p256()` is written for the base instead.
+
+The follow-up check up to `7a89cb87c7` found no commit naming the three. The other ncrypt commits after `f0d380f2ba` are `4404cd751b` (the object header refactor) and `2020261203`; neither fixes them.
+
+### Limits
+
+- Keys exist in memory only. A key name is ignored with a FIXME, and `NCryptOpenKey()` and `NCryptDeleteKey()` remain stubs, as upstream, so a key cannot be opened again by name.
+- Only P-256 is supported by this patch.
+- The base's RSA paths still free the object after a bcrypt failure without releasing its properties or the provider reference; this patch does not change them.
+- Key generation, signing and blob import go through the runtime's bcrypt ECDSA P-256 path, which the GnuTLS back end provides; a build without it still fails.
+- No process is identified; ncrypt only, no ABI-sensitive module.
+
+### Validation
+
+- The patch applies without fuzz after `0226`. `dlls/ncrypt/main.c` and `dlls/ncrypt/tests/ncrypt.c` pass a MinGW syntax check for x86_64 and i686.
+- `test_ecdsa_p256()` covers creation, the algorithm and group properties, signing and verification, public export, re-import and verification, private export, import and signing, and the NULL output handle on creation, invalid provider, NULL handle, short ECC blob and too short header errors on import. The error codes are checked on Wine only, not against Windows. Handles are freed at one cleanup point, only when set.
+- The result depends on the runtime's GnuTLS-backed bcrypt ECDSA P-256 path; the 32-bit WoW64 run is the gating check.
+- Planned, in order:
+  1. A complete i386/x86_64 WoW64 build.
+  2. Wine's ncrypt tests, with `test_ecdsa_p256()`, on both architectures.
+  3. A/B: the previous patch set against the previous patch set plus `0227` only, under the same conditions, with the launcher.
+  4. The full patch set: two consecutive cold starts of the launcher with `+ncrypt,+bcrypt`.
+  5. Regression runs of other programs.
+- If the launcher still fails with `0227`, the new failure point is analysed before ECDSA support is widened.
+
+<a id="dxgi-driver-version-correction-off-switch"></a>
+
+## Off switch for the DXGI driver version correction
+
+Patch set `cx26.3-wine11.0-runeon.51` adds `patches/runeon/0228` after `0227`. It changes only the DXGI shim of `0105`, whose patch stays unchanged.
+
+### Need
+
+- `0105` replaces `CheckInterfaceSupport()` of the provider's adapters whenever a factory is created.
+- Since `0215`, the module can be installed as `dxgi` for the wide display mode policy alone; the version correction then needs its own off switch.
+
+### Design
+
+- `RUNEON_DXGI_DRIVER_VERSION_CORRECTION` set to exactly `0` in the process environment: factories are still prepared, but no adapter table is patched, so `CheckInterfaceSupport()` returns the provider's result.
+- Absent, or any other value: the correction stays on, as in `0105`.
+- Read with `GetEnvironmentVariableA()` each time a factory is prepared, before any adapter is patched. The caller's last error is restored as before.
+- The `0215` policy is read and applied as before; outputs are still enumerated for it.
+- No process is identified.
+
+### Validation
+
+- The patch applies without fuzz after `0227`. `dlls/runeondxgi/driver.c` passes a MinGW syntax check for x86_64 and i686.
+- Not yet done: a complete build, and on a D3DMetal output `CheckInterfaceSupport()` with the variable absent, `0` and `1`, each with `DXGIWideDisplayModes` off and on.

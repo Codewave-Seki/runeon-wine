@@ -1,0 +1,218 @@
+From: Wine upstream contributors (see commit list)
+Subject: [PATCH] Backport targeted Wine 12.0-rc2 fixes.
+
+Squashed backport of 8 WineHQ commits first released in wine-12.0-rc1
+and wine-12.0-rc2. Applied in upstream order on top of
+cx26.3-wine11.0-runeon.50, with line offsets. Test-only hunks are
+omitted. 1a09125707, 1118873428 (wined3d) and be88abe3b8 (d3d11) are
+carried under the graphics rule.
+
+Production code is identical to upstream except in two adapted
+commits. be88abe3b8: the base still reaches the view description
+through the union member u, so the corrected comparison reads
+desc->u.Texture1DArray.FirstArraySlice < layer_count. bba498b42b: the
+base places driver_package_install_to_store() after queue_copy_file()
+rather than after driver_package_delete(), so the new callback and its
+context are inserted before the function at that position; the code is
+unchanged.
+
+  be88abe3b8 Nikolay Sivov: d3d11: Fix array size normalization for 1D arrays.
+  bba498b42b Farzam Fallahy: setupapi: Don't retry missing source files forever in SetupCopyOEMInf().
+  1a09125707 Elizabeth Figura: wined3d: Check both texture ckey flags in texture_binding_might_invalidate_fs_settings().
+  43cd1bd762 Nikolay Sivov: xmllite/reader: Fix multibyte UTF-8 sequences handling.
+  581ecf5f41 Nikolay Sivov: xmllite/reader: Fix encoded buffer shrinking.
+  b81d6cd02d Nikolay Sivov: xmllite/reader: Shrink raw buffer for all encodings.
+  1118873428 Yuxuan Shui: wined3d: Fix format info of R8G8_B8G8 and G8R8_G8B8.
+  11bc45e820 Yuxuan Shui: d3dx9_36: Fix wrong bpp for R8G8_B8G8 and G8R8_G8B8.
+
+diff --git a/dlls/d3d11/view.c b/dlls/d3d11/view.c
+--- a/dlls/d3d11/view.c
++++ b/dlls/d3d11/view.c
+@@ -690,7 +690,7 @@ static HRESULT normalize_srv_desc(D3D11_SHADER_RESOURCE_VIEW_DESC *desc, ID3D11R
+         case D3D11_SRV_DIMENSION_TEXTURE1DARRAY:
+             if (desc->u.Texture1DArray.MipLevels == ~0u && desc->u.Texture1DArray.MostDetailedMip < miplevel_count)
+                 desc->u.Texture1DArray.MipLevels = miplevel_count - desc->u.Texture1DArray.MostDetailedMip;
+-            if (desc->u.Texture1DArray.ArraySize == ~0u && desc->u.Texture1DArray.FirstArraySlice < miplevel_count)
++            if (desc->u.Texture1DArray.ArraySize == ~0u && desc->u.Texture1DArray.FirstArraySlice < layer_count)
+                 desc->u.Texture1DArray.ArraySize = layer_count - desc->u.Texture1DArray.FirstArraySlice;
+             break;
+ 
+diff --git a/dlls/d3dx9_36/d3dx_helpers.c b/dlls/d3dx9_36/d3dx_helpers.c
+--- a/dlls/d3dx9_36/d3dx_helpers.c
++++ b/dlls/d3dx9_36/d3dx_helpers.c
+@@ -127,8 +127,8 @@ static const struct pixel_format_desc formats[] =
+     {D3DX_PIXEL_FORMAT_U16V16_SNORM,             { 0, 16, 16,  0}, { 0,  0, 16,  0},  4, 1, 1,  4, CTYPE_EMPTY, CTYPE_SNORM, 0           },
+     {D3DX_PIXEL_FORMAT_U8V8_SNORM_L8X8_UNORM,    { 8,  8,  8,  0}, {16,  0,  8,  0},  4, 1, 1,  4, CTYPE_UNORM, CTYPE_SNORM, 0           },
+     {D3DX_PIXEL_FORMAT_U10V10W10_SNORM_A2_UNORM, { 2, 10, 10, 10}, {30,  0, 10, 20},  4, 1, 1,  4, CTYPE_UNORM, CTYPE_SNORM, 0           },
+-    {D3DX_PIXEL_FORMAT_R8G8_B8G8_UNORM,          { 0,  0,  0,  0}, { 0,  0,  0,  0},  1, 2, 1,  4, CTYPE_EMPTY, CTYPE_UNORM, FMT_FLAG_PACKED},
+-    {D3DX_PIXEL_FORMAT_G8R8_G8B8_UNORM,          { 0,  0,  0,  0}, { 0,  0,  0,  0},  1, 2, 1,  4, CTYPE_EMPTY, CTYPE_UNORM, FMT_FLAG_PACKED},
++    {D3DX_PIXEL_FORMAT_R8G8_B8G8_UNORM,          { 0,  0,  0,  0}, { 0,  0,  0,  0},  2, 2, 1,  4, CTYPE_EMPTY, CTYPE_UNORM, FMT_FLAG_PACKED},
++    {D3DX_PIXEL_FORMAT_G8R8_G8B8_UNORM,          { 0,  0,  0,  0}, { 0,  0,  0,  0},  2, 2, 1,  4, CTYPE_EMPTY, CTYPE_UNORM, FMT_FLAG_PACKED},
+     {D3DX_PIXEL_FORMAT_UYVY,                     { 0,  0,  0,  0}, { 0,  0,  0,  0},  1, 2, 1,  4, CTYPE_EMPTY, CTYPE_UNORM, FMT_FLAG_PACKED},
+     {D3DX_PIXEL_FORMAT_YUY2,                     { 0,  0,  0,  0}, { 0,  0,  0,  0},  1, 2, 1,  4, CTYPE_EMPTY, CTYPE_UNORM, FMT_FLAG_PACKED},
+     /* marks last element */
+diff --git a/dlls/setupapi/devinst.c b/dlls/setupapi/devinst.c
+--- a/dlls/setupapi/devinst.c
++++ b/dlls/setupapi/devinst.c
+@@ -6970,24 +6970,60 @@ static void queue_copy_file(const struct driver_package *package, HSPFILEQ queue
+     }
+ }
+ 
++struct driver_store_queue_context
++{
++    void *default_context;
++    WCHAR last_file[MAX_PATH];
++    DWORD error;
++};
++
++static UINT CALLBACK driver_store_queue_callback(void *context, UINT notification, UINT_PTR param1, UINT_PTR param2)
++{
++    struct driver_store_queue_context *ctx = context;
++
++    switch (notification)
++    {
++    case SPFILENOTIFY_NEEDMEDIA:
++    {
++        const SOURCE_MEDIA_W *media = (const SOURCE_MEDIA_W *)param1;
++
++        /* Asked for the same file again without a successful copy in
++         * between: it doesn't exist. Fail instead of retrying forever. */
++        if (!wcsicmp(media->SourceFile, ctx->last_file))
++        {
++            ctx->error = ERROR_FILE_NOT_FOUND;
++            return FILEOP_ABORT;
++        }
++        lstrcpynW(ctx->last_file, media->SourceFile, ARRAY_SIZE(ctx->last_file));
++        break;
++    }
++    case SPFILENOTIFY_ENDCOPY:
++    case SPFILENOTIFY_COPYERROR:
++        ctx->last_file[0] = 0;
++        break;
++    }
++
++    return SetupDefaultQueueCallbackW(ctx->default_context, notification, param1, param2);
++}
++
+ static DWORD driver_package_install_to_store(const struct driver_package *package, DWORD style, WCHAR *infdir_path)
+ {
+     HSPFILEQ queue = SetupOpenFileQueue();
+     DWORD ret = ERROR_SUCCESS;
+-    void *setupapi_ctx;
++    struct driver_store_queue_context ctx = {0};
+     WCHAR *store_inf;
+ 
+     for (size_t i = 0; i < package->file_count; ++i)
+         queue_copy_file(package, queue, &package->files[i]);
+ 
+-    setupapi_ctx = SetupInitDefaultQueueCallback(NULL);
+-    if (!SetupCommitFileQueueW(NULL, queue, SetupDefaultQueueCallbackW, setupapi_ctx))
++    ctx.default_context = SetupInitDefaultQueueCallback(NULL);
++    if (!SetupCommitFileQueueW(NULL, queue, driver_store_queue_callback, &ctx))
+     {
+-        ERR("Failed to commit queue, error %lu.\n", GetLastError());
+-        ret = GetLastError();
++        ret = ctx.error ? ctx.error : GetLastError();
++        ERR("Failed to commit queue, error %lu.\n", ret);
+     }
+ 
+-    SetupTermDefaultQueueCallback(setupapi_ctx);
++    SetupTermDefaultQueueCallback(ctx.default_context);
+     SetupCloseFileQueue(queue);
+ 
+     if (!ret)
+diff --git a/dlls/wined3d/stateblock.c b/dlls/wined3d/stateblock.c
+--- a/dlls/wined3d/stateblock.c
++++ b/dlls/wined3d/stateblock.c
+@@ -1887,7 +1887,7 @@ static bool texture_binding_might_invalidate_fs_settings(const struct wined3d_st
+         return true;
+ 
+     if (!stage && stateblock->stateblock_state.rs[WINED3D_RS_COLORKEYENABLE]
+-            && (texture->color_key_flags & WINED3D_CKEY_SRC_BLT))
++            && (texture->color_key_flags & WINED3D_CKEY_SRC_BLT) != (prev->color_key_flags & WINED3D_CKEY_SRC_BLT))
+         return true;
+ 
+     old_format = prev->resource.format;
+diff --git a/dlls/wined3d/utils.c b/dlls/wined3d/utils.c
+--- a/dlls/wined3d/utils.c
++++ b/dlls/wined3d/utils.c
+@@ -96,8 +96,8 @@ static const struct wined3d_format_channels formats[] =
+     {WINED3DFMT_DXT4,                       0,  0,  0,  0,   0,  0,  0,  0,    1,   0,  0},
+     {WINED3DFMT_DXT5,                       0,  0,  0,  0,   0,  0,  0,  0,    1,   0,  0},
+     {WINED3DFMT_MULTI2_ARGB8,               0,  0,  0,  0,   0,  0,  0,  0,    1,   0,  0},
+-    {WINED3DFMT_G8R8_G8B8,                  0,  0,  0,  0,   0,  0,  0,  0,    1,   0,  0},
+-    {WINED3DFMT_R8G8_B8G8,                  0,  0,  0,  0,   0,  0,  0,  0,    1,   0,  0},
++    {WINED3DFMT_G8R8_G8B8,                  0,  0,  0,  0,   0,  0,  0,  0,    2,   0,  0},
++    {WINED3DFMT_R8G8_B8G8,                  0,  0,  0,  0,   0,  0,  0,  0,    2,   0,  0},
+     /* Hmm? */
+     {WINED3DFMT_R8G8_SNORM_Cx,              0,  0,  0,  0,   0,  0,  0,  0,    2,   0,  0},
+     {WINED3DFMT_R11G11B10_FLOAT,           11, 11, 10,  0,   0, 11, 22,  0,    4,   0,  0,   "FFF"},
+@@ -692,6 +692,8 @@ static const struct wined3d_format_block_info format_block_info[] =
+     {WINED3DFMT_ATI2N,              4, 4, 16, WINED3D_FORMAT_ATTR_COMPRESSED | WINED3D_FORMAT_ATTR_BLOCKS_NO_VERIFY},
+     {WINED3DFMT_YUY2,               2, 1, 4,  WINED3D_FORMAT_ATTR_BLOCKS_NO_VERIFY},
+     {WINED3DFMT_UYVY,               2, 1, 4,  WINED3D_FORMAT_ATTR_BLOCKS_NO_VERIFY},
++    {WINED3DFMT_R8G8_B8G8,          2, 1, 4,  WINED3D_FORMAT_ATTR_BLOCKS_NO_VERIFY},
++    {WINED3DFMT_G8R8_G8B8,          2, 1, 4,  WINED3D_FORMAT_ATTR_BLOCKS_NO_VERIFY},
+     {WINED3DFMT_R9G9B9E5_SHAREDEXP, 1, 1, 4},
+ };
+ 
+diff --git a/dlls/xmllite/reader.c b/dlls/xmllite/reader.c
+--- a/dlls/xmllite/reader.c
++++ b/dlls/xmllite/reader.c
+@@ -931,12 +931,29 @@ static int readerinput_get_utf8_convlen(xmlreaderinput *readerinput)
+ 
+     assert(len);
+ 
+-    /* complete single byte char */
+-    if (!(buffer->data[len-1] & 0x80)) return len;
+-
+-    /* find start byte of multibyte char */
+-    while (--len && !(buffer->data[len] & 0xc0))
+-        ;
++    /* Not a single-byte case. */
++    if (buffer->data[len-1] & 0x80)
++    {
++        /* Leading byte 11xxxxxx, skip one. */
++        if ((buffer->data[len-1] & 0xc0) == 0xc0)
++        {
++            --len;
++        }
++        /* One of continuation bytes 10xxxxxx. */
++        else if ((buffer->data[len-1] & 0xc0) == 0x80)
++        {
++            /* Second byte of 3 or 4 byte sequence, skip two. */
++            if (len >= 2 && ((buffer->data[len-2] & 0xe0) == 0xe0))
++            {
++                len -= 2;
++            }
++            /* Third byte of 4 byte sequence, skip three. */
++            else if (len >= 3 && ((buffer->data[len-3] & 0xf0) == 0xf0))
++            {
++                len -= 3;
++            }
++        }
++    }
+ 
+     return len;
+ }
+@@ -969,7 +986,7 @@ static void readerinput_shrinkraw(xmlreaderinput *readerinput, int len)
+         len = readerinput_get_convlen(readerinput);
+ 
+     assert(len >= 0);
+-    memmove(buffer->data, buffer->data + buffer->cur + (buffer->written - len), len);
++    memmove(buffer->data, buffer->data + buffer->cur + len, buffer->written - buffer->cur - len);
+     /* everything below cur is lost too */
+     buffer->written -= len + buffer->cur;
+     /* after this point we don't need cur offset really,
+@@ -1092,9 +1109,9 @@ static HRESULT reader_more(xmlreader *reader)
+         MultiByteToWideChar(cp, 0, src->data + src->cur, len, ptr, dest_len);
+         ptr[dest_len] = 0;
+         dest->written += dest_len*sizeof(WCHAR);
+-        /* get rid of processed data */
+-        readerinput_shrinkraw(readerinput, len);
+     }
++    /* get rid of processed data */
++    readerinput_shrinkraw(readerinput, len);
+ 
+     fixup_buffer_cr(dest, prev_len);
+     return hr;

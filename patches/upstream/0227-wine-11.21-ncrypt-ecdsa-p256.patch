@@ -1,0 +1,279 @@
+From: Hans Leidekker <hans@codeweavers.com>
+Subject: [PATCH] ncrypt: Support ECDSA P-256 keys.
+
+Backport of the P-256 part of three WineHQ commits, adapted to the
+base structure:
+
+  0a13e4af4b ncrypt: Support ECDSA_P256. (wine-11.1)
+  f0d380f2ba ncrypt: Add ECDSA_P256/P384/P521 support. (wine-11.21)
+  62d82e3761 ncrypt: Set algorithm group property for ECDSA keys. (wine-11.21)
+
+The base supports RSA keys only: NCryptCreatePersistedKey() with
+BCRYPT_ECDSA_P256_ALGORITHM fails with NTE_NOT_SUPPORTED ("Algorithm not
+handled"), and a launcher's 32-bit process that creates such a key in
+the Microsoft Software Key Storage Provider fails later.
+
+Adapted from 0a13e4af4b: its ECDSA_P256 key type and 256-bit key
+generation with BCryptGenerateKeyPair() are retained, with allocation
+order and failure handling adjusted for the base. From f0d380f2ba only
+the P-256 parts are taken: the key's NCRYPT_ALGORITHM_PROPERTY, and
+NCryptImportKey() for BCRYPT_ECDSA_PUBLIC_P256_MAGIC and
+BCRYPT_ECDSA_PRIVATE_P256_MAGIC blobs, written in the base's
+per-case form. Its P-384 and P-521 key types and its restructuring
+of NCryptCreatePersistedKey() and NCryptImportKey() around a shared
+algorithm handle are left out. 62d82e3761 sets
+NCRYPT_ALGORITHM_GROUP_PROPERTY to "ECDSA" for the P-256 key; upstream
+writes it through the object header of 4404cd751b, which is not
+carried, so it is written to the base's object directly.
+
+Unlike upstream, both P-256 paths call bcrypt before they create the
+ncrypt key object, and destroy the bcrypt key if the object cannot be
+created: freeing the object after a bcrypt failure, as upstream and
+the base's RSA paths do, leaks the properties and the provider
+reference create_key_object() added. The import path also returns
+NTE_INVALID_HANDLE for a NULL provider and NTE_INVALID_PARAMETER for a
+NULL output handle or a blob shorter than BCRYPT_ECCKEY_BLOB; without
+these, the new path dereferenced a NULL provider. NCryptImportKey()
+also returns NTE_INVALID_PARAMETER before reading the blob magic when
+the data cannot hold a BCRYPT_KEY_BLOB header, and the P-256 branch of
+NCryptCreatePersistedKey() returns NTE_INVALID_PARAMETER for a NULL
+output handle instead of writing through it. Otherwise the RSA paths
+are unchanged.
+
+Keys exist in memory only. A key name is still ignored with a FIXME,
+and NCryptOpenKey() and NCryptDeleteKey() remain stubs, as upstream.
+Upstream's test hunks build on later test changes and do not apply to
+the base; test_ecdsa_p256() is written for it instead: creation,
+properties, signing and verification, public export and re-import,
+private export, import and signing, and the invalid provider, NULL
+handle, short blob and too short header errors. These error codes are
+not compared with Windows.
+
+diff --git a/dlls/ncrypt/main.c b/dlls/ncrypt/main.c
+--- a/dlls/ncrypt/main.c
++++ b/dlls/ncrypt/main.c
+@@ -157,6 +157,16 @@ static struct object *create_key_object(enum algid algid, NCRYPT_PROV_HANDLE pro
+         set_object_property(object, BCRYPT_SIGNATURE_LENGTH, (BYTE *)&dw_value, sizeof(dw_value));
+         break;
+ 
++    case ECDSA_P256:
++        if (!(object = allocate_object(KEY))) return NULL;
++
++        object->key.algid = ECDSA_P256;
++        set_object_property(object, NCRYPT_ALGORITHM_PROPERTY, (BYTE *)BCRYPT_ECDSA_P256_ALGORITHM,
++                            sizeof(BCRYPT_ECDSA_P256_ALGORITHM));
++        set_object_property(object, NCRYPT_ALGORITHM_GROUP_PROPERTY, (BYTE *)BCRYPT_ECDSA_ALGORITHM,
++                            sizeof(BCRYPT_ECDSA_ALGORITHM));
++        break;
++
+     default:
+         ERR("Invalid algid %#x\n", algid);
+         return NULL;
+@@ -207,6 +217,29 @@ SECURITY_STATUS WINAPI NCryptCreatePersistedKey(NCRYPT_PROV_HANDLE provider, NCR
+         set_object_property(object, NCRYPT_LENGTH_PROPERTY, (BYTE *)&default_bitlen, sizeof(default_bitlen));
+         set_object_property(object, BCRYPT_PUBLIC_KEY_LENGTH, (BYTE *)&default_bitlen, sizeof(default_bitlen));
+     }
++    else if (!lstrcmpiW(algid, BCRYPT_ECDSA_P256_ALGORITHM))
++    {
++        BCRYPT_KEY_HANDLE bcrypt_key;
++        NTSTATUS status;
++        DWORD bitlen = 256;
++
++        if (!key) return NTE_INVALID_PARAMETER;
++
++        /* Generate the key first, so that a failure leaves no key object
++         * holding properties and a provider reference behind. */
++        status = BCryptGenerateKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE, &bcrypt_key, bitlen, 0);
++        if (status != STATUS_SUCCESS) return map_ntstatus(status);
++
++        if (!(object = create_key_object(ECDSA_P256, provider)))
++        {
++            BCryptDestroyKey(bcrypt_key);
++            return NTE_NO_MEMORY;
++        }
++        object->key.bcrypt_key = bcrypt_key;
++
++        set_object_property(object, NCRYPT_LENGTH_PROPERTY, (BYTE *)&bitlen, sizeof(bitlen));
++        set_object_property(object, BCRYPT_PUBLIC_KEY_LENGTH, (BYTE *)&bitlen, sizeof(bitlen));
++    }
+     else
+     {
+         FIXME("Algorithm not handled %s\n", wine_dbgstr_w(algid));
+@@ -408,7 +441,7 @@ SECURITY_STATUS WINAPI NCryptImportKey(NCRYPT_PROV_HANDLE provider, NCRYPT_KEY_H
+         WARN("Invalid flags %#lx\n", flags);
+         return NTE_BAD_FLAGS;
+     }
+-    if (!header) return NTE_INVALID_PARAMETER;
++    if (!header || datasize < sizeof(*header)) return NTE_INVALID_PARAMETER;
+ 
+     switch (header->Magic)
+     {
+@@ -437,6 +470,36 @@ SECURITY_STATUS WINAPI NCryptImportKey(NCRYPT_PROV_HANDLE provider, NCRYPT_KEY_H
+         set_object_property(object, BCRYPT_PUBLIC_KEY_LENGTH, (BYTE *)&rsablob->BitLength, sizeof(rsablob->BitLength));
+         break;
+     }
++    case BCRYPT_ECDSA_PUBLIC_P256_MAGIC:
++    case BCRYPT_ECDSA_PRIVATE_P256_MAGIC:
++    {
++        BCRYPT_KEY_HANDLE bcrypt_key;
++        NTSTATUS status;
++        DWORD bitlen = 256;
++
++        if (!provider) return NTE_INVALID_HANDLE;
++        if (!handle || datasize < sizeof(BCRYPT_ECCKEY_BLOB)) return NTE_INVALID_PARAMETER;
++
++        /* Import first, so that a failure leaves no key object holding
++         * properties and a provider reference behind. */
++        status = BCryptImportKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE, NULL, type, &bcrypt_key, data, datasize, 0);
++        if (status != STATUS_SUCCESS)
++        {
++            WARN("Error importing key pair %#lx\n", status);
++            return map_ntstatus(status);
++        }
++
++        if (!(object = create_key_object(ECDSA_P256, provider)))
++        {
++            BCryptDestroyKey(bcrypt_key);
++            return NTE_NO_MEMORY;
++        }
++        object->key.bcrypt_key = bcrypt_key;
++
++        set_object_property(object, NCRYPT_LENGTH_PROPERTY, (BYTE *)&bitlen, sizeof(bitlen));
++        set_object_property(object, BCRYPT_PUBLIC_KEY_LENGTH, (BYTE *)&bitlen, sizeof(bitlen));
++        break;
++    }
+     default:
+         FIXME("Unhandled key magic %#lx\n", header->Magic);
+         return NTE_INVALID_PARAMETER;
+diff --git a/dlls/ncrypt/ncrypt_internal.h b/dlls/ncrypt/ncrypt_internal.h
+--- a/dlls/ncrypt/ncrypt_internal.h
++++ b/dlls/ncrypt/ncrypt_internal.h
+@@ -26,6 +26,7 @@ enum algid
+     RSA,
+     DSA,
+     ECDSA,
++    ECDSA_P256,
+ };
+ 
+ struct key
+diff --git a/dlls/ncrypt/tests/ncrypt.c b/dlls/ncrypt/tests/ncrypt.c
+--- a/dlls/ncrypt/tests/ncrypt.c
++++ b/dlls/ncrypt/tests/ncrypt.c
+@@ -829,6 +829,111 @@ static void test_NCryptExportKey(void)
+     NCryptFreeObject(prov);
+ }
+ 
++static void test_ecdsa_p256(void)
++{
++    static BYTE hash[32] = {1, 2, 3, 4, 5, 6, 7, 8};
++    NCRYPT_PROV_HANDLE prov = 0;
++    NCRYPT_KEY_HANDLE key = 0, pub_key = 0, priv_key = 0, tmp_key;
++    SECURITY_STATUS ret;
++    DWORD size, pub_size, priv_size, policy;
++    BYTE pub[256], priv[256], sig[128], short_blob[sizeof(BCRYPT_ECCKEY_BLOB) - 1];
++    WCHAR buffer[32];
++
++    ret = NCryptOpenStorageProvider(&prov, L"Microsoft Software Key Storage Provider", 0);
++    ok(ret == ERROR_SUCCESS, "got %#lx\n", ret);
++    if (ret) return;
++
++    /* NULL output handle; the error code is not compared with Windows. */
++    ret = NCryptCreatePersistedKey(prov, NULL, BCRYPT_ECDSA_P256_ALGORITHM, NULL, 0, 0);
++    ok(ret == NTE_INVALID_PARAMETER, "got %#lx\n", ret);
++
++    ret = NCryptCreatePersistedKey(prov, &key, BCRYPT_ECDSA_P256_ALGORITHM, NULL, 0, 0);
++    ok(ret == ERROR_SUCCESS, "got %#lx\n", ret);
++    if (ret)
++    {
++        key = 0;
++        goto done;
++    }
++    policy = NCRYPT_ALLOW_EXPORT_FLAG | NCRYPT_ALLOW_PLAINTEXT_EXPORT_FLAG;
++    ret = NCryptSetProperty(key, NCRYPT_EXPORT_POLICY_PROPERTY, (BYTE *)&policy, sizeof(policy), 0);
++    ok(ret == ERROR_SUCCESS, "got %#lx\n", ret);
++    ret = NCryptFinalizeKey(key, 0);
++    ok(ret == ERROR_SUCCESS, "got %#lx\n", ret);
++    if (ret) goto done;
++
++    size = 0;
++    ret = NCryptGetProperty(key, NCRYPT_ALGORITHM_PROPERTY, (BYTE *)buffer, sizeof(buffer), &size, 0);
++    ok(ret == ERROR_SUCCESS, "got %#lx\n", ret);
++    if (!ret) ok(!lstrcmpW(buffer, BCRYPT_ECDSA_P256_ALGORITHM), "got %s\n", wine_dbgstr_w(buffer));
++    size = 0;
++    ret = NCryptGetProperty(key, NCRYPT_ALGORITHM_GROUP_PROPERTY, (BYTE *)buffer, sizeof(buffer), &size, 0);
++    ok(ret == ERROR_SUCCESS, "got %#lx\n", ret);
++    if (!ret) ok(!lstrcmpW(buffer, BCRYPT_ECDSA_ALGORITHM), "got %s\n", wine_dbgstr_w(buffer));
++
++    size = 0;
++    ret = NCryptSignHash(key, NULL, hash, sizeof(hash), sig, sizeof(sig), &size, 0);
++    ok(ret == ERROR_SUCCESS, "got %#lx\n", ret);
++    ok(size == 64, "got %lu\n", size);
++    ret = NCryptVerifySignature(key, NULL, hash, sizeof(hash), sig, size, 0);
++    ok(ret == ERROR_SUCCESS, "got %#lx\n", ret);
++
++    pub_size = 0;
++    ret = NCryptExportKey(key, 0, BCRYPT_ECCPUBLIC_BLOB, NULL, pub, sizeof(pub), &pub_size, 0);
++    ok(ret == ERROR_SUCCESS, "got %#lx\n", ret);
++    ok(pub_size == 72, "got %lu\n", pub_size);
++    if (ret) goto done;
++    ret = NCryptImportKey(prov, 0, BCRYPT_ECCPUBLIC_BLOB, NULL, &pub_key, pub, pub_size, 0);
++    ok(ret == ERROR_SUCCESS, "got %#lx\n", ret);
++    if (ret)
++    {
++        pub_key = 0;
++        goto done;
++    }
++    ret = NCryptVerifySignature(pub_key, NULL, hash, sizeof(hash), sig, size, 0);
++    ok(ret == ERROR_SUCCESS, "got %#lx\n", ret);
++
++    priv_size = 0;
++    ret = NCryptExportKey(key, 0, BCRYPT_ECCPRIVATE_BLOB, NULL, priv, sizeof(priv), &priv_size, 0);
++    ok(ret == ERROR_SUCCESS, "got %#lx\n", ret);
++    ok(priv_size == 104, "got %lu\n", priv_size);
++    if (ret) goto done;
++    ret = NCryptImportKey(prov, 0, BCRYPT_ECCPRIVATE_BLOB, NULL, &priv_key, priv, priv_size, 0);
++    ok(ret == ERROR_SUCCESS, "got %#lx\n", ret);
++    if (ret)
++    {
++        priv_key = 0;
++        goto done;
++    }
++    size = 0;
++    ret = NCryptSignHash(priv_key, NULL, hash, sizeof(hash), sig, sizeof(sig), &size, 0);
++    ok(ret == ERROR_SUCCESS, "got %#lx\n", ret);
++    ret = NCryptVerifySignature(pub_key, NULL, hash, sizeof(hash), sig, size, 0);
++    ok(ret == ERROR_SUCCESS, "got %#lx\n", ret);
++
++    /* Invalid parameters; the error codes are not compared with Windows. */
++    tmp_key = 0;
++    ret = NCryptImportKey(0, 0, BCRYPT_ECCPUBLIC_BLOB, NULL, &tmp_key, pub, pub_size, 0);
++    ok(ret == NTE_INVALID_HANDLE, "got %#lx\n", ret);
++    ok(!tmp_key, "got %#Ix\n", tmp_key);
++    ret = NCryptImportKey(prov, 0, BCRYPT_ECCPUBLIC_BLOB, NULL, NULL, pub, pub_size, 0);
++    ok(ret == NTE_INVALID_PARAMETER, "got %#lx\n", ret);
++    memcpy(short_blob, pub, sizeof(short_blob));
++    tmp_key = 0;
++    ret = NCryptImportKey(prov, 0, BCRYPT_ECCPUBLIC_BLOB, NULL, &tmp_key, short_blob, sizeof(short_blob), 0);
++    ok(ret == NTE_INVALID_PARAMETER, "got %#lx\n", ret);
++    ok(!tmp_key, "got %#Ix\n", tmp_key);
++    tmp_key = 0;
++    ret = NCryptImportKey(prov, 0, BCRYPT_ECCPUBLIC_BLOB, NULL, &tmp_key, short_blob, 3, 0);
++    ok(ret == NTE_INVALID_PARAMETER, "got %#lx\n", ret);
++    ok(!tmp_key, "got %#Ix\n", tmp_key);
++
++done:
++    if (priv_key) NCryptFreeObject(priv_key);
++    if (pub_key) NCryptFreeObject(pub_key);
++    if (key) NCryptFreeObject(key);
++    NCryptFreeObject(prov);
++}
++
+ START_TEST(ncrypt)
+ {
+     test_key_import_rsa();
+@@ -841,4 +946,5 @@ START_TEST(ncrypt)
+     test_NCryptIsAlgSupported();
+     test_NCryptEncrypt();
+     test_NCryptExportKey();
++    test_ecdsa_p256();
+ }

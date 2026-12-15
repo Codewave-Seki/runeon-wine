@@ -1,0 +1,53 @@
+From: Runeon contributors
+Subject: [PATCH] runeondxgi: Leave CheckInterfaceSupport alone when the version correction is off.
+
+The DXGI shim of 0105 replaces IDXGIAdapter::CheckInterfaceSupport() of
+the provider's adapters whenever a factory is created. Since 0215 the
+module can be installed as dxgi for the wide display mode policy alone,
+so the version correction needs its own off switch.
+
+When the process environment has RUNEON_DXGI_DRIVER_VERSION_CORRECTION
+set to exactly "0", factories are still prepared, but no adapter table
+is patched, so CheckInterfaceSupport() returns the provider's result.
+An absent variable or any other value keeps the correction as before.
+The variable is read with GetEnvironmentVariableA() each time a factory
+is prepared, before any adapter is patched; the caller's last error is
+restored as before. It identifies no process. The wide display mode
+policy of 0215 is read and applied as before.
+
+diff --git a/dlls/runeondxgi/driver.c b/dlls/runeondxgi/driver.c
+--- a/dlls/runeondxgi/driver.c
++++ b/dlls/runeondxgi/driver.c
+@@ -363,6 +363,17 @@ static void patch_outputs(IDXGIAdapter *adapter)
+     }
+ }
+ 
++/* The module can stay installed as dxgi for other policies while the version
++ * correction is turned off; RUNEON_DXGI_DRIVER_VERSION_CORRECTION=0, exactly,
++ * then leaves CheckInterfaceSupport untouched. Absent or any other value keeps
++ * the correction. */
++static BOOL version_correction_off(void)
++{
++    char value[2];
++    return GetEnvironmentVariableA("RUNEON_DXGI_DRIVER_VERSION_CORRECTION", value, sizeof(value)) == 1
++            && value[0] == '0';
++}
++
+ static void prepare_factory(IUnknown *object)
+ {
+     static const IID *const interfaces[] = {&IID_IDXGIAdapter, &IID_IDXGIAdapter1,
+@@ -370,11 +381,13 @@ static void prepare_factory(IUnknown *object)
+     IDXGIFactory *factory;
+     IDXGIAdapter *adapter;
+     UINT index, i;
++    BOOL correct_versions;
+     if (!object || FAILED(IUnknown_QueryInterface(object, &IID_IDXGIFactory, (void **)&factory))) return;
+     InitOnceExecuteOnce(&wide_modes_once, read_wide_modes, NULL, NULL);
++    correct_versions = !version_correction_off();
+     for (index = 0; SUCCEEDED(IDXGIFactory_EnumAdapters(factory, index, &adapter)); ++index)
+     {
+-        for (i = 0; i < sizeof(interfaces) / sizeof(interfaces[0]); ++i)
++        for (i = 0; correct_versions && i < sizeof(interfaces) / sizeof(interfaces[0]); ++i)
+         {
+             IDXGIAdapter *view;
+             if (SUCCEEDED(IDXGIAdapter_QueryInterface(adapter, interfaces[i], (void **)&view)))
