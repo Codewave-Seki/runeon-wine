@@ -10,7 +10,8 @@ fails the preparation with ERROR_CANCELLED, and the caller returns before the
 original child is created (checked in the source); without the opt-in, with
 another exit code, for the D3D12on7 helper or for a helper Wine had to end,
 the result is unchanged. With the target opt-in, the route helper gets a pipe
-as its standard output, reports a clean exit only for exit code 0 within the
+as its standard output and inherits nothing else, under Wine's inheritance
+rules for a GUI child (modelled, not run); without a pipe it inherits nothing, reports a clean exit only for exit code 0 within the
 bound, and a name read from the pipe replaces the child's image and command
 line only when it passes every check; both pipe ends are closed and the swap
 done before the original child is created (checked in the source). It does
@@ -32,7 +33,7 @@ PRELUDE = r'''
 typedef wchar_t WCHAR; typedef int BOOL; typedef unsigned DWORD;
 typedef int NTSTATUS; typedef void *HANDLE; typedef unsigned short USHORT;
 typedef struct { size_t Length, MaximumLength; WCHAR *Buffer; } UNICODE_STRING;
-typedef struct { UNICODE_STRING ImagePathName, CommandLine; void *Environment; struct { UNICODE_STRING DosPath; } CurrentDirectory; HANDLE hStdInput, hStdError; } RTL_USER_PROCESS_PARAMETERS;
+typedef struct { UNICODE_STRING ImagePathName, CommandLine; void *Environment; struct { UNICODE_STRING DosPath; } CurrentDirectory; HANDLE hStdInput, hStdOutput, hStdError; DWORD dwFlags; } RTL_USER_PROCESS_PARAMETERS;
 typedef struct { RTL_USER_PROCESS_PARAMETERS *ProcessParameters; } PEB;
 typedef struct { PEB *Peb; } TEB;
 typedef struct { int Machine, ImageCharacteristics; } SECTION_IMAGE_INFORMATION;
@@ -179,7 +180,22 @@ typedef struct { LONGLONG QuadPart; } LARGE_INTEGER;
 typedef struct { HANDLE Process, Thread; } RTL_USER_PROCESS_INFORMATION;
 typedef struct { unsigned cb; DWORD dwFlags; HANDLE hStdInput, hStdOutput, hStdError; } STARTUPINFOW;
 #define STARTF_USESTDHANDLES 0x100
+#define PROC_THREAD_ATTRIBUTE_HANDLE_LIST 0x20002
+#define PROCESS_CREATE_FLAGS_INHERIT_HANDLES 4
+#define HANDLE_FLAG_INHERIT 1
+struct proc_thread_attr { size_t attr; size_t size; void *value; };
 static HANDLE expected_output;
+/* Wine's rules for a GUI child (ntdll create_startup_info(), server
+ * copy_handle_table()): standard handles travel only with the inherit flag;
+ * without it the child's table is empty; with it, the child gets the listed
+ * handles and the standard handles that are inheritable at that moment. */
+static int inheritable[64], child_has[64], set_inherit_failure; static DWORD last_flags; static void *last_handles;
+static __attribute__((unused)) BOOL SetHandleInformation(HANDLE h,DWORD mask,DWORD flags) {
+    assert(mask==HANDLE_FLAG_INHERIT && (size_t)h<64);
+    if(set_inherit_failure && flags) return FALSE;
+    inheritable[(size_t)h]=!!flags; return TRUE;
+}
+static void inherit(HANDLE h) { if((size_t)h<64 && h && inheritable[(size_t)h]) child_has[(size_t)h]=1; }
 /* What the helper wrote to its pipe, in bytes. */
 static char pipe_data[4096]; static DWORD pipe_bytes; static int peek_failure;
 static BOOL PeekNamedPipe(HANDLE h,void *b,DWORD n,DWORD *read,DWORD *avail,DWORD *left) {
@@ -217,15 +233,27 @@ static RTL_USER_PROCESS_PARAMETERS *create_process_params(const WCHAR *exe,const
     assert(wcsstr(command,expected_mode) && !wcscmp(cwd,expected_cwd));
     assert(env==(void *)99 && flags==(CREATE_UNICODE_ENVIRONMENT|CREATE_NO_WINDOW));
     assert(startup->cb==sizeof(*startup));
-    /* Only the pipe is added; standard input and error stay the parent's. */
-    if(expected_output) assert(startup->dwFlags==STARTF_USESTDHANDLES && startup->hStdOutput==expected_output
-                               && startup->hStdInput==(HANDLE)41 && startup->hStdError==(HANDLE)42);
-    else assert(!startup->dwFlags && !startup->hStdOutput);
+    /* As create_process_params(): the given handles, or the parent's. */
+    helper_params.dwFlags=startup->dwFlags;
+    if(startup->dwFlags & STARTF_USESTDHANDLES) {
+        helper_params.hStdInput=startup->hStdInput; helper_params.hStdOutput=startup->hStdOutput; helper_params.hStdError=startup->hStdError;
+    } else {
+        helper_params.hStdInput=parent.hStdInput; helper_params.hStdOutput=parent.hStdOutput; helper_params.hStdError=parent.hStdError;
+    }
     return prepare_failure==2 ? NULL : &helper_params;
 }
 static NTSTATUS create_nt_process(HANDLE token,HANDLE debug,void *psa,void *tsa,DWORD flags,RTL_USER_PROCESS_PARAMETERS *p,RTL_USER_PROCESS_INFORMATION *out,HANDLE parent,unsigned short machine,void *handles,void *jobs) {
-    assert(lock_held && !token && !debug && !psa && !tsa && !flags && p==&helper_params && !parent && !machine && !handles && !jobs);
+    assert(lock_held && !token && !debug && !psa && !tsa && p==&helper_params && !parent && !machine && !jobs);
+    memset(child_has,0,sizeof(child_has)); last_flags=flags; last_handles=handles;
     if(prepare_failure==3) return -1;
+    if(flags & PROCESS_CREATE_FLAGS_INHERIT_HANDLES) {
+        if(handles) {
+            const struct proc_thread_attr *list=handles;
+            assert(list->attr==PROC_THREAD_ATTRIBUTE_HANDLE_LIST && list->size%sizeof(HANDLE)==0);
+            for(size_t i=0;i<list->size/sizeof(HANDLE);i++) inherit(((HANDLE *)list->value)[i]);
+        } else for(size_t h=1;h<64;h++) inherit((HANDLE)h);
+        inherit(p->hStdInput); inherit(p->hStdOutput); inherit(p->hStdError);
+    }
     ++prepared; out->Process=(HANDLE)4; out->Thread=(HANDLE)5; return 0;
 }
 static void RtlDestroyProcessParameters(RTL_USER_PROCESS_PARAMETERS *p) { assert(p==&helper_params); }
@@ -332,8 +360,25 @@ static void check_preparation(void) {
     /* Target: the pipe reaches the helper as standard output, and only a
      * helper that exited on its own within the bound with 0 is clean. */
     BOOL clean;
-    parent.hStdInput=(HANDLE)41; parent.hStdError=(HANDLE)42; expected_output=(HANDLE)8;
+    /* Steam's own standard handles and another handle are inheritable; the
+     * helper must still get the pipe alone, and only as its standard output. */
+    parent.hStdInput=(HANDLE)41; parent.hStdOutput=(HANDLE)43; parent.hStdError=(HANDLE)42; expected_output=(HANDLE)8;
+    inheritable[41]=inheritable[42]=inheritable[43]=inheritable[44]=1;
     clean=FALSE; waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,(HANDLE)8,&clean) && clean);
+    assert(child_has[8] && helper_params.hStdOutput==(HANDLE)8 && !helper_params.hStdInput && !helper_params.hStdError);
+    for(int h=0;h<64;h++) if(h!=8) assert(!child_has[h]);
+    assert(!inheritable[8]);
+    /* Without a pipe nothing is inherited, as before. */
+    waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,NULL,&clean) && !last_flags && !last_handles);
+    for(int h=0;h<64;h++) assert(!child_has[h]);
+    /* The pipe cannot be made inheritable: no inheritance at all. */
+    set_inherit_failure=1; waited=0;
+    assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,(HANDLE)8,&clean) && !last_flags && !last_handles);
+    for(int h=0;h<64;h++) assert(!child_has[h]);
+    set_inherit_failure=0;
+    /* A failed creation leaves the pipe uninheritable too. */
+    prepare_failure=3; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,(HANDLE)8,&clean) && !inheritable[8]);
+    prepare_failure=0;
     helper_exit=120; clean=FALSE; waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,(HANDLE)8,&clean) && !clean);
     helper_exit=0; prepare_failure=6; clean=FALSE; waited=0;
     assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,(HANDLE)8,&clean) && !clean);

@@ -2353,7 +2353,9 @@ Patch set `cx26.3-wine11.0-runeon.52` adds `patches/runeon/0229` after `0228`, o
 ### Design
 
 - Opt-in `RUNEON_LAUNCH_TARGET_V1=1`, read like the other launch opt-ins; only where the route preparation helper runs. Without it, or with another value, nothing changes.
-- The helper is created as before, without handle inheritance, with a new pipe as its standard output and the parent's standard input and error. The server duplicates only these three handles into the helper.
+- A GUI child receives standard handles only through inheritance (`create_startup_info()` in ntdll; without the flag the server gives it an empty handle table). The helper is therefore created with inheritance limited by a handle list to the pipe's write end, its standard output; standard input and error are empty, as before.
+- Only the write end is inheritable, and only around the helper's creation. A process another thread creates meanwhile while inheriting every handle could take a stray copy; the reader never waits for end of file, so that costs only the handle.
+- Without the opt-in, the helper is created exactly as before: no inheritance, no list.
 - After the helper exited on its own within the 120 s bound with code 0, at most `MAX_PATH` characters are read with `PeekNamedPipe()` and no wait.
 - The name must be bare (no `\`, `/`, `:`, `..`, quote, wildcard or control character), end in `.exe`, differ from the requested program's name, and name an existing, non-directory, non-reparse file in the requested program's directory whose image is an EXE, not a DLL, of the same machine.
 - Then only the image path and the command line change: `"<full path>"` followed by the original command line. Environment, working directory, creation flags, inherited handles and the handles the caller receives are unchanged.
@@ -2363,5 +2365,5 @@ Patch set `cx26.3-wine11.0-runeon.52` adds `patches/runeon/0229` after `0228`, o
 ### Validation
 
 - The patch applies without fuzz after `0228`. `dlls/kernelbase/process.c` passes a MinGW syntax check for x86_64 and i686 with no new warnings.
-- `tests/launch-prepare-check.py` compiles the patched functions: the pipe reaches the helper as standard output, a clean exit only for code 0 within the bound, the accepted and rejected names, and in the source the order pipe, helper, swap, closing both ends, child.
+- `tests/launch-prepare-check.py` compiles the patched functions against a model of Wine's inheritance rules for a GUI child: the helper inherits the pipe alone as its standard output (the check fails on a creation without inheritance), a clean exit only for code 0 within the bound, the accepted and rejected names, and in the source the order pipe, helper, swap, closing both ends, child.
 - Not yet covered: a complete i386/x86_64 WoW64 build, and a run with a 32-bit `steam.exe` stand-in and a stand-in helper.

@@ -24,10 +24,16 @@ the caller are unchanged. The window title in the process parameters
 still names the requested program, as create_process_params() set it
 from the original image; nothing reads it for the launch.
 
-The helper is still created without handle inheritance: the server
-duplicates only its three standard handles, so the pipe is the only
-handle it gains, and both pipe ends are closed before the child is
-created; the child never sees them. Any failure (no pipe, nothing or
+A GUI child gets standard handles only through inheritance, so the
+helper is created with inheritance limited by a handle list to the
+pipe's write end, which is its standard output; its standard input and
+error are empty, as they were without inheritance. Only the write end is
+made inheritable, and only around the helper's creation; the read end
+never is. While it is inheritable, another thread that creates a process
+inheriting every handle could take a stray copy; since the name is read
+without waiting for end of file, that costs only the handle. Without the
+opt-in the helper is created exactly as before. Both pipe ends are
+closed before the child is created; the child never sees them. Any failure (no pipe, nothing or
 too much written, a helper Wine had to end or one that exited with
 another code, a rejected name) creates the requested program as before.
 
@@ -38,7 +44,7 @@ caller decides which launch gets another program.
 diff --git a/dlls/kernelbase/process.c b/dlls/kernelbase/process.c
 --- a/dlls/kernelbase/process.c
 +++ b/dlls/kernelbase/process.c
-@@ -957,19 +957,41 @@ static BOOL runeon_launch_cancelled( RTL_USER_PROCESS_PARAMETERS *original, HAND
+@@ -957,24 +957,52 @@ static BOOL runeon_launch_cancelled( RTL_USER_PROCESS_PARAMETERS *original, HAND
             && value.Length == sizeof(WCHAR) && enabled[0] == '1';
  }
  
@@ -64,24 +70,36 @@ diff --git a/dlls/kernelbase/process.c b/dlls/kernelbase/process.c
      RTL_USER_PROCESS_INFORMATION info = {0};
      STARTUPINFOW startup = { .cb = sizeof(startup) };
      const WCHAR *cwd = original->CurrentDirectory.DosPath.Buffer;
++    struct proc_thread_attr handle_list = { PROC_THREAD_ATTRIBUTE_HANDLE_LIST, sizeof(output), &output };
 +    PROCESS_BASIC_INFORMATION basic;
      LARGE_INTEGER timeout;
      NTSTATUS status;
  
      if (!lock) return STATUS_SUCCESS;
-+    /* Without inheritance the server duplicates only the three standard
-+     * handles into the helper, so the pipe is all it gains. */
++    /* A GUI helper gets standard handles only through inheritance. The list
++     * limits it to the pipe, which is its standard output; standard input and
++     * error stay empty, as without inheritance. */
 +    if (output)
 +    {
 +        startup.dwFlags = STARTF_USESTDHANDLES;
-+        startup.hStdInput = NtCurrentTeb()->Peb->ProcessParameters->hStdInput;
 +        startup.hStdOutput = output;
-+        startup.hStdError = NtCurrentTeb()->Peb->ProcessParameters->hStdError;
 +    }
      params = create_process_params( runeon_nwjs_wrapperW, command, cwd, original->Environment,
                                      CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW, &startup );
      if (!params) return STATUS_SUCCESS;
-@@ -993,6 +1015,10 @@ static NTSTATUS runeon_run_prepare_helper( RTL_USER_PROCESS_PARAMETERS *original
++    /* The write end is inheritable only around this creation. Another thread
++     * inheriting everything meanwhile could take a stray copy; the reader
++     * never waits for end of file, so that costs only the handle. */
++    if (output && !SetHandleInformation( output, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT )) output = NULL;
+     /* Use the existing NT path directly, without recursively selecting a helper. */
+-    status = create_nt_process( NULL, NULL, NULL, NULL, 0, params, &info, NULL, 0, NULL, NULL );
++    status = create_nt_process( NULL, NULL, NULL, NULL, output ? PROCESS_CREATE_FLAGS_INHERIT_HANDLES : 0,
++                                params, &info, NULL, 0, output ? &handle_list : NULL, NULL );
++    if (output) SetHandleInformation( output, HANDLE_FLAG_INHERIT, 0 );
+     RtlDestroyProcessParameters( params );
+     if (status)
+     {
+@@ -993,6 +1021,10 @@ static NTSTATUS runeon_run_prepare_helper( RTL_USER_PROCESS_PARAMETERS *original
       * the Win32 error through set_ntstatus(). */
      else if (!status && cancellable && runeon_launch_cancelled( original, info.Process ))
          status = (NTSTATUS)(0xc0070000 | ERROR_CANCELLED);
@@ -92,7 +110,7 @@ diff --git a/dlls/kernelbase/process.c b/dlls/kernelbase/process.c
   done:
      NtClose( info.Thread );
      NtClose( info.Process );
-@@ -1000,6 +1026,76 @@ static NTSTATUS runeon_run_prepare_helper( RTL_USER_PROCESS_PARAMETERS *original
+@@ -1000,6 +1032,76 @@ static NTSTATUS runeon_run_prepare_helper( RTL_USER_PROCESS_PARAMETERS *original
      return status;
  }
  
@@ -169,7 +187,7 @@ diff --git a/dlls/kernelbase/process.c b/dlls/kernelbase/process.c
  
  /**********************************************************************
   *           CreateProcessInternalW   (kernelbase.@)
-@@ -1014,10 +1110,11 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
+@@ -1014,10 +1116,11 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
      const struct proc_thread_attr *handle_list = NULL, *job_list = NULL;
      WCHAR name[MAX_PATH];
      WCHAR *p, *tidy_cmdline = cmd_line, *nwjs_cmdline = NULL, *launch_cmdline = NULL;
@@ -183,7 +201,7 @@ diff --git a/dlls/kernelbase/process.c b/dlls/kernelbase/process.c
      ULONG nt_flags = 0;
      USHORT machine = 0;
      NTSTATUS status;
-@@ -1145,11 +1242,25 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
+@@ -1145,11 +1248,25 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
          if (launch_cmdline || (nwjs_cmdline && prepare_only))
          {
              runeon_prepare_lock( params, &guard_mutex );
@@ -211,7 +229,7 @@ diff --git a/dlls/kernelbase/process.c b/dlls/kernelbase/process.c
          }
          else if (nwjs_cmdline)
          {
-@@ -1286,6 +1397,10 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
+@@ -1286,6 +1403,10 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
      RtlDestroyProcessParameters( params );
      HeapFree( GetProcessHeap(), 0, nwjs_cmdline );
      HeapFree( GetProcessHeap(), 0, launch_cmdline );
