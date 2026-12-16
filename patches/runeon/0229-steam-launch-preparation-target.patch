@@ -20,7 +20,9 @@ created from that file, with the command line "<full path>" followed by
 the original command line, which keeps the requested program as an
 ordinary argument, as the launch option does. The environment, working
 directory, creation flags, inherited handles and the handles returned to
-the caller are unchanged.
+the caller are unchanged. The window title in the process parameters
+still names the requested program, as create_process_params() set it
+from the original image; nothing reads it for the launch.
 
 The helper is still created without handle inheritance: the server
 duplicates only its three standard handles, so the pipe is the only
