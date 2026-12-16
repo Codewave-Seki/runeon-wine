@@ -2288,7 +2288,9 @@ Patch set `cx26.3-wine11.0-runeon.51` adds `patches/runeon/0228` after `0226`. I
 ### Validation
 
 - The patch applies without fuzz after `0226`. `dlls/runeondxgi/driver.c` passes a MinGW syntax check for x86_64 and i686.
-- Not yet done: a complete build, and on a D3DMetal output `CheckInterfaceSupport()` with the variable absent, `0` and `1`, each with `DXGIWideDisplayModes` off and on.
+- A complete i386/x86_64 WoW64 build of the patch set; both architectures of the module contain the variable name.
+- On a D3DMetal output (x86_64, fresh prefix, one process per case), `CheckInterfaceSupport()` for `IDXGIDevice` and `ID3D10Device`: with the variable absent or `1`, the corrected table version (35.0.21025.1024) and the slot in the shim; with `0`, the provider's result (-1) and the slot in the provider. `00` and an empty value behave as absent. With `DXGIWideDisplayModes` on, the two added 16:9 modes (132 to 134 for `R8G8B8A8_UNORM`) appear for all three values; off, none. Every case returned `S_OK` and exited 0.
+- Not covered: 32-bit processes, several adapters.
 
 <a id="icu-component"></a>
 
