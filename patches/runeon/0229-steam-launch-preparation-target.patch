@@ -1,0 +1,222 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] kernelbase: Let the launch preparation name another program
+ to create.
+
+Opt-in through RUNEON_LAUNCH_TARGET_V1=1, on top of the route preparation
+that RUNEON_LAUNCH_PREPARE_V1 enables; without it, nothing changes.
+
+Some games ship a settings launcher that fails under Wine before it starts
+the game, while the game's own executable in the same directory runs. The
+same game starts when the user points Steam's launch options at that
+executable ("<game> %command%"). With the opt-in, the route preparation
+helper may make the same change for the launch it prepares: Wine gives the
+helper a pipe as its standard output, and after the helper has exited on
+its own with code 0, reads at most one file name from it without waiting.
+Wine takes the name only if it is a bare file name ending in ".exe", with
+no path separator, drive, "..", quote or control character, and names an
+existing non-directory file in the directory of the requested program that
+is an EXE image of the same machine as that program. The child is then
+created from that file, with the command line "<full path>" followed by
+the original command line, which keeps the requested program as an
+ordinary argument, as the launch option does. The environment, working
+directory, creation flags, inherited handles and the handles returned to
+the caller are unchanged.
+
+The helper is still created without handle inheritance: the server
+duplicates only its three standard handles, so the pipe is the only
+handle it gains, and both pipe ends are closed before the child is
+created; the child never sees them. Any failure (no pipe, nothing or
+too much written, a helper Wine had to end or one that exited with
+another code, a rejected name) creates the requested program as before.
+
+Wine still knows no game identity: the selector looks only at the parent
+process, the opt-ins, the session grant and a nonzero SteamAppId, and the
+caller decides which launch gets another program.
+
+diff --git a/dlls/kernelbase/process.c b/dlls/kernelbase/process.c
+--- a/dlls/kernelbase/process.c
++++ b/dlls/kernelbase/process.c
+@@ -957,19 +957,41 @@ static BOOL runeon_launch_cancelled( RTL_USER_PROCESS_PARAMETERS *original, HAND
+            && value.Length == sizeof(WCHAR) && enabled[0] == '1';
+ }
+ 
++static BOOL runeon_launch_target_enabled( RTL_USER_PROCESS_PARAMETERS *original )
++{
++    UNICODE_STRING key, value;
++    WCHAR enabled[2];
++
++    RtlInitUnicodeString( &key, L"RUNEON_LAUNCH_TARGET_V1" );
++    value.Buffer = enabled;
++    value.MaximumLength = sizeof(enabled);
++    return !RtlQueryEnvironmentVariable_U( original->Environment, &key, &value )
++           && value.Length == sizeof(WCHAR) && enabled[0] == '1';
++}
++
+ /* Run one preparation helper to completion. Without the lock nothing runs, so
+  * a preparation can never race the child it prepares for. */
+ static NTSTATUS runeon_run_prepare_helper( RTL_USER_PROCESS_PARAMETERS *original, WCHAR *command, HANDLE lock,
+-                                           BOOL cancellable )
++                                           BOOL cancellable, HANDLE output, BOOL *clean )
+ {
+     RTL_USER_PROCESS_PARAMETERS *params;
+     RTL_USER_PROCESS_INFORMATION info = {0};
+     STARTUPINFOW startup = { .cb = sizeof(startup) };
+     const WCHAR *cwd = original->CurrentDirectory.DosPath.Buffer;
++    PROCESS_BASIC_INFORMATION basic;
+     LARGE_INTEGER timeout;
+     NTSTATUS status;
+ 
+     if (!lock) return STATUS_SUCCESS;
++    /* Without inheritance the server duplicates only the three standard
++     * handles into the helper, so the pipe is all it gains. */
++    if (output)
++    {
++        startup.dwFlags = STARTF_USESTDHANDLES;
++        startup.hStdInput = NtCurrentTeb()->Peb->ProcessParameters->hStdInput;
++        startup.hStdOutput = output;
++        startup.hStdError = NtCurrentTeb()->Peb->ProcessParameters->hStdError;
++    }
+     params = create_process_params( runeon_nwjs_wrapperW, command, cwd, original->Environment,
+                                     CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW, &startup );
+     if (!params) return STATUS_SUCCESS;
+@@ -993,6 +1015,10 @@ static NTSTATUS runeon_run_prepare_helper( RTL_USER_PROCESS_PARAMETERS *original
+      * the Win32 error through set_ntstatus(). */
+     else if (!status && cancellable && runeon_launch_cancelled( original, info.Process ))
+         status = (NTSTATUS)(0xc0070000 | ERROR_CANCELLED);
++    /* Only a helper that exited on its own within the bound reports clean. */
++    else if (!status && clean && !NtQueryInformationProcess( info.Process, ProcessBasicInformation,
++                                                              &basic, sizeof(basic), NULL ))
++        *clean = !basic.ExitStatus;
+  done:
+     NtClose( info.Thread );
+     NtClose( info.Process );
+@@ -1000,6 +1026,76 @@ static NTSTATUS runeon_run_prepare_helper( RTL_USER_PROCESS_PARAMETERS *original
+     return status;
+ }
+ 
++/* The image machine of an EXE, or 0 for a DLL or anything unreadable. */
++static USHORT runeon_exe_machine( const WCHAR *path )
++{
++    SECTION_IMAGE_INFORMATION image;
++    HANDLE file, section;
++    NTSTATUS status;
++
++    file = CreateFileW( path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, 0 );
++    if (file == INVALID_HANDLE_VALUE) return 0;
++    status = NtCreateSection( &section, STANDARD_RIGHTS_REQUIRED | SECTION_QUERY,
++                              NULL, NULL, PAGE_READONLY, SEC_IMAGE, file );
++    CloseHandle( file );
++    if (status) return 0;
++    status = NtQuerySection( section, SectionImageInformation, &image, sizeof(image), NULL );
++    CloseHandle( section );
++    if (status || (image.ImageCharacteristics & IMAGE_FILE_DLL)) return 0;
++    return image.Machine;
++}
++
++/* With RUNEON_LAUNCH_TARGET_V1=1 the route helper may name, on its standard
++ * output, another program in the same directory to create instead, such as
++ * the game a broken settings launcher would start. Only a plain EXE name of
++ * the original's machine is taken; anything else keeps the original child.
++ * Returns the new command line and sets *image, or returns NULL. */
++static WCHAR *runeon_launch_target_command( RTL_USER_PROCESS_PARAMETERS *params, HANDLE pipe, WCHAR **image )
++{
++    const WCHAR *original = params->ImagePathName.Buffer;
++    size_t directory, length, size;
++    WCHAR name[MAX_PATH], *path, *command;
++    DWORD available = 0, count = 0, attributes, i;
++    USHORT machine;
++
++    *image = NULL;
++    /* The helper has exited and wrote at most one name; never wait for more. */
++    if (!PeekNamedPipe( pipe, NULL, 0, NULL, &available, NULL ) || !available
++        || available % sizeof(WCHAR) || available >= sizeof(name)
++        || !ReadFile( pipe, name, available, &count, NULL ) || count != available) return NULL;
++    length = count / sizeof(WCHAR);
++    name[length] = 0;
++    for (i = 0; i < length; i++) if (name[i] < ' ') return NULL;
++    if (length < 5 || wcspbrk( name, L"\\/:\"*?<>|" ) || wcsstr( name, L".." )
++        || wcsicmp( name + length - 4, L".exe" )) return NULL;
++    for (directory = params->ImagePathName.Length / sizeof(WCHAR); directory; directory--)
++        if (original[directory - 1] == '\\') break;
++    if (!directory || !wcsicmp( original + directory, name )) return NULL;
++    size = directory + length + 1;
++    if (!(path = HeapAlloc( GetProcessHeap(), 0, size * sizeof(WCHAR) ))) return NULL;
++    memcpy( path, original, directory * sizeof(WCHAR) );
++    memcpy( path + directory, name, (length + 1) * sizeof(WCHAR) );
++    attributes = GetFileAttributesW( path );
++    machine = runeon_exe_machine( path );
++    if (attributes == INVALID_FILE_ATTRIBUTES
++        || (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))
++        || !machine || machine != runeon_exe_machine( original ))
++    {
++        HeapFree( GetProcessHeap(), 0, path );
++        return NULL;
++    }
++    /* As a manual "target %command%": the original becomes an argument. */
++    size += 3 + params->CommandLine.Length / sizeof(WCHAR);
++    if (size >= 32767 || !(command = HeapAlloc( GetProcessHeap(), 0, size * sizeof(WCHAR) )))
++    {
++        HeapFree( GetProcessHeap(), 0, path );
++        return NULL;
++    }
++    swprintf( command, size, L"\"%s\" %s", path, params->CommandLine.Buffer );
++    *image = path;
++    return command;
++}
++
+ 
+ /**********************************************************************
+  *           CreateProcessInternalW   (kernelbase.@)
+@@ -1014,10 +1110,11 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
+     const struct proc_thread_attr *handle_list = NULL, *job_list = NULL;
+     WCHAR name[MAX_PATH];
+     WCHAR *p, *tidy_cmdline = cmd_line, *nwjs_cmdline = NULL, *launch_cmdline = NULL;
++    WCHAR *target_cmdline = NULL, *target_image = NULL;
+     RTL_USER_PROCESS_PARAMETERS *params = NULL;
+     RTL_USER_PROCESS_INFORMATION rtl_info = { 0 };
+-    HANDLE parent = 0, debug = 0, guard_mutex = NULL;
+-    BOOL prepare_only = FALSE;
++    HANDLE parent = 0, debug = 0, guard_mutex = NULL, target_read = NULL, target_write = NULL;
++    BOOL prepare_only = FALSE, target_clean = FALSE;
+     ULONG nt_flags = 0;
+     USHORT machine = 0;
+     NTSTATUS status;
+@@ -1145,11 +1242,25 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
+         if (launch_cmdline || (nwjs_cmdline && prepare_only))
+         {
+             runeon_prepare_lock( params, &guard_mutex );
++            if (launch_cmdline && runeon_launch_target_enabled( params )
++                && !CreatePipe( &target_read, &target_write, NULL, 0 )) target_read = target_write = NULL;
+             /* Routes first: the D3D12on7 helper then sees the same layout either way. */
+-            if (launch_cmdline && (status = runeon_run_prepare_helper( params, launch_cmdline, guard_mutex, TRUE )))
++            if (launch_cmdline && (status = runeon_run_prepare_helper( params, launch_cmdline, guard_mutex, TRUE,
++                                                                       target_write, &target_clean )))
+                 goto done;
+             if (nwjs_cmdline && prepare_only
+-                && (status = runeon_run_prepare_helper( params, nwjs_cmdline, guard_mutex, FALSE ))) goto done;
++                && (status = runeon_run_prepare_helper( params, nwjs_cmdline, guard_mutex, FALSE, NULL, NULL ))) goto done;
++            /* Taken only from a helper that ran to its own clean exit. */
++            if (target_clean && target_read
++                && (target_cmdline = runeon_launch_target_command( params, target_read, &target_image )))
++            {
++                TRACE( "Steam launch target %s\n", debugstr_w(target_image) );
++                RtlInitUnicodeString( &params->ImagePathName, target_image );
++                RtlInitUnicodeString( &params->CommandLine, target_cmdline );
++            }
++            if (target_read) CloseHandle( target_read );
++            if (target_write) CloseHandle( target_write );
++            target_read = target_write = NULL;
+         }
+         else if (nwjs_cmdline)
+         {
+@@ -1286,6 +1397,10 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
+     RtlDestroyProcessParameters( params );
+     HeapFree( GetProcessHeap(), 0, nwjs_cmdline );
+     HeapFree( GetProcessHeap(), 0, launch_cmdline );
++    HeapFree( GetProcessHeap(), 0, target_cmdline );
++    HeapFree( GetProcessHeap(), 0, target_image );
++    if (target_read) CloseHandle( target_read );
++    if (target_write) CloseHandle( target_write );
+     if (tidy_cmdline != cmd_line) HeapFree( GetProcessHeap(), 0, tidy_cmdline );
+     return set_ntstatus( status );
+ }

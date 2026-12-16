@@ -2338,3 +2338,30 @@ Left out: everything else in the 12.0-rc2 tree, including the C++ build support 
   1. A prefix created by the previous patch set, with no ICU files: placeholders created by the update, then the probe.
   2. The launcher: two consecutive cold starts.
   3. Regression runs of other programs.
+
+<a id="steam-launch-preparation-target"></a>
+
+## Steam launch preparation: another program in the same directory
+
+Patch set `cx26.3-wine11.0-runeon.52` adds `patches/runeon/0229` after `0228`, on top of the route preparation of `0118` and `0182`, in `kernelbase` only.
+
+### Need
+
+- Some games start a settings launcher that fails under Wine before it starts the game (on the maintainer's machine, a .NET launcher whose obfuscated control library wine-mono rejects with `InvalidProgramException`), while the game's executable in the same directory runs.
+- A launch option `"<game> %command%"` works, but it must be set by hand and only takes effect after a Steam restart. The route preparation already holds the launch before the child exists.
+
+### Design
+
+- Opt-in `RUNEON_LAUNCH_TARGET_V1=1`, read like the other launch opt-ins; only where the route preparation helper runs. Without it, or with another value, nothing changes.
+- The helper is created as before, without handle inheritance, with a new pipe as its standard output and the parent's standard input and error. The server duplicates only these three handles into the helper.
+- After the helper exited on its own within the 120 s bound with code 0, at most `MAX_PATH` characters are read with `PeekNamedPipe()` and no wait.
+- The name must be bare (no `\`, `/`, `:`, `..`, quote, wildcard or control character), end in `.exe`, differ from the requested program's name, and name an existing, non-directory, non-reparse file in the requested program's directory whose image is an EXE, not a DLL, of the same machine.
+- Then only the image path and the command line change: `"<full path>"` followed by the original command line. Environment, working directory, creation flags, inherited handles and the handles the caller receives are unchanged.
+- Both pipe ends are closed before the child is created. Any failure creates the requested program as before.
+- Wine reads no game identity; the caller decides which launch gets another program.
+
+### Validation
+
+- The patch applies without fuzz after `0228`. `dlls/kernelbase/process.c` passes a MinGW syntax check for x86_64 and i686 with no new warnings.
+- `tests/launch-prepare-check.py` compiles the patched functions: the pipe reaches the helper as standard output, a clean exit only for code 0 within the bound, the accepted and rejected names, and in the source the order pipe, helper, swap, closing both ends, child.
+- Not yet covered: a complete i386/x86_64 WoW64 build, and a run with a 32-bit `steam.exe` stand-in and a stand-in helper.

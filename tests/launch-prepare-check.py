@@ -9,8 +9,12 @@ the cancel opt-in, a route helper that exits on its own with ERROR_CANCELLED
 fails the preparation with ERROR_CANCELLED, and the caller returns before the
 original child is created (checked in the source); without the opt-in, with
 another exit code, for the D3D12on7 helper or for a helper Wine had to end,
-the result is unchanged. It does not run Wine, the helper or the creation of
-the original child.
+the result is unchanged. With the target opt-in, the route helper gets a pipe
+as its standard output, reports a clean exit only for exit code 0 within the
+bound, and a name read from the pipe replaces the child's image and command
+line only when it passes every check; both pipe ends are closed and the swap
+done before the original child is created (checked in the source). It does
+not run Wine, the helper or the creation of the original child.
 """
 from pathlib import Path
 import subprocess
@@ -26,9 +30,9 @@ PRELUDE = r'''
 #include <wchar.h>
 #include <wctype.h>
 typedef wchar_t WCHAR; typedef int BOOL; typedef unsigned DWORD;
-typedef int NTSTATUS; typedef void *HANDLE;
+typedef int NTSTATUS; typedef void *HANDLE; typedef unsigned short USHORT;
 typedef struct { size_t Length, MaximumLength; WCHAR *Buffer; } UNICODE_STRING;
-typedef struct { UNICODE_STRING ImagePathName, CommandLine; void *Environment; struct { UNICODE_STRING DosPath; } CurrentDirectory; } RTL_USER_PROCESS_PARAMETERS;
+typedef struct { UNICODE_STRING ImagePathName, CommandLine; void *Environment; struct { UNICODE_STRING DosPath; } CurrentDirectory; HANDLE hStdInput, hStdError; } RTL_USER_PROCESS_PARAMETERS;
 typedef struct { RTL_USER_PROCESS_PARAMETERS *ProcessParameters; } PEB;
 typedef struct { PEB *Peb; } TEB;
 typedef struct { int Machine, ImageCharacteristics; } SECTION_IMAGE_INFORMATION;
@@ -51,10 +55,15 @@ typedef struct { int Machine, ImageCharacteristics; } SECTION_IMAGE_INFORMATION;
 #define INVALID_HANDLE_VALUE ((HANDLE)-1)
 #define INVALID_FILE_ATTRIBUTES (~0u)
 #define FILE_ATTRIBUTE_DIRECTORY 16
+#define FILE_ATTRIBUTE_REPARSE_POINT 0x400
+#define MAX_PATH 260
 static RTL_USER_PROCESS_PARAMETERS parent;
 static PEB peb = { &parent }; static TEB teb = { &peb };
 static TEB *NtCurrentTeb(void) { return &teb; }
-static int nwjs, guard, launch, cancel, layout, fail, grant_ok = 1, app_ok = 1, machine = IMAGE_FILE_MACHINE_AMD64;
+static int nwjs, guard, launch, cancel, target, layout, fail, grant_ok = 1, app_ok = 1, machine = IMAGE_FILE_MACHINE_AMD64;
+/* The program a target name points at: "Player.exe" in the test directory. */
+static int target_machine = IMAGE_FILE_MACHINE_AMD64, target_dll; static DWORD target_attributes;
+static const WCHAR *opened;
 static int wcsnicmp(const WCHAR *a, const WCHAR *b, size_t n) {
     while (n--) { int x = towlower(*a++), y = towlower(*b++); if (x != y) return x-y; if (!x) return 0; }
     return 0;
@@ -69,24 +78,29 @@ static int RtlQueryEnvironmentVariable_U(void *e, UNICODE_STRING *key, UNICODE_S
     else if (!wcscmp(key->Buffer,L"RUNEON_D3D12ON7_GUARD_V1")) value = guard ? L"1" : L"0";
     else if (!wcscmp(key->Buffer,L"RUNEON_LAUNCH_PREPARE_V1")) value = launch ? L"1" : L"0";
     else if (!wcscmp(key->Buffer,L"RUNEON_LAUNCH_PREPARE_CANCEL_V1")) value = cancel==1 ? L"1" : cancel==2 ? L"11" : L"0";
+    else if (!wcscmp(key->Buffer,L"RUNEON_LAUNCH_TARGET_V1")) value = target==1 ? L"1" : target==2 ? L"11" : L"0";
     else if (!wcscmp(key->Buffer,L"SteamAppId")) value = app_ok ? L"123" : L"0";
     else { for (int i=0;i<64;i++) text[i]=grant_ok ? L'a' : L'!'; text[64]=0; }
     size_t bytes=(wcslen(value)+1)*sizeof(WCHAR); if(bytes>out->MaximumLength) return 1;
     memcpy(out->Buffer,value,bytes); out->Length=bytes-sizeof(WCHAR); return 0;
 }
-static HANDLE CreateFileW(const WCHAR *p, int a,int b,void*c,int d,int e,int f) { return fail==1 ? INVALID_HANDLE_VALUE : (HANDLE)1; }
+static HANDLE CreateFileW(const WCHAR *p, int a,int b,void*c,int d,int e,int f) { opened=p; return fail==1 ? INVALID_HANDLE_VALUE : (HANDLE)1; }
 static int CloseHandle(HANDLE h) { return 1; }
 static int NtCreateSection(HANDLE *s,int a,void*b,void*c,int d,int e,HANDLE f) { *s=(HANDLE)2; return fail==2; }
 static int NtQuerySection(HANDLE h,int a,SECTION_IMAGE_INFORMATION *i,size_t n,void*b) {
-    i->Machine=fail==3 ? 0x1c4 : machine; i->ImageCharacteristics=fail==4 ? IMAGE_FILE_DLL : 0; return 0;
+    int player=wcsstr(opened,L"Player.")!=NULL;
+    i->Machine=fail==3 ? 0x1c4 : player ? target_machine : machine;
+    i->ImageCharacteristics=fail==4 || (player && target_dll) ? IMAGE_FILE_DLL : 0; return 0;
 }
 static DWORD GetFileAttributesW(const WCHAR *p) {
     if(wcsstr(p,L"runeon-input-source-launch.exe")) return fail==5 ? INVALID_FILE_ATTRIBUTES : 0;
     if(wcsstr(p,L"12on7\\d3d12.dll")) return layout&1 ? 0 : INVALID_FILE_ATTRIBUTES;
+    if(wcsstr(p,L"Player.")) return target_attributes;
     return layout&2 ? 0 : INVALID_FILE_ATTRIBUTES;
 }
 static void *GetProcessHeap(void) { return NULL; }
 static void *HeapAlloc(void *h,int f,size_t n) { return fail==6 ? NULL : malloc(n); }
+static int HeapFree(void *h,int f,void *m) { free(m); return 1; }
 '''
 TEST = r'''
 #define CREATE_UNICODE_ENVIRONMENT 0x400
@@ -163,7 +177,19 @@ typedef unsigned long long ULONGLONG;
 typedef long long LONGLONG;
 typedef struct { LONGLONG QuadPart; } LARGE_INTEGER;
 typedef struct { HANDLE Process, Thread; } RTL_USER_PROCESS_INFORMATION;
-typedef struct { unsigned cb; } STARTUPINFOW;
+typedef struct { unsigned cb; DWORD dwFlags; HANDLE hStdInput, hStdOutput, hStdError; } STARTUPINFOW;
+#define STARTF_USESTDHANDLES 0x100
+static HANDLE expected_output;
+/* What the helper wrote to its pipe, in bytes. */
+static char pipe_data[4096]; static DWORD pipe_bytes; static int peek_failure;
+static BOOL PeekNamedPipe(HANDLE h,void *b,DWORD n,DWORD *read,DWORD *avail,DWORD *left) {
+    assert(h==(HANDLE)7 && !b && !n && !read && !left);
+    if(peek_failure) return FALSE;
+    *avail=pipe_bytes; return TRUE;
+}
+static BOOL ReadFile(HANDLE h,void *b,DWORD n,DWORD *count,void *o) {
+    assert(h==(HANDLE)7 && n<=pipe_bytes && !o); memcpy(b,pipe_data,n); *count=n; return TRUE;
+}
 #define CREATE_NO_WINDOW 0x8000000
 #define CREATE_UNICODE_ENVIRONMENT 0x400
 #define WAIT_OBJECT_0 0
@@ -191,6 +217,10 @@ static RTL_USER_PROCESS_PARAMETERS *create_process_params(const WCHAR *exe,const
     assert(wcsstr(command,expected_mode) && !wcscmp(cwd,expected_cwd));
     assert(env==(void *)99 && flags==(CREATE_UNICODE_ENVIRONMENT|CREATE_NO_WINDOW));
     assert(startup->cb==sizeof(*startup));
+    /* Only the pipe is added; standard input and error stay the parent's. */
+    if(expected_output) assert(startup->dwFlags==STARTF_USESTDHANDLES && startup->hStdOutput==expected_output
+                               && startup->hStdInput==(HANDLE)41 && startup->hStdError==(HANDLE)42);
+    else assert(!startup->dwFlags && !startup->hStdOutput);
     return prepare_failure==2 ? NULL : &helper_params;
 }
 static NTSTATUS create_nt_process(HANDLE token,HANDLE debug,void *psa,void *tsa,DWORD flags,RTL_USER_PROCESS_PARAMETERS *p,RTL_USER_PROCESS_INFORMATION *out,HANDLE parent,unsigned short machine,void *handles,void *jobs) {
@@ -209,6 +239,44 @@ static NTSTATUS NtTerminateProcess(HANDLE h,NTSTATUS s) { assert(h==(HANDLE)4); 
 static void NtClose(HANDLE h) { assert(h==(HANDLE)4 || h==(HANDLE)5); }
 '''
 PREPARE_TEST = r'''
+static void put_name(const WCHAR *name, int extra) {
+    pipe_bytes=wcslen(name)*sizeof(WCHAR)+extra; memset(pipe_data,0,sizeof(pipe_data));
+    memcpy(pipe_data,name,wcslen(name)*sizeof(WCHAR));
+}
+/* Returns whether the name was taken; checks the swap when it was. */
+static int target_taken(const WCHAR *name) {
+    RTL_USER_PROCESS_PARAMETERS p={0}; WCHAR *image=(void *)1, *command;
+    RtlInitUnicodeString(&p.ImagePathName,L"C:\\Games\\Example\\Launcher.exe");
+    RtlInitUnicodeString(&p.CommandLine,L"\"C:\\Games\\Example\\Launcher.exe\" -x \"two words\"");
+    if(name) put_name(name,0);
+    command=runeon_launch_target_command(&p,(HANDLE)7,&image);
+    if(!command) { assert(!image); return 0; }
+    assert(!wcscmp(image,L"C:\\Games\\Example\\Player.exe")
+           || !wcscmp(image,L"C:\\Games\\Example\\Player.EXE"));
+    size_t n=wcslen(image);
+    assert(command[0]=='"' && !wcsncmp(command+1,image,n) && !wcscmp(command+1+n,L"\" \"C:\\Games\\Example\\Launcher.exe\" -x \"two words\""));
+    free(image); free(command); return 1;
+}
+static void check_target(void) {
+    target_attributes=0;
+    assert(target_taken(L"Player.exe")); assert(target_taken(L"Player.EXE"));
+    const WCHAR *rejected[]={ L"..\\Player.exe", L"sub\\Player.exe", L"sub/Player.exe", L"C:Player.exe",
+        L"Player..exe", L"\"Player.exe", L"Player.exe\n", L"Play\ter.exe", L"Player.dll", L"Player.exe ",
+        L".exe", L"", L"Launcher.exe", L"LAUNCHER.EXE", L"Play*r.exe" };
+    for(size_t i=0;i<ARRAY_SIZE(rejected);i++) assert(!target_taken(rejected[i]));
+    put_name(L"Player.exe",1); assert(!target_taken(NULL));
+    WCHAR big[MAX_PATH+1]; for(int i=0;i<MAX_PATH-4;i++) big[i]='a';
+    wcscpy(big+MAX_PATH-4,L".exe"); assert(!target_taken(big));
+    peek_failure=1; assert(!target_taken(L"Player.exe")); peek_failure=0;
+    target_attributes=INVALID_FILE_ATTRIBUTES; assert(!target_taken(L"Player.exe"));
+    target_attributes=FILE_ATTRIBUTE_DIRECTORY; assert(!target_taken(L"Player.exe"));
+    target_attributes=FILE_ATTRIBUTE_REPARSE_POINT; assert(!target_taken(L"Player.exe"));
+    target_attributes=0; target_dll=1; assert(!target_taken(L"Player.exe")); target_dll=0;
+    target_machine=IMAGE_FILE_MACHINE_I386; assert(!target_taken(L"Player.exe"));
+    machine=IMAGE_FILE_MACHINE_I386; assert(target_taken(L"Player.exe"));
+    machine=target_machine=IMAGE_FILE_MACHINE_AMD64;
+    fail=6; assert(!target_taken(L"Player.exe")); fail=0;
+}
 static void check_preparation(void) {
     RTL_USER_PROCESS_PARAMETERS p={0};
     RtlInitUnicodeString(&p.ImagePathName,L"C:\\Games\\Example\\game.exe");
@@ -220,7 +288,7 @@ static void check_preparation(void) {
         prepared=resumed=waited=lock_held=0;
         HANDLE mutex;
         runeon_prepare_lock(&p,&mutex);
-        NTSTATUS status=runeon_run_prepare_helper(&p,command,mutex,FALSE);
+        NTSTATUS status=runeon_run_prepare_helper(&p,command,mutex,FALSE,NULL,NULL);
         assert((status!=0)==(prepare_failure==5 || prepare_failure==7 || prepare_failure==8));
         assert(!memcmp(&p,&before,sizeof(p)));
         assert((mutex!=NULL)==(prepare_failure!=1));
@@ -243,26 +311,42 @@ static void check_preparation(void) {
     /* Route preparation runs through the same helper path; without the lock nothing runs. */
     expected_mode=L"launch-prepare"; prepared=resumed=waited=0;
     WCHAR route[]=L"helper --runtime launch-prepare -- original";
-    assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE) && prepared==1 && waited==1);
+    assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,NULL,NULL) && prepared==1 && waited==1);
     /* Cancellation: only a route helper that exited on its own with ERROR_CANCELLED,
      * and only with the opt-in set to exactly "1". */
     const NTSTATUS cancelled=(NTSTATUS)(0xc0070000 | ERROR_CANCELLED);
     helper_exit=ERROR_CANCELLED; cancel=1; waited=0;
-    assert(runeon_run_prepare_helper(&p,route,mutex,TRUE)==cancelled);
+    assert(runeon_run_prepare_helper(&p,route,mutex,TRUE,NULL,NULL)==cancelled);
     assert((cancelled & 0xffff)==ERROR_CANCELLED && ((unsigned)cancelled>>16)==0xc007);
-    waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,FALSE));
-    for(cancel=0;cancel<=2;cancel+=2) { waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE)); }
+    waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,FALSE,NULL,NULL));
+    for(cancel=0;cancel<=2;cancel+=2) { waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,NULL,NULL)); }
     cancel=1;
-    helper_exit=0; waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE));
-    helper_exit=120; waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE));
+    helper_exit=0; waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,NULL,NULL));
+    helper_exit=120; waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,NULL,NULL));
     helper_exit=ERROR_CANCELLED;
-    query_failure=1; waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE)); query_failure=0;
+    query_failure=1; waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,NULL,NULL)); query_failure=0;
     /* A helper Wine ended after the 120 s bound cannot cancel; one it could not end fails as before. */
-    prepare_failure=6; waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE));
-    prepare_failure=7; waited=0; assert(runeon_run_prepare_helper(&p,route,mutex,TRUE)==-3);
+    prepare_failure=6; waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,NULL,NULL));
+    prepare_failure=7; waited=0; assert(runeon_run_prepare_helper(&p,route,mutex,TRUE,NULL,NULL)==-3);
     prepare_failure=0; cancel=0; helper_exit=0;
+    /* Target: the pipe reaches the helper as standard output, and only a
+     * helper that exited on its own within the bound with 0 is clean. */
+    BOOL clean;
+    parent.hStdInput=(HANDLE)41; parent.hStdError=(HANDLE)42; expected_output=(HANDLE)8;
+    clean=FALSE; waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,(HANDLE)8,&clean) && clean);
+    helper_exit=120; clean=FALSE; waited=0; assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,(HANDLE)8,&clean) && !clean);
+    helper_exit=0; prepare_failure=6; clean=FALSE; waited=0;
+    assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,(HANDLE)8,&clean) && !clean);
+    prepare_failure=0; query_failure=1; clean=FALSE; waited=0;
+    assert(!runeon_run_prepare_helper(&p,route,mutex,TRUE,(HANDLE)8,&clean) && !clean);
+    query_failure=0; helper_exit=ERROR_CANCELLED; cancel=1; clean=FALSE; waited=0;
+    assert(runeon_run_prepare_helper(&p,route,mutex,TRUE,(HANDLE)8,&clean)==cancelled && !clean);
+    cancel=0; helper_exit=0; expected_output=NULL;
+    target=1; assert(runeon_launch_target_enabled(&p)); target=2; assert(!runeon_launch_target_enabled(&p));
+    target=0; assert(!runeon_launch_target_enabled(&p));
+    check_target();
     lock_held=0; prepared=0;
-    assert(!runeon_run_prepare_helper(&p,route,NULL,TRUE) && !prepared);
+    assert(!runeon_run_prepare_helper(&p,route,NULL,TRUE,NULL,NULL) && !prepared);
 }
 '''
 
@@ -279,7 +363,7 @@ def main():
         gate=source[gate_begin:source.index(';',gate_begin)+1]
         prep_start=source.index('static void runeon_prepare_lock(')
         prep_end=source.index('\n/**********************************************************************',prep_start)
-        preparation=source[prep_start:prep_end]
+        preparation=source[prep_start:prep_end].replace('L"\\"%s\\" %s"','L"\\"%ls\\" %ls"')
         test=TEST.replace('GATE_EXPRESSION',gate).replace('    struct startup startup = {0};','    check_preparation();\n    struct startup startup = {0};')
         c.write_text(PRELUDE+function+PREPARE_PRELUDE+preparation+PREPARE_TEST+test)
         subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-Wno-unused-parameter',str(c),'-o',str(binary)],check=True)
@@ -287,7 +371,14 @@ def main():
     # A cancelled preparation must leave CreateProcessInternalW() before the
     # original child is created, and only the route helper may cancel.
     create=source.index('BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW(')
-    route_call=source.index('runeon_run_prepare_helper( params, launch_cmdline, guard_mutex, TRUE )))\n                goto done;',create)
-    source.index('runeon_run_prepare_helper( params, nwjs_cmdline, guard_mutex, FALSE ))) goto done;',create)
-    assert route_call < source.index('create_nt_process( token, debug',create)
+    route_call=source.index('runeon_run_prepare_helper( params, launch_cmdline, guard_mutex, TRUE,\n',create)
+    source.index('runeon_run_prepare_helper( params, nwjs_cmdline, guard_mutex, FALSE, NULL, NULL ))) goto done;',create)
+    child=source.index('create_nt_process( token, debug',create)
+    assert route_call < child
+    # The pipe exists only for the route helper; the swap and closing both
+    # ends come after every helper and before the original child.
+    pipe=source.index('!CreatePipe( &target_read, &target_write, NULL, 0 )',create)
+    swap=source.index('RtlInitUnicodeString( &params->ImagePathName, target_image );',create)
+    closed=source.index('if (target_write) CloseHandle( target_write );\n            target_read = target_write = NULL;',create)
+    assert pipe < route_call < swap < closed < child
 if __name__ == '__main__': main()
