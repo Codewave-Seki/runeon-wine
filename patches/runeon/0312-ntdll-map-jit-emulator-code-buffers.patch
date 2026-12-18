@@ -21,7 +21,9 @@ buffers, and only after calling the export. Nothing else is guessed
 from the allocation parameters: an application's own W+X or ARM64EC
 code memory may be written outside any JIT write window, so it stays
 on Wine's normal path. The bit is a per-call argument, so no state is
-left between calls or shared between threads. Windows defines no
+left between calls or shared between threads. The bit is trusted from
+any caller: a Windows program never passes it, and a guest that does
+opts into MAP_JIT semantics for that allocation. Windows defines no
 attribute bit above 0x80 and Wine ignores unknown bits, so elsewhere,
 and before the export is called, the bit has no effect. If MAP_JIT
 fails, the allocation falls back to ordinary memory with a warning;
@@ -36,7 +38,10 @@ fault workaround handles its writes and execution as on the base.
   never reopened: a request that would reopen any page of its range, or
   that asks for PAGE_GUARD, is refused with an error and changes nothing,
   rather than unmapping pages and racing other threads' mmap() for the
-  hole.
+  hole. If the PROT_NONE mmap() fails partway through a range, the
+  request fails with STATUS_ACCESS_DENIED; earlier pages are already
+  changed, each recorded as it is mapped. A PAGE_GUARD allocation never
+  gets a MAP_JIT view.
 - The W^X fault workaround, enabling write exceptions and forcing exec
   protection skip these views: a write or execute fault there comes from
   a thread outside a JIT write window, which is reported and raised as
@@ -46,8 +51,10 @@ fault workaround handles its writes and execution as on the base.
 
 Instruction cache maintenance stays with the emulator, which flushes
 the range it wrote on the writing thread; other threads keep executing
-from the buffer while one writes. Signal delivery switches a thread to
-execute mode and sigreturn restores the interrupted mode.
+from the buffer while one writes. Like MetalSharp-Wine, this relies
+on signal delivery switching a thread to execute mode and sigreturn
+restoring the interrupted mode; Apple doesn't document that, it was
+only observed with a native test program on macOS 27.0.1.
 
 Without a call to the export, behaviour is that of the base. On other
 hosts VPROT_MAPJIT is 0 and every added check folds away. The
@@ -239,7 +246,7 @@ patches/fex/0001-fexcore-mark-map-jit-code-buffers.patch.
 +    }
 +#if defined(__APPLE__) && defined(__aarch64__)
 +    else if ((err == EXCEPTION_WRITE_FAULT || err == EXCEPTION_EXECUTE_FAULT) && is_vprot_exec_write( vprot ) &&
-+             (vprot & VPROT_COMMITTED) && (view = find_view( addr, 0 )) && (view->protect & VPROT_MAPJIT))
++             (view = find_view( addr, 0 )) && (view->protect & VPROT_MAPJIT))
 +    {
 +        /* the W+X workaround below would mprotect() the page, which fails on MAP_JIT memory, and
 +         * report the fault as handled, so the thread would fault again forever */
@@ -284,7 +291,7 @@ patches/fex/0001-fexcore-mark-map-jit-code-buffers.patch.
 +                 * W^X fault workaround handles the writes and the execution that follows */
 +                if (map_jit_enabled && !base && (attributes & WINE_MEM_EXTENDED_PARAMETER_MAP_JIT) &&
 +                    is_vprot_exec_write( vprot ) && (vprot & VPROT_COMMITTED) &&
-+                    !(vprot & (VPROT_WRITEWATCH | VPROT_PLACEHOLDER)) && !(type & MEM_PHYSICAL))
++                    !(vprot & (VPROT_WRITEWATCH | VPROT_GUARD)) && !(type & MEM_PHYSICAL))
 +                {
 +                    status = map_jit_view( &view, size, vprot, limit_low, limit_high,
 +                                           align ? align - 1 : granularity_mask );
