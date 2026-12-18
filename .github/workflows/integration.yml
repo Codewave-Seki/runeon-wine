@@ -25,10 +25,8 @@ permissions:
 jobs:
   apply-series:
     runs-on: ubuntu-latest
-    # The cx27p-* patch sets have no public source download; CI checks the
-    # newest CrossOver 26.3 patch set, pinned here.
-    env:
-      RUNEON_WINE_PATCHSET_DEFINITION: patchsets/cx26.3-wine11.0-runeon.52
+    # The scripts' default selection: the newest cx26.3-* patch set. The
+    # cx27p-* patch sets have no public source download and are checked locally.
     steps:
       - uses: actions/checkout@v4
       - name: Cache the verified CrossOver source archive
@@ -39,6 +37,6 @@ jobs:
       - name: Fetch the fixed source baseline
         id: source
         run: echo "root=$(scripts/fetch-source.sh)" >> "$GITHUB_OUTPUT"
-      - name: Apply and verify the pinned patch set
+      - name: Apply and verify the default patch set
         run: scripts/integration-check.sh "${{ steps.source.outputs.root }}"
 
