@@ -9,7 +9,7 @@ source_root="$(scripts/fetch-source.sh)"
 The script uses the base the selected patch set names in its `baseId` (`base/<baseId>.json`), accepts only the archive SHA-256 pinned there and verifies `VERSION`. The default cache is under `.work/` and is not committed to Git.
 
 - A base without `sourceUrl` has no public download: place its `sourceArchiveName` in `.work/downloads/` (or the `--work-root` given) yourself. The script still accepts it only at the pinned SHA-256.
-- A component pinned to a Git commit (`sourceRepository`, `sourceCommit`) is packed from that commit and its recursive submodules, without the listed `omittedSubmodules` and `omittedPaths`, with fixed timestamps, owners and order and without extended attributes. The result must match the recorded SHA-256, which was produced with the macOS bsdtar and gzip.
+- A component pinned to a Git commit (`sourceRepository`, `sourceCommit`) is packed from that commit and its recursive submodules, without the listed `omittedSubmodules`, with fixed timestamps, owners and order and without extended attributes. The result must match the recorded SHA-256, which was produced with the macOS bsdtar and gzip.
 
 ## 2. Apply the patch series
 

@@ -48,7 +48,7 @@ for definition in "$repo_root"/base/*.json; do
     and (.sourceArchiveName | test("^[A-Za-z0-9][A-Za-z0-9._-]*\\.tar\\.gz$"))
     and (.sourceRoot | test("^[A-Za-z0-9][A-Za-z0-9._-]*$"))
     and (.bundleTimestamp | test("^[0-9]{12}$"))
-    and ([.omittedSubmodules[]?, .omittedPaths[]? | type == "string" and length > 0] | all)' "$definition" >/dev/null \
+    and ([.omittedSubmodules[]? | type == "string" and length > 0] | all)' "$definition" >/dev/null \
     || die "invalid Git-pinned source definition: $definition"
 done
 

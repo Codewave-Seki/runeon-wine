@@ -6,10 +6,11 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/.." && pwd)"
 patchset_definition="${RUNEON_WINE_PATCHSET_DEFINITION:-}"
 # Selection order: an explicit definition; the root series of a patch-set
-# bundle, which carries exactly one definition; otherwise the newest patch set
-# in the repository.
+# bundle, which carries exactly one definition; otherwise the newest CrossOver
+# 26.3 patch set in the repository. Patch sets on other bases (cx27p-*) are
+# never a default: they are always selected explicitly.
 if [[ -z "$patchset_definition" && ! -f "$repo_root/series" ]]; then
-  patchset_definition="$(cd "$repo_root" && ls -d patchsets/*/ 2>/dev/null | sort -V | tail -n 1)"
+  patchset_definition="$(cd "$repo_root" && ls -d patchsets/cx26.3-*/ 2>/dev/null | sort -V | tail -n 1)"
   patchset_definition="${patchset_definition%/}"
 fi
 if [[ -n "$patchset_definition" ]]; then
@@ -117,7 +118,7 @@ fetch_component_archive() {
 # Builds, if needed, the source archive a Git-pinned definition under base/
 # describes, verifies it and prints its path. The archive holds the pinned
 # commit and its recursive submodules, without the omitted submodules and
-# paths and without Git metadata, packed by create_reproducible_tar_gz under the
+# without Git metadata, packed by create_reproducible_tar_gz under the
 # definition's own bundleTimestamp, so the same commit always yields the same
 # SHA-256. The pinned commit's gitlinks fix every submodule commit, and the
 # SHA-256 covers the packed content.
@@ -125,7 +126,7 @@ fetch_git_source_archive() {
   local definition="$1"
   local work_root="$2"
   local repository commit name expected root bundle_timestamp archive actual scratch
-  local omitted omitted_config=() omitted_paths=()
+  local omitted omitted_config=()
 
   require_file "$definition"
   require_command git
@@ -142,12 +143,6 @@ fetch_git_source_archive() {
   while IFS= read -r omitted; do
     omitted_config+=(-c "submodule.$omitted.update=none")
   done < <(jq -r '.omittedSubmodules[]?' "$definition")
-  while IFS= read -r omitted; do
-    case "/$omitted/" in
-      //|*/../*|*/./*|//*) die "unsafe omitted path: $omitted" ;;
-    esac
-    omitted_paths+=("$omitted")
-  done < <(jq -r '.omittedPaths[]?' "$definition")
   archive="$work_root/downloads/$name"
   mkdir -p "$work_root/downloads"
   if [[ ! -f "$archive" ]]; then
@@ -163,10 +158,6 @@ fetch_git_source_archive() {
       [[ "$(git rev-parse HEAD)" == "$commit" ]] || die "fetched commit differs from $commit"
       git ${omitted_config[@]+"${omitted_config[@]}"} submodule -q update --init --recursive --depth 1 \
         || die "could not fetch the submodules of $commit"
-      for omitted in ${omitted_paths[@]+"${omitted_paths[@]}"}; do
-        [[ -e "$omitted" ]] || die "omitted path not in the source: $omitted"
-        rm -rf "$omitted"
-      done
       find . -name .git -prune -exec rm -rf {} +
       create_reproducible_tar_gz "$scratch/$root" "$scratch/$name"
       actual="$(sha256_file "$scratch/$name")"
