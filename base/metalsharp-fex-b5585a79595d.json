@@ -12,5 +12,11 @@
     "External/fex-gvisor-tests-bins",
     "External/fex-posixtest-bins",
     "doc/gh-pages"
+  ],
+  "patches": [
+    {
+      "path": "patches/fex/0001-fexcore-mark-map-jit-code-buffers.patch",
+      "sha256": "236606723548027dcf0a124d341b7fdad216ebe6febacd90e544be216ba2d9da"
+    }
   ]
 }

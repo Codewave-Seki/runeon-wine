@@ -1,0 +1,106 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] FEXCore: Mark the code buffers Wine should map with MAP_JIT.
+
+Runeon Wine's patch 0312 maps an allocation with MAP_JIT only when its
+MemExtendedParameterAttributeFlags carry the Wine-private bit
+WINE_MEM_EXTENDED_PARAMETER_MAP_JIT (0x80000000). The fork's Wine
+instead guesses FEX's code buffers from the allocation parameters
+(MEM_EXTENDED_PARAMETER_EC_CODE, or a WOW64 lower bound above the
+32-bit address space), which also catches an application's own EC code
+or W+X memory; that memory is written outside any JIT write window and
+faults forever once it is MAP_JIT.
+
+Set the bit on every Execute allocation of FEXCore::Allocator, the
+code buffers (CodeBuffer, the Windows code cache buffer and the
+dispatcher), and only once JITWriteProtect is set, that is after Wine
+enabled MAP_JIT for the process. FEX writes these buffers only inside
+ScopedJITWrite windows. The WOW64 module now allocates them through its
+VirtualAlloc2 hook, which adds the same above-4GB address requirement
+as its VirtualAlloc hook. Other W+X memory FEX writes outside a JIT
+window (the ARM64EC X64ReturnInstr page, the WOW64 syscall trampolines)
+is allocated elsewhere and stays unmarked. Without MAP_JIT nothing
+changes.
+
+FEX is MIT licensed (SPDX header of the file kept); this change is
+provided under the same licence.
+
+---
+--- a/FEXCore/include/FEXCore/Utils/AllocatorHooks.h
++++ b/FEXCore/include/FEXCore/Utils/AllocatorHooks.h
+@@ -49,18 +49,44 @@ FEX_DEFAULT_VISIBILITY void ClearHooks();
+ FEX_DEFAULT_VISIBILITY size_t GetHostPageSize();
+ 
+ #ifdef _WIN32
++// MetalSharp: set by the Windows frontend when the host maps code buffers as MAP_JIT (macOS): JIT memory is then
++// writable or executable per thread, switched by this call, and every write to it must sit in a ScopedJITWrite.
++using JITWriteProtectPtr = void (*)(bool Enable);
++FEX_DEFAULT_VISIBILITY extern JITWriteProtectPtr JITWriteProtect;
++
++// Runeon: Wine-private MemExtendedParameterAttributeFlags bit (Runeon Wine patch 0312) asking for MAP_JIT memory.
++// Wine honours it only after __wine_virtual_enable_map_jit(), so it is set only once JITWriteProtect is, and only
++// on code buffers, which FEX writes inside ScopedJITWrite windows alone. Wine never guesses this from other
++// parameters: an application's own EC code or W+X memory must not become MAP_JIT.
++constexpr ULONG64 WINE_MEM_EXTENDED_PARAMETER_MAP_JIT = 0x80000000;
++
++inline ULONG64 CodeBufferAttributes(bool Execute) {
++  ULONG64 Attributes = 0;
++#ifdef ARCHITECTURE_arm64ec
++  if (Execute) {
++    Attributes = MEM_EXTENDED_PARAMETER_EC_CODE;
++  }
++#endif
++  if (Execute && JITWriteProtect) {
++    Attributes |= WINE_MEM_EXTENDED_PARAMETER_MAP_JIT;
++  }
++  return Attributes;
++}
++
+ inline void* VirtualAlloc(void* Base, size_t Size, bool Execute = false, bool Commit = true) {
+   // Allocate top-down to avoid polluting the lower VA space, as even on 64-bit some programs (i.e. LuaJIT) require allocations below 4GB.
+   DWORD Flags = (Commit ? MEM_COMMIT : 0) | MEM_RESERVE | MEM_TOP_DOWN;
+-#ifdef ARCHITECTURE_arm64ec
+   MEM_EXTENDED_PARAMETER Parameter {};
+-  if (Execute) {
+-    Parameter.Type = MemExtendedParameterAttributeFlags;
+-    Parameter.ULong64 = MEM_EXTENDED_PARAMETER_EC_CODE;
+-  };
++  Parameter.Type = MemExtendedParameterAttributeFlags;
++  Parameter.ULong64 = CodeBufferAttributes(Execute);
++#ifdef ARCHITECTURE_arm64ec
+   return ::VirtualAlloc2(nullptr, Base, Size, Flags, Execute ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE, Execute ? &Parameter : nullptr,
+                          Execute ? 1 : 0);
+ #else
++  // FEX's WOW64 VirtualAlloc2 adds the same above-4GB address requirement as its VirtualAlloc.
++  if (Parameter.ULong64) {
++    return ::VirtualAlloc2(nullptr, Base, Size, Flags, PAGE_EXECUTE_READWRITE, &Parameter, 1);
++  }
+   return ::VirtualAlloc(Base, Size, Flags, Execute ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE);
+ #endif
+ }
+@@ -81,13 +107,11 @@ inline void* VirtualAllocAligned(size_t Size, size_t Alignment, bool Execute = f
+ 
+   MEM_EXTENDED_PARAMETER Parameters[2] {};
+   ULONG ParamCount = 0;
+-#ifdef ARCHITECTURE_arm64ec
+-  if (Execute) {
++  if (const ULONG64 Attributes = CodeBufferAttributes(Execute)) {
+     Parameters[ParamCount].Type = MemExtendedParameterAttributeFlags;
+-    Parameters[ParamCount].ULong64 = MEM_EXTENDED_PARAMETER_EC_CODE;
++    Parameters[ParamCount].ULong64 = Attributes;
+     ++ParamCount;
+   }
+-#endif
+   Parameters[ParamCount].Type = MemExtendedParameterAddressRequirements;
+   Parameters[ParamCount].Pointer = &AddrReq;
+   ++ParamCount;
+@@ -101,10 +125,6 @@ inline void* VirtualAllocAligned(size_t Size, size_t Alignment, bool Execute = f
+ // Tell the OS that code was written to an executable allocation. Required semantics on Windows are
+ // only the icache flush (already done by ClearICache), but Wine on hosts that enforce W^X (macOS)
+ // uses it to make the pages executable again without taking an execute fault.
+-// MetalSharp: set by the Windows frontend when the host maps code buffers as MAP_JIT (macOS): JIT memory is then
+-// writable or executable per thread, switched by this call, and every write to it must sit in a ScopedJITWrite.
+-using JITWriteProtectPtr = void (*)(bool Enable);
+-FEX_DEFAULT_VISIBILITY extern JITWriteProtectPtr JITWriteProtect;
+ FEX_DEFAULT_VISIBILITY void JITWriteBegin();
+ FEX_DEFAULT_VISIBILITY void JITWriteEnd();
+ 

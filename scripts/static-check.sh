@@ -50,6 +50,12 @@ for definition in "$repo_root"/base/*.json; do
     and (.bundleTimestamp | test("^[0-9]{12}$"))
     and ([.omittedSubmodules[]? | type == "string" and length > 0] | all)' "$definition" >/dev/null \
     || die "invalid Git-pinned source definition: $definition"
+  # Patches a build applies on top of the pinned source, each at its recorded SHA-256.
+  while IFS=$'\t' read -r relative_patch expected_sha256; do
+    require_file "$repo_root/$relative_patch"
+    [[ "$(sha256_file "$repo_root/$relative_patch")" == "$expected_sha256" ]] \
+      || die "patch SHA-256 mismatch: $relative_patch"
+  done < <(jq -r '.patches[]? | [.path, .sha256] | @tsv' "$definition")
 done
 
 for shell_script in "$repo_root"/scripts/*.sh; do
