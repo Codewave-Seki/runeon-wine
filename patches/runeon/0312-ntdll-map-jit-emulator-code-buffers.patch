@@ -20,11 +20,13 @@ the allocation falls back to ordinary memory with a warning.
 
 - mprotect() always fails on MAP_JIT memory, so protection changes on
   such a view only update the page protections, except that a page made
-  inaccessible (the emulator's guard pages) is replaced by a PROT_NONE
-  mapping for good. MAP_JIT can't be combined with MAP_FIXED, so such a
-  page is never reopened: that is refused with an error rather than
-  unmapping it and racing other threads' mmap() for the hole. PAGE_GUARD
-  on these views is not supported for the same reason.
+  inaccessible (the emulator's guard pages) is first replaced by a
+  PROT_NONE mapping, and its protection is recorded only once that
+  succeeded. MAP_JIT can't be combined with MAP_FIXED, so such a page is
+  never reopened: a request that would reopen any page of its range, or
+  that asks for PAGE_GUARD, is refused with an error and changes nothing,
+  rather than unmapping pages and racing other threads' mmap() for the
+  hole.
 - The W^X fault workaround, enabling write exceptions and forcing exec
   protection skip these views: a write or execute fault there comes from
   a thread outside a JIT write window, which is reported and raised as
@@ -81,7 +83,7 @@ workaround stays in place for all other memory.
  
  static UINT_PTR *mem_areas;
  static const UINT_PTR initial_mem_areas[] = { 0, ~(UINT_PTR)0 };
-@@ -1783,13 +1805,53 @@
+@@ -1783,13 +1805,69 @@
  }
  
  
@@ -95,30 +97,46 @@ workaround stays in place for all other memory.
 + */
 +static BOOL set_map_jit_vprot( void *base, size_t size, BYTE vprot )
 +{
-+    char *page = ROUND_ADDR( base, host_page_mask ), *end = (char *)base + size;
-+    BOOL ret = TRUE;
++    char *page, *p, *end = (char *)base + size;
 +
-+    for (; page < end; page += host_page_size)
++    /* ponytail: no reopening and no PAGE_GUARD. MAP_JIT can't be combined with MAP_FIXED, and unmapping
++     * a page to map it again lets a host mmap() from another thread take the hole. Emulators only make
++     * their code inaccessible for guard pages, which they never reopen; a PAGE_GUARD fault would have to
++     * give the page back. Either request is refused for the whole range, which keeps its protection.
++     * Supporting them needs an atomic way to put MAP_JIT memory back. */
++    if (vprot & VPROT_GUARD)
++    {
++        ERR( "PAGE_GUARD isn't supported on MAP_JIT memory %p-%p\n", base, end );
++        return FALSE;
++    }
++    if (get_unix_prot( vprot ) != PROT_NONE)
++    {
++        for (page = ROUND_ADDR( base, host_page_mask ); page < end; page += host_page_size)
++        {
++            if (get_unix_prot( get_host_page_vprot( page )) != PROT_NONE) continue;
++            ERR( "can't make MAP_JIT page %p accessible again\n", page );
++            return FALSE;
++        }
++    }
++
++    for (page = ROUND_ADDR( base, host_page_mask ); page < end; page += host_page_size)
 +    {
 +        char *start = max( page, (char *)base ), *stop = min( page + host_page_size, end );
-+        BOOL was = get_unix_prot( get_host_page_vprot( page )) != PROT_NONE;
++        BYTE after = vprot;
 +
-+        if (!was && get_unix_prot( vprot ) != PROT_NONE)
++        /* the host page becomes inaccessible once none of its pages is; map it before recording that */
++        for (p = page; p < page + host_page_size; p += page_size)
++            if (p < start || p >= stop) after |= get_page_vprot( p );
++        if (get_unix_prot( after ) == PROT_NONE && get_unix_prot( get_host_page_vprot( page )) != PROT_NONE &&
++            anon_mmap_fixed( page, host_page_size, PROT_NONE, 0 ) == MAP_FAILED)
 +        {
-+            /* ponytail: no reopening. MAP_JIT can't be combined with MAP_FIXED, and unmapping the page
-+             * to map it again lets a host mmap() from another thread take the hole. Emulators only make
-+             * their code inaccessible for guard pages, which they never reopen; PAGE_GUARD on such a view
-+             * is unsupported for the same reason (the guard fault can't give the page back). The page
-+             * keeps its protection. Reopening needs an atomic way to put MAP_JIT memory back. */
-+            ERR( "can't make MAP_JIT page %p accessible again\n", page );
-+            ret = FALSE;
-+            continue;
++            /* earlier host pages are changed, each with its record matching its mapping */
++            ERR( "can't make MAP_JIT page %p inaccessible: %s\n", page, strerror( errno ));
++            return FALSE;
 +        }
 +        set_page_vprot( start, stop - start, vprot );
-+        if (was && get_unix_prot( get_host_page_vprot( page )) == PROT_NONE)
-+            anon_mmap_fixed( page, host_page_size, PROT_NONE, 0 );
 +    }
-+    return ret;
++    return TRUE;
 +}
 +#endif
 +
@@ -135,7 +153,7 @@ workaround stays in place for all other memory.
      if (!use_kernel_writewatch && view->protect & VPROT_WRITEWATCH)
      {
          set_page_vprot_default( base, size, vprot | VPROT_WRITEWATCH );
-@@ -2178,8 +2240,48 @@
+@@ -2178,8 +2256,48 @@
      }
      status = create_view( view_ret, ptr, size, vprot );
      if (status != STATUS_SUCCESS) unmap_area( ptr, size );
@@ -184,7 +202,7 @@ workaround stays in place for all other memory.
  
  
  /***********************************************************************
-@@ -4568,6 +4670,9 @@
+@@ -4568,6 +4686,9 @@
      void *addr = (void *)rec->ExceptionInformation[1];
      char *page = ROUND_ADDR( addr, host_page_mask );
      BYTE vprot;
@@ -194,7 +212,7 @@ workaround stays in place for all other memory.
  
      mutex_lock( &virtual_mutex );  /* no need for signal masking inside signal handler */
      vprot = get_host_page_vprot( page );
-@@ -4614,7 +4719,17 @@
+@@ -4614,7 +4735,17 @@
              ret = STATUS_GUARD_PAGE_VIOLATION;
          }
          else ret = grow_thread_stack( data, page, &stack_info );
@@ -212,7 +230,7 @@ workaround stays in place for all other memory.
      else if (err == EXCEPTION_WRITE_FAULT)
      {
          if (vprot & VPROT_WRITEWATCH)
-@@ -5005,7 +5120,8 @@
+@@ -5005,7 +5136,8 @@
              /* file mappings are always accessible */
              BYTE commit = is_view_valloc( view ) ? 0 : VPROT_COMMITTED;
  
@@ -222,7 +240,7 @@ workaround stays in place for all other memory.
          }
      }
      server_leave_uninterrupted_section( &virtual_mutex, &sigset );
-@@ -5024,7 +5140,7 @@
+@@ -5024,7 +5156,7 @@
      if (!enable_write_exceptions && enable)  /* change all existing views */
      {
          WINE_RB_FOR_EACH_ENTRY( view, &views_tree, struct file_view, entry )
@@ -231,7 +249,7 @@ workaround stays in place for all other memory.
                  mprotect_range( view->base, view->size, 0, 0 );
      }
      enable_write_exceptions = enable;
-@@ -5116,13 +5232,33 @@
+@@ -5116,13 +5248,33 @@
  
              if (vprot & VPROT_WRITECOPY) status = STATUS_INVALID_PAGE_PROTECTION;
              else if (is_dos_memory) status = allocate_dos_memory( &view, vprot );

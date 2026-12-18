@@ -170,7 +170,7 @@ The `cx27-arm64` branch builds Wine natively for Apple silicon. Its patch sets, 
   2. the scripts' default patch-set selection still picks that patch set;
   3. the merge adds only `cx27p-*` patch sets, `03NN` patches, base definitions and script changes that leave the `cx26.3-*` builds unchanged;
   4. an x86_64 fix release can still be made from `main` afterwards.
-- A patch file referenced by a tagged patch set or already merged into `main` never changes; a change gets a new numbered file. Manifest SHA-256 values enforce this.
+- A patch file referenced by any tagged patch set, or merged into `main`, never changes from the first time either holds; later revisions get a new patch number. A development patch not yet in `main` and not referenced by any tagged patch set may be revised in place during review, with its manifest SHA-256 updated. Manifest SHA-256 values only prove that a patch matches its manifest, not that it is unchanged.
 - ARM-only logic is guarded (`__aarch64__`, `__arm64ec__`, arm64-only `wine.inf` sections), so the same patch set can later build x86_64 unchanged.
 - CI's integration check covers the newest `cx26.3-*` patch set only, because the `cx27p-*` base has no public `sourceUrl`; `cx27p-*` integration checks run locally before every commit.
 - Transition: once the first ARM milestone that runs end to end is merged into `main`, `cx27-arm64` is deleted and ARM work continues on short-lived topic branches from `main`. When x86_64 also moves to this base there is one patch set and one source with two builds, and `main` is the only line.
