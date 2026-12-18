@@ -1,0 +1,30 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] wine.inf: Point the arm64 emulator keys at FEX.
+
+On arm64, Wine loads the x64 emulator named by the default value of
+HKLM\Software\Microsoft\Wow64\amd64 into ARM64EC processes, and the x86
+emulator named by ...\Wow64\x86 into WoW64 processes. The base names
+xtajit64.dll and xtajit.dll there, so no x64 or x86 program can run:
+Wine's own xtajit64.dll reports "x64 emulation not implemented", and
+Wine does not build an xtajit.dll.
+
+Name the FEX modules this runtime installs instead: libarm64ecfex.dll
+for amd64 and libwow64fex.dll for x86. Only the
+[CurrentVersionWow64.ntarm64] section changes, so prefixes on other
+hosts are unaffected. The value is a plain default: a prefix can still
+name another emulator.
+
+--- a/loader/wine.inf.in
++++ b/loader/wine.inf.in
+@@ -401,9 +401,9 @@
+ HKLM,%CurrentVersion%,"CommonFilesDir (x86)",,"%16428%"
+ HKLM,%CurrentVersion%,"ProgramFilesDir (Arm)",,"C:\Program Files (Arm)"
+ HKLM,%CurrentVersion%,"CommonFilesDir (Arm)",,"C:\Program Files (Arm)\Common Files"
+-HKLM,Software\Microsoft\Wow64\amd64,,2,"xtajit64.dll"
++HKLM,Software\Microsoft\Wow64\amd64,,2,"libarm64ecfex.dll"
+ HKLM,Software\Microsoft\Wow64\arm,,2,"wowarmhw.dll"
+-HKLM,Software\Microsoft\Wow64\x86,,2,"xtajit.dll"
++HKLM,Software\Microsoft\Wow64\x86,,2,"libwow64fex.dll"
+ 
+ [CurrentVersionWow64.ntx86]
+ HKLM,%CurrentVersion%,"ProgramFilesDir (x86)",,"%16422%"

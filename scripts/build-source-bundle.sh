@@ -12,6 +12,7 @@ output_dir="$2"
 work_root="${RUNEON_WINE_WORK_ROOT:-$repo_root/.work}"
 
 load_base_manifest
+[[ -n "$base_source_url" ]] || die "source bundles for a base without a public download URL are not supported yet"
 require_release_tag_checkout_if_published
 "$script_dir/verify-source.sh" "$source_root" >/dev/null
 

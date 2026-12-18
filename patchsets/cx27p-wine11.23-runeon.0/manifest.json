@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "patchSetId": "cx27p-wine11.23-runeon.0",
+  "baseId": "crossover-preview-20261211-wine-11.23",
+  "patches": [
+    {
+      "order": 1,
+      "path": "patches/runeon/0310-wine-inf-fex-emulator-defaults.patch",
+      "sha256": "47ed82474bd389c115846c7ed12f6a5322b33b54b677ab1aba337462b897f2f1",
+      "kind": "runeon-build",
+      "status": "active",
+      "risk": "low",
+      "summary": "Sets the default x64 and x86 emulator values in the arm64 section of wine.inf to the FEX modules the runtime installs (libarm64ecfex.dll, libwow64fex.dll) instead of xtajit64.dll, a stub without x64 emulation, and xtajit.dll, which Wine does not build. Data only; prefixes on other hosts are unaffected, and a prefix may still name another emulator.",
+      "testStrategy": "Native arm64 build with the arm64ec, aarch64 and i386 PE targets; in a fresh prefix, wineboot -i writes both values, an x86_64 probe loads libarm64ecfex.dll and an i386 probe loads libwow64fex.dll (+loaddll).",
+      "verification": [
+        {
+          "path": "loader/wine.inf.in",
+          "contains": ",,2,\"libarm64ecfex.dll\"",
+          "occurrences": 1
+        },
+        {
+          "path": "loader/wine.inf.in",
+          "contains": ",,2,\"libwow64fex.dll\"",
+          "occurrences": 1
+        }
+      ]
+    }
+  ]
+}

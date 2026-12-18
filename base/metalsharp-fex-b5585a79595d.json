@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "componentId": "metalsharp-fex-b5585a79595d",
+  "sourceRepository": "https://github.com/metalsharp/MetalSharp-Wine.git",
+  "sourceCommit": "b5585a79595d3cfb0654d13536cef6f6284606b7",
+  "sourceArchiveName": "metalsharp-fex-b5585a79595d.tar.gz",
+  "sourceArchiveSha256": "ddb92af0c30c415e067562f3cead1ea98afca32d42b644d3e854ccc2869a393a",
+  "sourceRoot": "metalsharp-fex-b5585a79595d",
+  "bundleTimestamp": "202612160023",
+  "omittedSubmodules": [
+    "External/fex-gcc-target-tests-bins",
+    "External/fex-gvisor-tests-bins",
+    "External/fex-posixtest-bins",
+    "doc/gh-pages"
+  ]
+}

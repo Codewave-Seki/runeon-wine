@@ -40,6 +40,18 @@ while IFS=$'\t' read -r component_id relative_definition relative_build; do
     || die "invalid component definition or id mismatch: $relative_definition"
 done < <(jq -r '.components[]? | [.id, .definition, .build] | @tsv' "$patch_manifest")
 
+# Git-pinned sources are rebuilt from these fields by fetch_git_source_archive.
+for definition in "$repo_root"/base/*.json; do
+  jq -e 'has("sourceRepository") | not' "$definition" >/dev/null && continue
+  jq -e '(.sourceCommit | test("^[0-9a-f]{40}$"))
+    and (.sourceArchiveSha256 | test("^[0-9a-f]{64}$"))
+    and (.sourceArchiveName | test("^[A-Za-z0-9][A-Za-z0-9._-]*\\.tar\\.gz$"))
+    and (.sourceRoot | test("^[A-Za-z0-9][A-Za-z0-9._-]*$"))
+    and (.bundleTimestamp | test("^[0-9]{12}$"))
+    and ([.omittedSubmodules[]?, .omittedPaths[]? | type == "string" and length > 0] | all)' "$definition" >/dev/null \
+    || die "invalid Git-pinned source definition: $definition"
+done
+
 for shell_script in "$repo_root"/scripts/*.sh; do
   bash -n "$shell_script"
 done

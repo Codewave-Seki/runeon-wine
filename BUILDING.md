@@ -6,7 +6,10 @@
 source_root="$(scripts/fetch-source.sh)"
 ```
 
-The script accepts only the archive SHA-256 pinned in the manifest and verifies `VERSION`. The default cache is under `.work/` and is not committed to Git.
+The script uses the base the selected patch set names in its `baseId` (`base/<baseId>.json`), accepts only the archive SHA-256 pinned there and verifies `VERSION`. The default cache is under `.work/` and is not committed to Git.
+
+- A base without `sourceUrl` has no public download: place its `sourceArchiveName` in `.work/downloads/` (or the `--work-root` given) yourself. The script still accepts it only at the pinned SHA-256.
+- A component pinned to a Git commit (`sourceRepository`, `sourceCommit`) is packed from that commit and its recursive submodules, without the listed `omittedSubmodules` and `omittedPaths`, with fixed timestamps, owners and order and without extended attributes. The result must match the recorded SHA-256, which was produced with the macOS bsdtar and gzip.
 
 ## 2. Apply the patch series
 
@@ -54,6 +57,43 @@ scripts/build-icu-component.sh --work-root "$PWD/.work" "$output_dir"
 - It needs `make`, `bison`, `flex` and MinGW-w64 with `g++` for i686 and x86_64. It builds only `dlls/icu`, `dlls/icuuc` and `dlls/icuin` and the Wine tools they need.
 - `$output_dir` must not exist or be empty. It receives `lib/wine/{i386,x86_64}-windows/{icu,icuuc,icuin}.dll`, `share/wine/nls/icudtl.dat`, the licence texts under `share/wine/licenses/wine-12.0-rc2-icu/` and `SHA256SUMS`. Add these files to the installed Wine tree of the patched base; they replace nothing, as the base has no ICU modules.
 - The build tree and the extracted source are removed afterwards; the verified archive stays in `.work/downloads`.
+
+## 3b. Native arm64 build on the CrossOver Preview base
+
+`cx27p-*` patch sets apply to the Wine tree of CrossOver Preview 20261211 (`base/crossover-preview-20261211-wine-11.23.json`, Wine 11.23). The build is native on Apple silicon: the arm64 Unix side plus the arm64ec, aarch64 and i386 PE targets. The base carries no x86 emulator; FEX is built from the fork pinned in `base/metalsharp-fex-b5585a79595d.json`:
+
+```bash
+bash -c 'source scripts/common.sh; fetch_component_archive base/metalsharp-fex-b5585a79595d.json "$PWD/.work"'
+```
+
+A complete build of `cx27p-wine11.23-runeon.0` was verified on macOS 27.0.1 with Xcode 27.2 (Apple clang 21) for the Unix side and llvm-mingw 20261020 (clang 23.1.4) first in `PATH` for the PE targets:
+
+```bash
+"$source_root/configure" \
+  --build=aarch64-apple-darwin \
+  --host=aarch64-apple-darwin \
+  --prefix="$install_root" \
+  --enable-archs=arm64ec,aarch64,i386 \
+  --disable-tests \
+  --with-gstreamer \
+  --without-ffmpeg \
+  --without-usb \
+  --without-pcap \
+  --without-cups \
+  --without-krb5 \
+  --without-gssapi \
+  --without-opencl \
+  --without-x
+```
+
+- `make install` puts the loader in `lib/wine/aarch64-unix/wine.app` and signs it ad hoc with `loader/wine_arm64_entitlements.plist`. configure warns that Wine "will crash on launch" without a provisioning profile: the loader reserves the low 8 GB with its PAGEZERO, and only a process holding `com.apple.developer.cross-architecture-support` gets the low memory back. An ad hoc signed loader stops at once with `failed to map the shared user data: c0000017`, for 64-bit programs too. Re-sign the installed tree with a Developer ID and a provisioning profile that grants the entitlement before running anything but `wine --version`.
+- Patch `0310` points the arm64 `Wow64\amd64` and `Wow64\x86` values of `wine.inf` at the FEX modules; the base names `xtajit64.dll`, which has no x64 emulation, and `xtajit.dll`, which Wine does not build.
+- FEX is built once per target with CMake, Ninja and its `Data/CMake/toolchain_mingw.cmake`: `MINGW_TRIPLE=arm64ec-w64-mingw32` gives `libarm64ecfex.dll`, `MINGW_TRIPLE=aarch64-w64-mingw32` gives `libwow64fex.dll`. Use `-DENABLE_LTO=OFF -DBUILD_TESTING=OFF -DTUNE_CPU=none -DTUNE_ARCH=generic`; with thin LTO the ARM64EC link fails with `undefined symbol: #SyncThreadContext (EC symbol)`.
+- FEX's Unix library, `Source/Windows/UnixLib/FEXUnixLib.cpp`, is built with the host `clang++ -std=c++20 -dynamiclib` and installed as `lib/wine/aarch64-unix/libarm64ecfex.so` and `libwow64fex.so`. The two DLLs go to `lib/wine/aarch64-windows`.
+- The Unix side, FEX's Unix library and the native dependencies are built with `MACOSX_DEPLOYMENT_TARGET=27.0`; the pinned FEX fork requires macOS 27. The prebuilt MoltenVK keeps its own minimum (11.0).
+- `--without-ffmpeg` only turns off the Unix FFmpeg path; Wine's bundled PE FFmpeg under `libs/ffmpeg` is still built, as in WineHQ 11.23.
+- The base's `wine.inf` installs no font files, so no stand-in fonts are needed.
+- Apple components (D3DMetal, CrossArchitecture and their libraries) are never part of the build or its output.
 
 ## 4. Build the corresponding-source bundle
 
