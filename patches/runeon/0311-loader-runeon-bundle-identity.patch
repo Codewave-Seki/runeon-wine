@@ -1,0 +1,171 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] loader: Give the arm64 loader bundle Runeon's identity.
+
+A product branding change, not a Wine fix; the arm64 counterpart of
+0177 on the main line. The Info.plist the loader embeds in its
+__TEXT,__info_plist section and installs as wine.app/Contents/Info.plist
+names CrossOver: bundle identifier com.codeweavers.CrossOver.wineloader
+and bundle name "CrossOver-Hosted Application". The identifier must be
+the one the runtime is signed and provisioned for, and the bundle name
+is the title of the macOS application menu.
+
+Set the identifier to app.runeon.macos.wine and the name to Runeon,
+and remove the loader's in-place rewrite of that name (CrossOver Hack
+13438). The rewrite runs whenever the page size is 4 KB, which is the
+mode the cross-architecture entitlement is for: it makes a page of the
+signed __TEXT segment writable with vm_protect(VM_PROT_COPY) and
+overwrites the bundle name with WINEPRELOADERAPPNAME or argv[1]. A
+signed runtime should not modify its own text pages, and the menu bar
+should not name the program.
+
+No shader caches exist yet for this loader, so unlike 0177 the
+identifier can change.
+
+--- a/loader/main.c
++++ b/loader/main.c
+@@ -41,12 +41,6 @@
+ # include <mach-o/getsect.h>
+ #endif
+ 
+-#ifdef __APPLE__ /* CrossOver Hack 13438 */
+-#include <mach/mach.h>
+-#include <mach/vm_map.h>
+-#include <mach-o/ldsyms.h>
+-#endif
+-
+ #include "main.h"
+ 
+ #if defined(__APPLE__) && !defined(HAVE_WINE_PRELOADER)
+@@ -193,105 +187,7 @@
+     free( dir );
+     free( path );
+     return handle;
+-}
+-
+-#ifdef __APPLE__
+-#define min(a,b)   (((a) < (b)) ? (a) : (b))
+-/***********************************************************************
+- *           apple_override_bundle_name
+- *
+- * Rewrite the bundle name in the Info.plist embedded in the loader.
+- * This is the only way to control the title of the application menu
+- * when using the Mac driver.  The GUI frameworks call down into Core
+- * Foundation to get the bundle name for that.
+- *
+- * CrossOver Hack 13438
+- */
+-static void apple_override_bundle_name( int argc, char *argv[] )
+-{
+-    char* info_plist;
+-    unsigned long remaining;
+-    static const char prefix[] = "<key>CFBundleName</key>\n    <string>";
+-    const size_t prefix_len = strlen(prefix);
+-    static const char suffix[] = "</string>";
+-    const size_t suffix_len = strlen(suffix);
+-    static const char padding[] = "<!-- bundle name padding -->";
+-    const size_t padding_len = strlen(padding);
+-    char* bundle_name;
+-    const char* p;
+-    size_t bundle_name_len, max_bundle_name_len;
+-    vm_address_t start, end;
+-    const char* new_bundle_name = getenv("WINEPRELOADERAPPNAME");
+-    size_t new_bundle_name_len;
+-
+-    /* The vm_protect() call crashes when run with 16k pages (for unknown reasons),
+-     * but Wine never runs in that mode anyway.
+-     */
+-    if (getpagesize() != 4096)
+-        return;
+-
+-    unsetenv("WINEPRELOADERAPPNAME");
+-
+-    if (!new_bundle_name && argc < 2)
+-        return;
+-
+-    info_plist = (char *)getsectiondata(_NSGetMachExecuteHeader(), "__TEXT", "__info_plist", &remaining);
+-    if (!info_plist || !remaining)
+-        return;
+-
+-    bundle_name = strnstr(info_plist, prefix, remaining);
+-    if (!bundle_name)
+-        return;
+-
+-    bundle_name += prefix_len;
+-    remaining -= bundle_name - info_plist;
+-    p = strnstr(bundle_name, suffix, remaining);
+-    if (!p)
+-        return;
+-
+-    bundle_name_len = p - bundle_name;
+-    remaining -= bundle_name_len + suffix_len;
+-
+-    max_bundle_name_len = bundle_name_len;
+-    if (padding_len <= remaining &&
+-        !memcmp(bundle_name + bundle_name_len + suffix_len, padding, padding_len))
+-        max_bundle_name_len += padding_len;
+-
+-    if (!new_bundle_name)
+-    {
+-        new_bundle_name = argv[1];
+-        if ((p = strrchr(new_bundle_name, '\\'))) new_bundle_name = p + 1;
+-        if ((p = strrchr(new_bundle_name, '/'))) new_bundle_name = p + 1;
+-        if (strspn(new_bundle_name, "0123456789abcdefABCDEF") == 32 &&
+-            new_bundle_name[32] == '.')
+-            new_bundle_name += 33;
+-        if ((p = strrchr(new_bundle_name, '.')) && p != new_bundle_name)
+-            new_bundle_name_len = p - new_bundle_name;
+-        else
+-            new_bundle_name_len = strlen(new_bundle_name);
+-    }
+-    else
+-        new_bundle_name_len = strlen(new_bundle_name);
+-
+-    if (!new_bundle_name_len)
+-        return;
+-
+-    start = (vm_address_t)bundle_name;
+-    end = (vm_address_t)(bundle_name + max_bundle_name_len + suffix_len);
+-    start &= ~(getpagesize() - 1);
+-    end = (end + getpagesize() - 1) & ~(getpagesize() - 1);
+-    if (vm_protect(mach_task_self(), start, end - start, 0,
+-                   VM_PROT_READ|VM_PROT_WRITE|VM_PROT_COPY) == KERN_SUCCESS)
+-    {
+-        size_t copy_len = min(new_bundle_name_len, max_bundle_name_len);
+-        memcpy(bundle_name, new_bundle_name, copy_len);
+-        memcpy(bundle_name + copy_len, suffix, suffix_len);
+-        if (copy_len < max_bundle_name_len)
+-            memset(bundle_name + copy_len + suffix_len, ' ', max_bundle_name_len - copy_len);
+-        vm_protect(mach_task_self(), start, end - start, 0, VM_PROT_READ|VM_PROT_EXECUTE);
+-    }
+ }
+-#endif
+ 
+ /**********************************************************************
+  *           main
+@@ -302,10 +198,6 @@
+ 
+     init_reserved_areas();
+ 
+-#ifdef __APPLE__ /* CrossOver Hack 13438 */
+-    apple_override_bundle_name(argc, argv);
+-#endif
+-
+     if ((handle = try_dlopen( get_self_exe() )) ||
+         (handle = try_dlopen( argv[0] )))
+     {
+--- a/loader/wine_info.plist.in
++++ b/loader/wine_info.plist.in
+@@ -9,11 +9,11 @@
+     <key>CFBundleExecutable</key>
+     <string>wine</string>
+     <key>CFBundleIdentifier</key>
+-    <string>com.codeweavers.CrossOver.wineloader</string><!-- CrossOver Hack 10913 -->
++    <string>app.runeon.macos.wine</string><!-- CrossOver Hack 10913 -->
+     <key>CFBundleInfoDictionaryVersion</key>
+     <string>6.0</string>
+     <key>CFBundleName</key>
+-    <string>CrossOver-Hosted Application</string><!-- CrossOver Hack 10913 -->
++    <string>Runeon</string><!-- CrossOver Hack 10913 -->
+     <key>CFBundlePackageType</key>
+     <string>APPL</string>
+     <key>CFBundleShortVersionString</key>

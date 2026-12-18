@@ -7,7 +7,7 @@
       "order": 1,
       "path": "patches/runeon/0310-wine-inf-fex-emulator-defaults.patch",
       "sha256": "47ed82474bd389c115846c7ed12f6a5322b33b54b677ab1aba337462b897f2f1",
-      "kind": "runeon-build",
+      "kind": "runeon-product",
       "status": "active",
       "risk": "low",
       "summary": "Sets the default x64 and x86 emulator values in the arm64 section of wine.inf to the FEX modules the runtime installs (libarm64ecfex.dll, libwow64fex.dll) instead of xtajit64.dll, a stub without x64 emulation, and xtajit.dll, which Wine does not build. Data only; prefixes on other hosts are unaffected, and a prefix may still name another emulator.",
@@ -21,6 +21,28 @@
         {
           "path": "loader/wine.inf.in",
           "contains": ",,2,\"libwow64fex.dll\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 2,
+      "path": "patches/runeon/0311-loader-runeon-bundle-identity.patch",
+      "sha256": "11782a283aeb64a28c668093f9e83ffeace4840dad99a36ba4ab80544cf1c480",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "Product identity of the arm64 loader bundle, the counterpart of 0177: the Info.plist embedded in the loader's __TEXT,__info_plist section and installed as wine.app/Contents/Info.plist gets CFBundleIdentifier app.runeon.macos.wine, the identifier the runtime is signed and provisioned for, and CFBundleName Runeon instead of the CrossOver values. The loader's in-place rewrite of the bundle name (CrossOver Hack 13438), which with 4 KB pages makes a signed __TEXT page writable and copies WINEPRELOADERAPPNAME or argv[1] into it, is removed. Not opt-in: it is the product's identity for every program. The loader is ABI-sensitive.",
+      "testStrategy": "Native arm64 build: the loader's __TEXT,__info_plist section and wine.app/Contents/Info.plist both carry app.runeon.macos.wine and Runeon, and the loader has no vm_protect import; the Developer ID signed bundle starts wineboot.",
+      "verification": [
+        {
+          "path": "loader/wine_info.plist.in",
+          "contains": "<string>app.runeon.macos.wine</string>",
+          "occurrences": 1
+        },
+        {
+          "path": "loader/wine_info.plist.in",
+          "contains": "<string>Runeon</string>",
           "occurrences": 1
         }
       ]
