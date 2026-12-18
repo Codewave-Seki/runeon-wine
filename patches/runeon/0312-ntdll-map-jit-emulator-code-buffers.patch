@@ -20,12 +20,15 @@ emulator sets that bit on each call that allocates one of its code
 buffers, and only after calling the export. Nothing else is guessed
 from the allocation parameters: an application's own W+X or ARM64EC
 code memory may be written outside any JIT write window, so it stays
-on Wine's normal path. The bit is a per-call argument, so no state is
-left between calls or shared between threads. The bit is trusted from
-any caller: a Windows program never passes it, and a guest that does
-opts into MAP_JIT semantics for that allocation. Windows defines no
-attribute bit above 0x80 and Wine ignores unknown bits, so elsewhere,
-and before the export is called, the bit has no effect. If MAP_JIT
+on Wine's normal path. Wine keeps only the process-wide state set by
+the export (map_jit_enabled); the bit is a per-call argument, so no
+marker waits for a later allocation or passes between threads. The bit
+is a private convention and authenticates nobody: once the export has
+been called, any caller that passes it gets MAP_JIT for that
+allocation, with its semantics. Windows defines no attribute bit above
+0x80 and Wine ignores unknown bits, so elsewhere, and before the export
+is called, the bit has no effect; check again that the bit is still
+free when the Wine base is upgraded. If MAP_JIT
 fails, the allocation falls back to ordinary memory with a warning;
 the emulator's write windows don't affect such memory, and Wine's W^X
 fault workaround handles its writes and execution as on the base.
