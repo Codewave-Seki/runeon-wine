@@ -157,12 +157,23 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0225` | Windows provides `webauthn.dll` to every process; without it, Chromium-based browsers fall back to their own FIDO flow, which in an embedded CEF browser shows no UI and never settles. The module only answers that no authenticator is available, so there is nothing to opt in to; it identifies no process. | New module only, API version 1: no platform authenticator, `NTE_USER_CANCELLED` with a NULL result for both operations, Windows' error-name table. No real passkey or security key support; no unix call, server request or shared structure. |
 | `0310` (`cx27-arm64`) | The runtime installs FEX as its only x86 emulator; the base's defaults name a stub and a module Wine does not build, so no x64 or x86 program could start. | The arm64 `Wow64\amd64` and `Wow64\x86` default values in `wine.inf` only; other hosts and a prefix that names another emulator are unchanged. |
 | `0311` (`cx27-arm64`) | The product's identity: the loader bundle must carry the identifier the runtime is signed and provisioned for, and the menu bar names Runeon, as `0177` does on the main line. | The embedded and installed bundle identifier and name, and the removal of the loader's in-place rename (Hack 13438). |
+| `0312` (`cx27-arm64`) | macOS on Apple silicon grants write and execute access together only to MAP_JIT memory, so the emulator's code buffers otherwise go through a fault and an `mprotect()` on every code write and the next execution. | Apple silicon only, and only after the emulator calls `__wine_virtual_enable_map_jit()`; only `MEM_EXTENDED_PARAMETER_EC_CODE` allocations and, in a WoW64 process, committed W+X allocations with a lower bound at or above `0x7ffe0000` and no upper limit. `METALSHARP_NO_MAPJIT=1` keeps the emulator from calling it. On other hosts the added checks compile away. |
 
 ## The cx27-arm64 branch
 
-The `cx27-arm64` branch builds Wine natively for Apple silicon. Its patch sets, named `cx27p-wine<version>-runeon.N`, apply to the Wine tree of CrossOver Preview 20261211 (`base/crossover-preview-20261211-wine-11.23.json`, Wine 11.23). The main line and this branch never share a base or a patch set.
+The `cx27-arm64` branch builds Wine natively for Apple silicon. Its patch sets, named `cx27p-wine<version>-runeon.N`, apply to the Wine tree of CrossOver Preview 20261211 (`base/crossover-preview-20261211-wine-11.23.json`, Wine 11.23). The `cx26.3-*` and `cx27p-*` patch sets never share a base.
 
-- This branch is never merged into `main`; fixes from `main` are cherry-picked into it and ported to this base.
+- `cx27-arm64` is a temporary development branch. After each reviewed batch it is merged into `main`.
+- `main` stays the x86_64 release branch. An x86_64 fix is made on `main` as a new `cx26.3-*` patch set, then merged or cherry-picked into `cx27-arm64` and ported to `cx27p-*` where it applies.
+- A merge into `main` requires all of these:
+  1. the static and integration checks of the newest `cx26.3-*` patch set pass;
+  2. the scripts' default patch-set selection still picks that patch set;
+  3. the merge adds only `cx27p-*` patch sets, `03NN` patches, base definitions and script changes that leave the `cx26.3-*` builds unchanged;
+  4. an x86_64 fix release can still be made from `main` afterwards.
+- A patch file referenced by a tagged patch set or already merged into `main` never changes; a change gets a new numbered file. Manifest SHA-256 values enforce this.
+- ARM-only logic is guarded (`__aarch64__`, `__arm64ec__`, arm64-only `wine.inf` sections), so the same patch set can later build x86_64 unchanged.
+- CI's integration check covers the newest `cx26.3-*` patch set only, because the `cx27p-*` base has no public `sourceUrl`; `cx27p-*` integration checks run locally before every commit.
+- Transition: once the first ARM milestone that runs end to end is merged into `main`, `cx27-arm64` is deleted and ARM work continues on short-lived topic branches from `main`. When x86_64 also moves to this base there is one patch set and one source with two builds, and `main` is the only line.
 - ARM patches are numbered `03NN` (`patches/runeon/03NN-<slug>.patch`). A main-line patch ported to this base keeps its number when it applies unchanged; otherwise the port gets a `03NN` number and names the main-line patch it follows.
 - A `cx27p-*` patch set is always selected explicitly with `RUNEON_WINE_PATCHSET_DEFINITION=patchsets/<id>`; the scripts' default stays on the newest `cx26.3-*` patch set.
 - The base archive has no public download: it is placed in the work root by hand and accepted only at the recorded SHA-256 (`BUILDING.md` §1).
