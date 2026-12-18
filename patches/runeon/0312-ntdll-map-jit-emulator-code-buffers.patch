@@ -1,0 +1,263 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Back the x64 emulator's code buffers with MAP_JIT memory on Apple silicon.
+
+macOS on Apple silicon never maps memory writable and executable at
+once except MAP_JIT memory. On this base the emulator's code buffers
+(FEX's ARM64EC and WOW64 modules) are plain W+X allocations, which
+Wine's W^X workaround keeps writable or executable: every code write
+takes a fault and an mprotect() to make the host page writable, the
+next execution another one to make it executable, and while the page
+is writable every other thread executing from it faults too.
+
+Add __wine_virtual_enable_map_jit(), exported from the Unix ntdll,
+which the emulator's Unix library calls once it can switch its threads
+with pthread_jit_write_protect_np() around every code write. From then
+on, allocations that can only be the emulator's code buffers, ARM64EC
+code memory and, in a WoW64 process, committed W+X memory above the
+32-bit address space with no upper limit, are mapped with MAP_JIT where
+the kernel places them, as views marked VPROT_MAPJIT:
+
+- mprotect() always fails on MAP_JIT memory, so protection changes on
+  such a view only update the page protections, except that a page made
+  inaccessible (the emulator's guard pages) is replaced by a PROT_NONE
+  mapping and gets MAP_JIT memory back when it is opened again;
+- the W^X fault workaround and enabling write exceptions skip these
+  views: a write or execute fault there means the faulting thread was in
+  the wrong JIT write mode, which is reported and raised as an access
+  violation instead of being retried forever;
+- release and decommit keep their existing paths, which munmap() the
+  view or replace it with a PROT_NONE mapping.
+
+Instruction cache maintenance stays with the emulator, which flushes
+the range it wrote on the writing thread; other threads keep executing
+from the buffer while one writes. Signal delivery switches a thread to
+execute mode and sigreturn restores the interrupted mode.
+
+Without a call to the export, behaviour is that of the base. The
+implementation follows MetalSharp-Wine (LGPL-2.1-or-later), reduced to
+the MAP_JIT parts and adapted to this base, where Wine's own W^X
+workaround stays in place for all other memory.
+
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -135,6 +135,7 @@
+ #define VPROT_SYSTEM           0x0200  /* system view (underlying mmap not under our control) */
+ #define VPROT_PLACEHOLDER      0x0400
+ #define VPROT_FREE_PLACEHOLDER 0x0800
++#define VPROT_MAPJIT           0x1000  /* MAP_JIT memory: never mprotect()ed, see map_jit_view() */
+ 
+ /* Conversion from VPROT_* to Win32 flags */
+ static const BYTE VIRTUAL_Win32Flags[16] =
+@@ -241,6 +242,23 @@
+ static BOOL write_exec_disallowed;  /* whether PROT_WRITE | PROT_EXEC is disallowed by the OS */
+ static BOOL enable_write_exceptions;  /* raise exception on writes to executable memory */
+ 
++#if defined(__APPLE__) && defined(__aarch64__)
++/* An x64 emulator's JIT code buffers are W+X, which macOS on Apple silicon only grants to MAP_JIT memory.
++ * Without it every code write takes a fault and an mprotect() to make the page writable, and the next
++ * execution another one to make it executable, which stops every other thread running code from that
++ * page meanwhile. With MAP_JIT each thread switches between writing and executing all such memory with
++ * pthread_jit_write_protect_np(). The emulator opts in through this export because it must then bracket
++ * all of its code writes: a write in execute mode faults and can't be fixed up. */
++static BOOL map_jit_enabled;
++
++DECLSPEC_EXPORT BOOL __wine_virtual_enable_map_jit(void)
++{
++    map_jit_enabled = TRUE;
++    TRACE( "MAP_JIT enabled for emulator code buffers\n" );
++    return TRUE;
++}
++#endif
++
+ static UINT_PTR *mem_areas;
+ static const UINT_PTR initial_mem_areas[] = { 0, ~(UINT_PTR)0 };
+ static unsigned int mem_areas_size = 0x1000 << sizeof(void*);
+@@ -1783,13 +1801,59 @@
+ }
+ 
+ 
++#if defined(__APPLE__) && defined(__aarch64__)
+ /***********************************************************************
++ *           set_map_jit_vprot
++ *
++ * Protection change on a MAP_JIT view. mprotect() always fails on MAP_JIT memory, so its host pages
++ * stay read/write/execute and each thread's JIT write mode decides what it may do. A host page that
++ * becomes inaccessible is replaced by a PROT_NONE mapping, and gets MAP_JIT memory back when it is
++ * made accessible again. virtual_mutex must be held by caller.
++ */
++static BOOL set_map_jit_vprot( void *base, size_t size, BYTE vprot )
++{
++    char *page = ROUND_ADDR( base, host_page_mask ), *end = (char *)base + size;
++    BOOL ret = TRUE;
++
++    for (; page < end; page += host_page_size)
++    {
++        char *start = max( page, (char *)base ), *stop = min( page + host_page_size, end );
++        BOOL was = get_unix_prot( get_host_page_vprot( page )) != PROT_NONE, now;
++        void *ptr;
++
++        set_page_vprot( start, stop - start, vprot );
++        now = get_unix_prot( get_host_page_vprot( page )) != PROT_NONE;
++        if (now == was) continue;
++        if (!now)
++        {
++            anon_mmap_fixed( page, host_page_size, PROT_NONE, 0 );
++            continue;
++        }
++        /* ponytail: MAP_JIT can't be combined with MAP_FIXED, so the page is unmapped and mapped
++         * again at the same hint; a host mmap() from another thread in between can take the hole.
++         * Emulators only make their code inaccessible for guard pages, which they never reopen. */
++        munmap( page, host_page_size );
++        ptr = mmap( page, host_page_size, PROT_READ | PROT_WRITE | PROT_EXEC,
++                    MAP_PRIVATE | MAP_ANON | MAP_JIT, -1, 0 );
++        if (ptr == page) continue;
++        if (ptr != MAP_FAILED) munmap( ptr, host_page_size );
++        ERR( "lost MAP_JIT page %p\n", page );
++        ret = FALSE;
++    }
++    return ret;
++}
++#endif
++
++/***********************************************************************
+  *           set_vprot
+  *
+  * Change the protection of a range of pages.
+  */
+ static BOOL set_vprot( struct file_view *view, void *base, size_t size, BYTE vprot )
+ {
++#if defined(__APPLE__) && defined(__aarch64__)
++    if (view->protect & VPROT_MAPJIT) return set_map_jit_vprot( base, size, vprot );
++#endif
+     if (!use_kernel_writewatch && view->protect & VPROT_WRITEWATCH)
+     {
+         set_page_vprot_default( base, size, vprot | VPROT_WRITEWATCH );
+@@ -2178,8 +2242,48 @@
+     }
+     status = create_view( view_ret, ptr, size, vprot );
+     if (status != STATUS_SUCCESS) unmap_area( ptr, size );
++    return status;
++}
++
++
++#if defined(__APPLE__) && defined(__aarch64__)
++/***********************************************************************
++ *           map_jit_view
++ *
++ * Create a view of MAP_JIT memory. MAP_JIT can't be combined with MAP_FIXED, so it can't go into a
++ * reserved area: the kernel picks a free range, which must still satisfy the caller's limits.
++ * virtual_mutex must be held by caller.
++ */
++static NTSTATUS map_jit_view( struct file_view **view_ret, size_t size, unsigned int vprot,
++                              ULONG_PTR limit_low, ULONG_PTR limit_high, size_t align_mask )
++{
++    size_t host_size = ROUND_SIZE( 0, size, host_page_mask ), total = host_size + align_mask + 1;
++    char *ptr = mmap( NULL, total, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANON | MAP_JIT, -1, 0 );
++    void *end = min( user_space_limit, host_addr_space_limit );
++    NTSTATUS status;
++
++    if (ptr == MAP_FAILED) return STATUS_NO_MEMORY;
++    if ((ULONG_PTR)ptr & align_mask)
++    {
++        size_t extra = align_mask + 1 - ((ULONG_PTR)ptr & align_mask);
++        munmap( ptr, extra );
++        ptr += extra;
++        total -= extra;
++    }
++    if (total > host_size) munmap( ptr + host_size, total - host_size );
++
++    if (ptr < (char *)address_space_start || is_beyond_limit( ptr, size, end ) ||
++        (limit_low && ptr < (char *)limit_low) ||
++        (limit_high && is_beyond_limit( ptr, size, (void *)(limit_high + 1) )))
++    {
++        munmap( ptr, host_size );
++        return STATUS_CONFLICTING_ADDRESSES;
++    }
++    if ((status = create_view( view_ret, ptr, size, vprot | VPROT_MAPJIT ))) munmap( ptr, host_size );
++    else TRACE( "MAP_JIT view %p-%p\n", ptr, ptr + size );
+     return status;
+ }
++#endif
+ 
+ 
+ /***********************************************************************
+@@ -4555,7 +4659,17 @@
+     }
+     else data->teb->Tib.StackLimit = page;
+     return ret;
++}
++
++
++#if defined(__APPLE__) && defined(__aarch64__)
++/* virtual_mutex must be held by caller */
++static BOOL is_map_jit_view( const void *addr )
++{
++    struct file_view *view = find_view( addr, 0 );
++    return view && (view->protect & VPROT_MAPJIT);
+ }
++#endif
+ 
+ 
+ /***********************************************************************
+@@ -4614,7 +4728,18 @@
+             ret = STATUS_GUARD_PAGE_VIOLATION;
+         }
+         else ret = grow_thread_stack( data, page, &stack_info );
++    }
++#if defined(__APPLE__) && defined(__aarch64__)
++    else if ((err == EXCEPTION_WRITE_FAULT || err == EXCEPTION_EXECUTE_FAULT) && is_vprot_exec_write( vprot ) &&
++             (vprot & VPROT_COMMITTED) && is_map_jit_view( addr ))
++    {
++        /* the W+X workaround below would mprotect() the page, which fails on MAP_JIT memory, and
++         * report the fault as handled, so the thread would fault again forever */
++        ERR( "%s to MAP_JIT memory %p in %s mode: the emulator missed a JIT write window\n",
++             err == EXCEPTION_WRITE_FAULT ? "write" : "execute", addr,
++             err == EXCEPTION_WRITE_FAULT ? "execute" : "write" );
+     }
++#endif
+     else if (err == EXCEPTION_WRITE_FAULT)
+     {
+         if (vprot & VPROT_WRITEWATCH)
+@@ -5024,7 +5149,7 @@
+     if (!enable_write_exceptions && enable)  /* change all existing views */
+     {
+         WINE_RB_FOR_EACH_ENTRY( view, &views_tree, struct file_view, entry )
+-            if (set_page_vprot_exec_write_protect( view->base, view->size ))
++            if (!(view->protect & VPROT_MAPJIT) && set_page_vprot_exec_write_protect( view->base, view->size ))
+                 mprotect_range( view->base, view->size, 0, 0 );
+     }
+     enable_write_exceptions = enable;
+@@ -5116,13 +5241,30 @@
+ 
+             if (vprot & VPROT_WRITECOPY) status = STATUS_INVALID_PAGE_PROTECTION;
+             else if (is_dos_memory) status = allocate_dos_memory( &view, vprot );
+-            else status = map_view( &view, base, size, type, vprot, limit_low, limit_high,
+-                                    align ? align - 1 : granularity_mask );
++            else
++            {
++                status = STATUS_UNSUCCESSFUL;
++#if defined(__APPLE__) && defined(__aarch64__)
++                /* the emulator's code buffers: ARM64EC code memory or, in a WoW64 process, committed
++                 * W+X memory the emulator places above the 32-bit address space (lowest address at or
++                 * above 0x7ffe0000, the smallest 32-bit user limit, and no upper limit) */
++                if (map_jit_enabled && !base &&
++                    ((attributes & MEM_EXTENDED_PARAMETER_EC_CODE) ||
++                     (is_wow64() && limit_low >= 0x7ffe0000 && !limit_high)) &&
++                    is_vprot_exec_write( vprot ) && (vprot & VPROT_COMMITTED) &&
++                    !(vprot & (VPROT_WRITEWATCH | VPROT_PLACEHOLDER)) && !(type & MEM_PHYSICAL))
++                    status = map_jit_view( &view, size, vprot, limit_low, limit_high,
++                                           align ? align - 1 : granularity_mask );
++#endif
++                if (status) status = map_view( &view, base, size, type, vprot, limit_low, limit_high,
++                                               align ? align - 1 : granularity_mask );
++            }
+ 
+             if (status == STATUS_SUCCESS)
+             {
+                 base = view->base;
+-                if (vprot & VPROT_EXEC || needs_force_exec( base )) mprotect_range( base, size, 0, 0 );
++                if ((vprot & VPROT_EXEC || needs_force_exec( base )) && !(view->protect & VPROT_MAPJIT))
++                    mprotect_range( base, size, 0, 0 );
+             }
+         }
+     }
