@@ -155,6 +155,24 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0220` | Implements `_strerror_s`, which Windows' CRT provides and Wine only stubbed, so every caller aborted. There is nothing to opt in to: the stub cannot be called. | New implementation only, in msvcr80 to msvcr120 and ucrtbase; the message matches `_strerror()`, and a message that does not fit is truncated as `strerror_s()` does. Other CRT functions and msvcrt.dll are unchanged. |
 | `0222` | Wine's built-in IME implements no `WM_IME_CONTROL` subcommand yet answered every one with 1; for `IMC_CLOSESTATUSWINDOW` Windows returns 0 on success. There is nothing to opt in to; it identifies no process. | That return value only; the FIXME stays. Other subcommands follow Proton's uniform 0, which is not Windows behaviour for all of them (`IMC_GETSTATUSWINDOWPOS` reads as (0, 0); `IMC_GET*` structures stay unfilled). Other IME messages are unchanged. |
 | `0225` | Windows provides `webauthn.dll` to every process; without it, Chromium-based browsers fall back to their own FIDO flow, which in an embedded CEF browser shows no UI and never settles. The module only answers that no authenticator is available, so there is nothing to opt in to; it identifies no process. | New module only, API version 1: no platform authenticator, `NTE_USER_CANCELLED` with a NULL result for both operations, Windows' error-name table. No real passkey or security key support; no unix call, server request or shared structure. |
+| `0310` (`cx27-arm64`) | The runtime installs FEX as its only x86 emulator; the base's defaults name a stub and a module Wine does not build, so no x64 or x86 program could start. | The arm64 `Wow64\amd64` and `Wow64\x86` default values in `wine.inf` only; other hosts and a prefix that names another emulator are unchanged. |
+| `0311` (`cx27-arm64`) | The product's identity: the loader bundle must carry the identifier the runtime is signed and provisioned for, and the menu bar names Runeon, as `0177` does on the main line. | The embedded and installed bundle identifier and name, and the removal of the loader's in-place rename (Hack 13438). |
+
+## The cx27-arm64 branch
+
+The `cx27-arm64` branch builds Wine natively for Apple silicon. Its patch sets, named `cx27p-wine<version>-runeon.N`, apply to the Wine tree of CrossOver Preview 20261211 (`base/crossover-preview-20261211-wine-11.23.json`, Wine 11.23). The main line and this branch never share a base or a patch set.
+
+- This branch is never merged into `main`; fixes from `main` are cherry-picked into it and ported to this base.
+- ARM patches are numbered `03NN` (`patches/runeon/03NN-<slug>.patch`). A main-line patch ported to this base keeps its number when it applies unchanged; otherwise the port gets a `03NN` number and names the main-line patch it follows.
+- A `cx27p-*` patch set is always selected explicitly with `RUNEON_WINE_PATCHSET_DEFINITION=patchsets/<id>`; the scripts' default stays on the newest `cx26.3-*` patch set.
+- The base archive has no public download: it is placed in the work root by hand and accepted only at the recorded SHA-256 (`BUILDING.md` §1).
+- FEX, the x86 emulator, is the MetalSharp-Wine fork pinned to one commit in `base/metalsharp-fex-b5585a79595d.json`, packed from that commit and its recursive submodules and accepted only at the recorded SHA-256.
+- FEX changes are limited to what Wine on this base needs: the WOW64 and ARM64EC modules and their Unix library. FEX's Linux front ends and tools stay out.
+- ARM64-specific changes are accepted: the native arm64 Unix side, ARM64EC, the FEX integration and macOS on Apple silicon. Changes that only take effect under Rosetta stay on the main line.
+- Where the main-line exceptions require an effect under Rosetta, read an effect on the native arm64 build.
+- All other main-line rules hold: the admission rules in `CLAUDE.md` §3, opt-in downstream behaviour, no matching on game names, Steam AppIDs or game executable names, ABI-sensitive changes decided one by one, and a fix from another fork reproduced on this base and its licence checked first.
+- A patch must compile and link for the native arm64 Unix side and for the arm64ec, aarch64 and i386 PE targets.
+- Apple components (D3DMetal, CrossArchitecture, `libd3dshared` and their libraries) are never fetched, built against, linked, copied or bundled. The base's own code that loads them from a user's installation is kept as it is.
 
 ## Release policy
 
