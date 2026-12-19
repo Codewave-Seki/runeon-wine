@@ -143,6 +143,39 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 6,
+      "path": "patches/runeon/0314-ntdll-unix-library-dyld-calls-outside-virtual-lock.patch",
+      "sha256": "a98b20aedff3c16c63184d290a0fa21d3c787314459b4a8602d230a4bae17ace",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "ntdll Unix side, no architecture-specific code: load_builtin_unixlib() no longer calls dlopen() and dlsym(), and unmap_view_of_section() no longer calls dlclose() for a released builtin, while holding virtual_mutex; these calls wait for dyld's lock, which a thread suspended inside dlopen() keeps, so every memory call of the process blocked until that thread was resumed, also the VirtualQuery() of the thread that would resume it (Chromium's sampling profiler suspends a thread and reads its stack this way). The path is copied under the lock; the handle is stored under it again only if the module at that address still has the same unix library path, and a duplicate reference is closed. These calls keep the server signals blocked, as inside the uninterrupted section. Follows the main-line 0152 (dlopen() only, does not apply to this base) and covers its change. No opt-in, see MAINTENANCE.md. No unix-call table, wineserver protocol or shared structure changes. ABI-sensitive (virtual memory and loader).",
+      "testStrategy": "The upstream project's standalone check (a thread suspended inside dlopen() of a library whose constructor holds dyld's lock for a second; a second thread loads the unix library of avicap32.dll, or unloads avicap32.dll after its unix library was loaded; then VirtualQuery() and resume), built for aarch64, x86_64 and i686, each case in its own process with a time limit, on a native arm64 build, Developer ID signed, fresh prefix. Without this patch: 18 of 18 runs (3 per arch and case) hung in VirtualQuery(), the second thread in dlopen() under virtual_mutex and the first suspended inside dlopen(). With it: 10 runs per arch and case.",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "286adc7575c774822c3c8024208bba5694418171",
+        "author": "Alexander Theißen",
+        "note": "dlls/ntdll/unix/virtual.c (LGPL-2.1-or-later), code unchanged, only hunk offsets differ. The standalone check is smoke/unixload.c and smoke/unixloadlib.c of https://github.com/athei/mach9 commit e01162d3969257dafae58d1c9cb34618999398c3 (zlib licence), run by the maintainer and not carried here."
+      },
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "static void free_builtin_module( struct builtin_module *builtin )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "if (released) free_builtin_module( released );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "    /* another builtin can have been mapped at the same address meanwhile */",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
