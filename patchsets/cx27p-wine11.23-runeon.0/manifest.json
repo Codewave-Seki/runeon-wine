@@ -111,6 +111,38 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 5,
+      "path": "patches/runeon/0100-steam-rockstar-cef-process-arguments.patch",
+      "sha256": "546b0b22679bb5bf877c76d62de64a2ebcc132d817c35d1dfa5e3047a2b2cd54",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "Main-line 0100, applied unchanged (only line offsets differ). Appends verified CEF arguments only to the scoped Steam and Rockstar main processes: --in-process-gpu to the steamwebhelper main process (never to a command line with --type=), and the SocialClubHelper in-process GPU and SwiftShader switches. On this base without it, the native arm64 build shows the Steam login window black; with it the window draws and takes input. Matched by middleware process name only, no architecture-specific code.",
+      "testStrategy": "Native arm64 build, Developer ID signed, fresh prefix, Steam started with --no-sandbox -no-cef-sandbox -cef-disable-gpu: the steamwebhelper main process command line carries exactly one --in-process-gpu, no --type=gpu-process child starts, the login window draws and accepts input, and Steam shuts down cleanly. The SocialClubHelper (Rockstar) part is not yet tested on the arm64 build.",
+      "verification": [
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "static WCHAR *append_steamwebhelper_inprocess_gpu( WCHAR *cmd_line )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "static WCHAR *append_socialclubhelper_inprocess_gpu( WCHAR *cmd_line )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "static WCHAR *append_socialclubhelper_unsafe_swiftshader( WCHAR *cmd_line )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "static WCHAR *append_socialclubhelper_use_angle_swiftshader( WCHAR *cmd_line )",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

@@ -2,3 +2,4 @@ patches/runeon/0310-wine-inf-fex-emulator-defaults.patch
 patches/runeon/0311-loader-runeon-bundle-identity.patch
 patches/runeon/0312-ntdll-map-jit-emulator-code-buffers.patch
 patches/runeon/0313-ntdll-graphics-backend-routing.patch
+patches/runeon/0100-steam-rockstar-cef-process-arguments.patch
