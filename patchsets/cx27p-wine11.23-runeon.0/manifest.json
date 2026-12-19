@@ -193,6 +193,45 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 8,
+      "path": "patches/runeon/0210-server-sample-tcp-state-once.patch",
+      "sha256": "392fc06c2ec06de9fd5dbeb200d6288d2332a5c160f076f1d038851804771eb6",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "Main-line 0210, applied unchanged (only line offsets differ). With a state filter, get_tcp_connections enumerated the sockets twice, read each socket's TCP state in both passes and trusted the first pass's count: a connection entering the filtered state between the passes failed assert( info->count ) and wineserver exited; one leaving it made the reply declare more entries than were filled and send an uninitialised tail (WineHQ bug 60097). The reply is now sized from the TCP sockets, capped by the caller's buffer, and each socket's state is read once, the same result deciding whether it is counted and filled; matches beyond the allocated entries are only counted. When all matches fit, the count and reply bytes are the actual ones; otherwise STATUS_BUFFER_TOO_SMALL with the total count and no data, as before. Count-only calls, no matches and allocation failure keep their original status and count (a failed allocation is reported only when a match needed it, as in the original; an nsiproxy without 0211 would turn the error into unfilled rows); UDP enumeration and the protocol are unchanged. Applies to every process without an opt-in: a consistent table is the only correct result, as on Windows, and it identifies no process. server is ABI-sensitive. WineHQ master (checked 2026-11-28) has the same code.",
+      "testStrategy": "As on the main line, tests/tcp-connections-single-sample-check.py, which scripts/integration-check.sh runs on this patch set. Native arm64 build, Developer ID signed, fresh prefix: a TCP and UDP connection stress that keeps loopback connections changing state while other threads read GetExtendedTcpTable() with the connection and listener filters and GetExtendedUdpTable(), for x64 and arm64 processes; the Steam client started and shut down repeatedly, and the browser process of a running Steam client killed, which on this base without the patch ended wineserver with the assert( info->count ) failure.",
+      "verification": [
+        {
+          "path": "server/sock.c",
+          "contains": "if (info->count++ >= info->max_count)",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 9,
+      "path": "patches/runeon/0211-nsiproxy-return-server-errors.patch",
+      "sha256": "732d744ce416693c01adfc2491e724d24b1669baa6335c64f0ee37253c29bc41",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "Main-line 0211, applied unchanged (only line offsets differ). tcp_conns_enumerate_all() and udp_endpoint_enumerate_all() handled only STATUS_SUCCESS and STATUS_BUFFER_TOO_SMALL from get_tcp_connections and get_udp_endpoints; on any other server status (such as STATUS_NO_MEMORY when wineserver cannot allocate the reply) they kept the caller's capacity as the count, converted that many entries of a buffer the server did not fill and returned success, so GetExtendedTcpTable() and GetExtendedUdpTable() callers received uninitialised rows. They now free the buffer and return that status with the count untouched; the device completes the request with no data, and NsiAllocateAndGetTable(), GetExtendedTcpTable() and GetExtendedUdpTable() return the mapped Win32 error. The success and buffer-too-small paths are unchanged, and no unix call table or shared structure changes. Applies without an opt-in: returning the failure is the only correct result, and it identifies no process. nsiproxy's Unix side is ABI-sensitive. WineHQ master (checked 2026-11-28) has the same code.",
+      "testStrategy": "As on the main line, tests/tcp-connections-single-sample-check.py, which scripts/integration-check.sh runs on this patch set. Native arm64 build, Developer ID signed, fresh prefix: the TCP and UDP connection stress described for 0210 returns only filled rows and consistent counts.",
+      "verification": [
+        {
+          "path": "dlls/nsiproxy.sys/tcp.c",
+          "contains": "        return ret;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/nsiproxy.sys/udp.c",
+          "contains": "        return ret;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
