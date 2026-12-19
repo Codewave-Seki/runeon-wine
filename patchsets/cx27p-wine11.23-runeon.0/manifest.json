@@ -176,6 +176,23 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 7,
+      "path": "patches/runeon/0315-server-recheck-wait-after-cooperative-suspend.patch",
+      "sha256": "f3b8948203e7b794a1a48e2239e56e727f4574c28c7bfce05fa1c7f9d2f38c6a",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "server, no architecture-specific code: when a select ends with STATUS_THREAD_WAS_SUSPENDED (an ARM64EC cooperative suspend, WineHQ b8d8f34ffd8b and 211e7a3d3b59) and the thread still has the wait the suspend signal interrupted, select_on() calls wake_thread() for it. Objects signaled and timeouts expired while the thread was marked suspended were not given to that wait, and nothing checked it again, so the thread slept on a satisfied wait, never reached the emulator's safe point, and NtGetContextThread() on it never returned (Chromium's sampling profiler hung the Steam client this way). wake_thread() runs check_wait() again, so an unsatisfied wait keeps waiting and an event already consumed by another waiter is not given twice. Only the arm64 client sends SELECT_COOPERATIVE_SUSPEND; the current x86 client has no trigger path, and an x86 build of this patch set must still be compiled and tested. Downstream fix of an upstream defect, not a WineHQ backport; replace it with an equivalent upstream fix when one exists. No opt-in, see MAINTENANCE.md. No wineserver protocol, shared structure, unix-call or configuration change; no process matching. ABI-sensitive (server synchronisation).",
+      "testStrategy": "A standalone ARM64EC check, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: a thread waits for an event with InSyscallCallback set in its CPU area, as around syscall callbacks; another thread suspends it, sets the event and reads its context. Also: an event never set, two waiters on one auto-reset event, a timeout expiring during the suspend, a manual-reset event, repeated suspend/read/resume during a producer-consumer loop, and a busy thread with no wait. Each case in its own process with a time limit, with WINEMSYNC unset and set. The Steam client started repeatedly in fresh prefixes.",
+      "verification": [
+        {
+          "path": "server/thread.c",
+          "contains": "if (ret == STATUS_THREAD_WAS_SUSPENDED && current->wait) wake_thread( current );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
