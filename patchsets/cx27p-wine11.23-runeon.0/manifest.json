@@ -180,7 +180,7 @@
     {
       "order": 7,
       "path": "patches/runeon/0315-server-recheck-wait-after-cooperative-suspend.patch",
-      "sha256": "f3b8948203e7b794a1a48e2239e56e727f4574c28c7bfce05fa1c7f9d2f38c6a",
+      "sha256": "865cdf3b4a393d756431bba2b90094c4f247df90a343f2496c362a15466f1a70",
       "kind": "runeon-product",
       "status": "active",
       "risk": "high",

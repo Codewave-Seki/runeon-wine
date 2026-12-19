@@ -44,13 +44,15 @@ configuration change, and no process is matched.
 Tested on a native arm64 build with a standalone check: an ARM64EC
 thread sets InSyscallCallback and waits for an auto-reset event, and
 another thread suspends it, sets the event and reads its context.
-Without this patch NtGetContextThread() hung in every run, mostly in
-the first iteration, and so did the manual-reset and the repeated
-suspend cases. With it every case passed, including an event that is
-never set, two waiters on one auto-reset event, a timeout expiring
-during the suspend and a busy thread with no wait. With WINEMSYNC=1
-events do not wait in the server, and the unpatched build passed every
-case as well.
+Without this patch NtGetContextThread() hung in the first iteration of
+every run, and so did the manual-reset and the repeated suspend cases.
+With it every case passed. The other cases (an event that is never
+set, two waiters on one auto-reset event, a timeout expiring while the
+thread is suspended, a busy thread with no wait) passed without the
+patch as well and only check that nothing else changes; in particular
+the timeout never expired inside the window, so that path is covered
+by code review only. With WINEMSYNC=1 events do not wait in the
+server, and the unpatched build passed every case as well.
 
 ---
 --- a/server/thread.c
