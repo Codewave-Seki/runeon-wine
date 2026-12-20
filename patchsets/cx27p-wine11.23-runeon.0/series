@@ -9,3 +9,4 @@ patches/runeon/0210-server-sample-tcp-state-once.patch
 patches/runeon/0211-nsiproxy-return-server-errors.patch
 patches/runeon/0316-ntdll-arm64ec-bound-rtliseccode-to-user-space.patch
 patches/runeon/0317-ntdll-arm64ec-end-frame-walk-at-non-user-return-address.patch
+patches/runeon/0318-ntdll-arm64-end-unwind-at-leaf-returning-to-itself.patch

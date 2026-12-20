@@ -283,6 +283,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 12,
+      "path": "patches/runeon/0318-ntdll-arm64-end-unwind-at-leaf-returning-to-itself.patch",
+      "sha256": "aada9e315b12e0765a31f9e16905f2bc15a112dfc93dbbd9ad7f542dc4542be7",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "ntdll PE side, ARM64 and ARM64EC unwinder (unwind.c, RtlVirtualUnwind2() of arm64): a function without unwind information that was unwound to (looked up at pc - 4) and whose lr equals both its pc and the context's pc returns STATUS_BAD_FUNCTION_TABLE, as the existing invalid leaf check does for pc == lr. Code without unwind information that has its own return address in x30, as generated code can, was unwound to itself again and again: RtlWalkFrameChain() filled its buffer with that frame and an unwind through it did not end. Taken from MetalSharp-Wine 40a295607af6. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll), one condition.",
+      "testStrategy": "A standalone aarch64 check, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: generated code on a PAGE_EXECUTE_READWRITE page (stp x19, x30; blr to a helper that calls RtlCaptureStackBackTrace(); ldp; ret). Without this patch the walk records the generated code's return address 63 times, until the 64-frame buffer is full.",
+      "provenance": {
+        "repository": "https://github.com/metalsharp/MetalSharp-Wine",
+        "commit": "40a295607af6976e92c7d8290bd0f679d3026e7b",
+        "author": "Avery Felts",
+        "note": "dlls/ntdll/unwind.c (LGPL-2.1-or-later), code unchanged."
+      },
+      "verification": [
+        {
+          "path": "dlls/ntdll/unwind.c",
+          "contains": "    if (!func && pc + 4 == context->Lr && context->Pc == context->Lr) return STATUS_BAD_FUNCTION_TABLE;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
