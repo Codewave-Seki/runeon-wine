@@ -98,6 +98,32 @@ A complete build of `cx27p-wine11.23-runeon.0` was verified on macOS 27.0.1 with
 - The base's `wine.inf` installs no font files, so no stand-in fonts are needed.
 - Apple components (D3DMetal, CrossArchitecture and their libraries) are never part of the build or its output.
 
+## 3c. x86_64 build on the CrossOver Preview base
+
+The same `cx27p-*` patch set and patched source also build for x86_64 (Intel, and Apple silicon under Rosetta). A complete build of `cx27p-wine11.23-runeon.0` was verified on an Apple silicon host with macOS 27.0.1 and Xcode 27.2, cross-compiling the Unix side with `CC="clang -arch x86_64"` and `CXX="clang++ -arch x86_64"` (the build tools run under Rosetta), the PE side with MinGW-w64 GCC 15.2.0 (`x86_64-w64-mingw32-gcc`, `i686-w64-mingw32-gcc`), the compiler of the `cx26.3-*` builds, and `MACOSX_DEPLOYMENT_TARGET=26.0`:
+
+```bash
+"$source_root/configure" \
+  --build=x86_64-apple-darwin \
+  --host=x86_64-apple-darwin \
+  --prefix="$install_root" \
+  --enable-archs=i386,x86_64 \
+  --disable-tests \
+  --with-gstreamer \
+  --without-ffmpeg \
+  --without-usb \
+  --without-pcap \
+  --without-cups \
+  --without-krb5 \
+  --without-gssapi \
+  --without-opencl \
+  --without-x
+```
+
+- The loader is the plain `lib/wine/x86_64-unix/wine`; the base builds `wine.app` only for arm64. It needs no provisioning profile.
+- No FEX: the emulator patches take no effect on x86_64. `0312` and the `0316`–`0320` changes are compiled only for `__aarch64__` or `__arm64ec__` (except the store helper of `0319`, which orders the same on x86_64), `0310` edits only the `[CurrentVersionWow64.ntarm64]` section of `wine.inf`, and the cooperative suspend `0315` rechecks is requested only by arm64 threads.
+- `0311` is not ARM-only: the x86_64 loader embeds the same `__info_plist`, so it also carries the identifier `app.runeon.macos.wine` and the name Runeon. `cx26.3-*` builds keep the CrossOver identifier, after which Metal names its shader cache (`0177`).
+
 ## 4. Build the corresponding-source bundle
 
 ```bash
