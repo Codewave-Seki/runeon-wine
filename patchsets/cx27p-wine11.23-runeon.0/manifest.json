@@ -260,6 +260,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 11,
+      "path": "patches/runeon/0317-ntdll-arm64ec-end-frame-walk-at-non-user-return-address.patch",
+      "sha256": "815a7a25f34f084f56c7b75322063f109ca9c9db8f405653e6550502e277399b",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "ntdll PE side, ARM64EC only (signal_arm64ec.c): RtlWalkFrameChain(), which RtlCaptureStackBackTrace() uses, ends the walk at a return address below 0x10000 or above HighestUserAddress instead of recording it and unwinding on from the data above it. An x64 frame without unwind information is unwound as a leaf, so the value at its stack pointer is taken as a return address even when it is data. Uses highest_user_address() from 0316. Walks through valid return addresses are unchanged. Taken from MetalSharp-Wine 554d343543af, its RtlWalkFrameChain() part (its RtlIsEcCode() part is 0316). No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll), single function.",
+      "testStrategy": "A standalone x86_64 check, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: an x64 function without unwind information pushes a value and calls a helper (with unwind information) that calls RtlCaptureStackBackTrace(); cases 0x80e300a70070 and 0x1234. Without this patch the pushed value is recorded as a frame in both cases.",
+      "provenance": {
+        "repository": "https://github.com/metalsharp/MetalSharp-Wine",
+        "commit": "554d343543afa1b6d5635f2a1ed3ce64448ba0f9",
+        "author": "Avery Felts",
+        "note": "dlls/ntdll/signal_arm64ec.c (LGPL-2.1-or-later): the RtlWalkFrameChain() hunk, code unchanged; the RtlIsEcCode() hunk of the same commit is 0316."
+      },
+      "verification": [
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "        if (context.Rip < 0x10000 || context.Rip > highest_user_address()) break;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
