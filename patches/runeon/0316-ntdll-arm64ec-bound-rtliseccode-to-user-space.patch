@@ -33,8 +33,11 @@ Tested on a native arm64 build with a standalone ARM64EC check that
 calls RtlIsEcCode() in a child process per case: without this patch
 0x96a1879ab7c9abb8 (the address from the hang) and 0xffff800000000000
 fault with a read of an address past the bitmap; an address in the
-program's own ARM64EC code, HighestUserAddress and HighestUserAddress
-+ 1 answer 1, 0 and 0 without faulting. ARM64EC only (signal_arm64ec.c);
+program's own ARM64EC code, HighestUserAddress and
+HighestUserAddress + 1 answer 1, 0 and 0 without faulting. With it the last two answer 0
+and every case exits normally (4 runs). An x86_64 check whose access
+violation in emulated code reaches a vectored handler behaves the same
+with and without the patch. ARM64EC only (signal_arm64ec.c);
 no structure, export, unix-call or wineserver protocol change, and no
 process is matched.
 
