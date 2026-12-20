@@ -310,7 +310,7 @@
     {
       "order": 13,
       "path": "patches/runeon/0319-ntdll-arm64-misaligned-async-io-status.patch",
-      "sha256": "5bd9a1a3eea35e04c80272d1769c3cd431caa9f62e8c713c7c8df2a7ed1972f0",
+      "sha256": "9ee330bb44a6aba27b1f478274bd56d6ff1f32264685b38d9895609d1be7f983",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
@@ -338,7 +338,7 @@
     {
       "order": 14,
       "path": "patches/runeon/0320-ntdll-arm64ec-retry-query-into-emulator-protected-buffer.patch",
-      "sha256": "80365976b7541d08d1dbecfdecf3aab6781e0aca296a901968ec46e0d659a6ea",
+      "sha256": "8e5634eb8a6e5ef0e2b171f94d06c8e404f80d6ffed363b1a078a828ce09a535",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",

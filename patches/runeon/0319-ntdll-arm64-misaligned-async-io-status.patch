@@ -8,10 +8,10 @@ application's, at any address it chose. The fault came from
 invoke_system_apc(), inside the system call, and segv_handler()'s
 misalignment branch dispatched it to the program from Wine's own
 context on the kernel stack. The program then died with a nested
-exception on the signal stack; under ARM64EC the dispatch could also
-make system calls from that stack and leave the thread faulting in a
-loop (a game's HTTP thread did, and the game never left its loading
-screen).
+exception on the signal stack. The original commit reports that
+under ARM64EC the dispatch could also make system calls from that
+stack and leave a game's HTTP thread faulting in a loop; that was not
+reproduced here.
 
 A misaligned status is now a plain store after a release fence, which
 orders the same, and a misalignment fault inside a system call ends

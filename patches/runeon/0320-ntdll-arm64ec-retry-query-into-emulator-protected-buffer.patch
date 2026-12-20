@@ -3,8 +3,9 @@ Subject: [PATCH] ntdll: Retry NtQuerySystemInformation on ARM64EC after opening 
 
 The emulator write-protects pages it translated code from, and a
 query buffer can share one. The unix side then faults where Windows
-writes, and the query returns STATUS_ACCESS_VIOLATION (a copy
-protection's firmware table query crashed this way). Have the
+writes, and the query returns STATUS_ACCESS_VIOLATION (the original
+commit reports a copy protection's firmware table query crashing this
+way; that was not reproduced here). Have the
 emulator open the buffer as it does for a file read into it, through
 BTCpu64NotifyReadFile(), and ask again; a query has no side effects
 to repeat.
