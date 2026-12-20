@@ -334,6 +334,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 14,
+      "path": "patches/runeon/0320-ntdll-arm64ec-retry-query-into-emulator-protected-buffer.patch",
+      "sha256": "3d562be5a2c2fa169ba6bf54c7f7f11b47f44018603199e5d46495f0aecfc792",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll PE side, ARM64EC only (signal_arm64ec.c): when NtQuerySystemInformation() returns STATUS_ACCESS_VIOLATION for a non-empty buffer, the ARM64EC wrapper calls the emulator's BTCpu64NotifyReadFile() before and after asking again, as NtReadFile() already does around a read. The emulator write-protects pages it translated code from, and a query buffer on such a page made the Unix side fault where Windows writes. A query has no side effects to repeat; other results and other system calls are unchanged. Taken from MetalSharp-Wine e8e508034f11; the emulator side is in the pinned FEX fork. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll), single wrapper.",
+      "testStrategy": "A standalone x86_64 check, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: code on a PAGE_EXECUTE_READWRITE page runs, then SystemBasicInformation is queried into the second half of the page. Without this patch the query returns STATUS_ACCESS_VIOLATION.",
+      "provenance": {
+        "repository": "https://github.com/metalsharp/MetalSharp-Wine",
+        "commit": "e8e508034f118544e9072e65c54174b2eeff6fb3",
+        "author": "Avery Felts",
+        "note": "dlls/ntdll/signal_arm64ec.c (LGPL-2.1-or-later), code unchanged apart from the comment."
+      },
+      "verification": [
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "        pBTCpu64NotifyReadFile( NULL, info, size, FALSE, 0 );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
