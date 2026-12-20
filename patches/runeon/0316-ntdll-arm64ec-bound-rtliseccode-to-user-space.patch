@@ -1,0 +1,80 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Return FALSE from RtlIsEcCode() for addresses past the user address space.
+
+RtlIsEcCode() indexes the EC code bitmap with any address it is given,
+but the bitmap only has a bit for each page of the user address space.
+The exception dispatcher and the unwinder call it on program counters
+and return addresses taken from the stack (RtlVirtualUnwind2() and
+the dispatcher's ControlPcIsUnwound check), and these can be garbage
+when a program jumps through a corrupted pointer. On an ARM64EC thread
+an unwind that reached such a return address read far past the end of
+the bitmap and faulted inside ntdll; dispatching that fault walked the
+same frames again, and so on until the thread's stack overflowed. The
+thread died without the program's handler or crash handler ever
+running, and the process hung instead of exiting. A Unity game under
+FEX hung this way after an x86_64 instruction fetch from an invalid
+address (about 200 nested faults in RtlIsEcCode(), then a stack
+overflow).
+
+On Windows an address past the user address space is not EC code, and
+the unix side's is_emulated_code() already stops at user_space_limit.
+Return FALSE for any address above SYSTEM_BASIC_INFORMATION's
+HighestUserAddress, which the bitmap covers. The value is queried once
+and cached; the fallback is the usual 64-bit limit. Addresses inside
+the user address space are looked up as before.
+
+From MetalSharp-Wine commit 554d343543afa1b6d5635f2a1ed3ce64448ba0f9
+(Avery Felts, LGPL-2.1-or-later): only its RtlIsEcCode() part, code
+unchanged apart from placement and the comments. The same commit also
+ends RtlWalkFrameChain() at such an address; that part is not carried
+here.
+
+Tested on a native arm64 build with a standalone ARM64EC check that
+calls RtlIsEcCode() in a child process per case: without this patch
+0x96a1879ab7c9abb8 (the address from the hang) and 0xffff800000000000
+fault with a read of an address past the bitmap; an address in the
+program's own ARM64EC code, HighestUserAddress and HighestUserAddress
++ 1 answer 1, 0 and 0 without faulting. ARM64EC only (signal_arm64ec.c);
+no structure, export, unix-call or wineserver protocol change, and no
+process is matched.
+
+---
+--- a/dlls/ntdll/signal_arm64ec.c
++++ b/dlls/ntdll/signal_arm64ec.c
+@@ -1439,8 +1439,25 @@
+                    "bl \"#NtCallbackReturn\"\n\t"
+                    "bl \"#RtlRaiseStatus\"\n\t"
+                    "brk #1" )
++
+ 
++/* the EC code map has a bit for each page up to the highest user address */
++static ULONG_PTR highest_user_address(void)
++{
++    static ULONG_PTR highest;
+ 
++    if (!highest)
++    {
++        SYSTEM_BASIC_INFORMATION info;
++        if (!NtQuerySystemInformation( SystemBasicInformation, &info, sizeof(info), NULL ))
++            highest = (ULONG_PTR)info.HighestUserAddress;
++        else
++            highest = 0x7ffffffeffff;
++    }
++    return highest;
++}
++
++
+ /**************************************************************************
+  *              RtlIsEcCode (NTDLL.@)
+  */
+@@ -1448,6 +1465,10 @@
+ {
+     const UINT64 *map = (const UINT64 *)NtCurrentTeb()->Peb->EcCodeBitMap;
+     ULONG_PTR page = ptr / page_size;
++
++    /* an address past the user address space (such as a garbage return address reached
++     * while unwinding) is not EC code, as on Windows; don't read past the end of the map */
++    if (ptr > highest_user_address()) return FALSE;
+     return (map[page / 64] >> (page & 63)) & 1;
+ }
+ 

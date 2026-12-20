@@ -7,3 +7,4 @@ patches/runeon/0314-ntdll-unix-library-dyld-calls-outside-virtual-lock.patch
 patches/runeon/0315-server-recheck-wait-after-cooperative-suspend.patch
 patches/runeon/0210-server-sample-tcp-state-once.patch
 patches/runeon/0211-nsiproxy-return-server-errors.patch
+patches/runeon/0316-ntdll-arm64ec-bound-rtliseccode-to-user-space.patch
