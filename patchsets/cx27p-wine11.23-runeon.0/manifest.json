@@ -236,12 +236,12 @@
     {
       "order": 10,
       "path": "patches/runeon/0316-ntdll-arm64ec-bound-rtliseccode-to-user-space.patch",
-      "sha256": "3f78c9689f632d1acc4a1c1d0f20271a3d5cede92ab057544cbcbdaec972e5ff",
+      "sha256": "52af3b20b897352d602d8ecf1f37d82c27c927cd4bbc405f796bd61fc101a703",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
       "summary": "ntdll PE side, ARM64EC only (signal_arm64ec.c): RtlIsEcCode() returns FALSE for an address above SYSTEM_BASIC_INFORMATION's HighestUserAddress (queried once and cached) instead of indexing the EC code bitmap past its end. The exception dispatcher and the unwinder call it on program counters and return addresses taken from the stack; a garbage one made every dispatch fault again inside ntdll until the thread's stack overflowed, and the process hung instead of crashing (seen with a Unity game under FEX). Windows treats such an address as not EC code, and the unix side's is_emulated_code() already stops at user_space_limit. Addresses inside the user address space are unchanged. Taken from MetalSharp-Wine 554d343543af without its RtlWalkFrameChain() part. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll exception dispatch), single function.",
-      "testStrategy": "A standalone ARM64EC check, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: RtlIsEcCode() on an address in the program's own ARM64EC code, HighestUserAddress, HighestUserAddress + 1, 0x96a1879ab7c9abb8 and 0xffff800000000000, each in its own child process. Without this patch the last two faulted reading past the bitmap. With it they answer 0 and every case exits normally (4 runs); an x86_64 check whose access violation in emulated code reaches a vectored handler behaves the same with and without it.",
+      "testStrategy": "A standalone ARM64EC check, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: RtlIsEcCode() on an address in the program's own ARM64EC code, HighestUserAddress, HighestUserAddress + 1, 0x96a1879ab7c9abb8 and 0xffff800000000000, each in its own child process. Without this patch the last two faulted reading past the bitmap. With it they answer 0 and every case exits normally; an x86_64 check whose access violation in emulated code reaches a vectored handler behaves the same with and without it.",
       "provenance": {
         "repository": "https://github.com/metalsharp/MetalSharp-Wine",
         "commit": "554d343543afa1b6d5635f2a1ed3ce64448ba0f9",

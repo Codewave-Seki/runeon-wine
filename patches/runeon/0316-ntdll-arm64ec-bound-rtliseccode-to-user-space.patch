@@ -1,4 +1,4 @@
-From: Runeon Contributors <dev@runeon.com>
+From: Avery Felts <averyfelts@aol.com>
 Subject: [PATCH] ntdll: Return FALSE from RtlIsEcCode() for addresses past the user address space.
 
 RtlIsEcCode() indexes the EC code bitmap with any address it is given,
@@ -35,7 +35,7 @@ calls RtlIsEcCode() in a child process per case: without this patch
 fault with a read of an address past the bitmap; an address in the
 program's own ARM64EC code, HighestUserAddress and
 HighestUserAddress + 1 answer 1, 0 and 0 without faulting. With it the last two answer 0
-and every case exits normally (4 runs). An x86_64 check whose access
+and every case exits normally. An x86_64 check whose access
 violation in emulated code reaches a vectored handler behaves the same
 with and without the patch. ARM64EC only (signal_arm64ec.c);
 no structure, export, unix-call or wineserver protocol change, and no
