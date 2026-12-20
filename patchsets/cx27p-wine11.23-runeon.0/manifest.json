@@ -306,6 +306,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 13,
+      "path": "patches/runeon/0319-ntdll-arm64-misaligned-async-io-status.patch",
+      "sha256": "93efb6bc141d3ad607d0c95a2d6f8af57beb89e153eb7826c2bff5a044e2a19a",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll Unix side, arm64 only in effect (unix_private.h, signal_arm64.c): set_async_iosb() stores a misaligned I/O status block Status with a release fence and a plain store instead of a store-release, which takes an alignment fault on arm64 when its bytes cross a 16-byte boundary; an aligned Status is stored with WriteRelease() as before. segv_handler()'s misalignment branch ends a system call in which the fault happened through handle_syscall_fault(), as other faults inside system calls do, instead of dispatching it from Wine's own context on the kernel stack. The block is the application's, at any address; an asynchronous completion into such a block killed the process with a nested exception on the signal stack. Taken from MetalSharp-Wine 44fe196659b0. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll Unix side).",
+      "testStrategy": "A standalone check built for aarch64 and x86_64, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: an overlapped NtReadFile() on a named pipe into an I/O status block at 16n + 14, then a write to the pipe and a wait for the event, in a child process with a time limit. Without this patch the child dies with nested exception on signal stack in both builds.",
+      "provenance": {
+        "repository": "https://github.com/metalsharp/MetalSharp-Wine",
+        "commit": "44fe196659b0a3a5c3ca076e3942544801a7bb3c",
+        "author": "Avery Felts",
+        "note": "dlls/ntdll/unix/unix_private.h and dlls/ntdll/unix/signal_arm64.c (LGPL-2.1-or-later), code unchanged."
+      },
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/unix_private.h",
+          "contains": "static inline void write_iosb_status( NTSTATUS *ptr, NTSTATUS status )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/signal_arm64.c",
+          "contains": "             * exception, as other faults there do, rather than dispatch it from there */",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

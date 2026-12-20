@@ -1,0 +1,82 @@
+From: Avery Felts <averyfelts@aol.com>
+Subject: [PATCH] ntdll: Complete an async request into a misaligned status block without a fault.
+
+set_async_iosb() stored the status of an I/O status block with a
+store-release. On arm64 a store-release (stlr) whose bytes cross a
+16-byte boundary takes an alignment fault, and the block is the
+application's, at any address it chose. The fault came from
+invoke_system_apc(), inside the system call, and segv_handler()'s
+misalignment branch dispatched it to the program from Wine's own
+context on the kernel stack. The program then died with a nested
+exception on the signal stack; under ARM64EC the dispatch could also
+make system calls from that stack and leave the thread faulting in a
+loop (a game's HTTP thread did, and the game never left its loading
+screen).
+
+A misaligned status is now a plain store after a release fence, which
+orders the same, and a misalignment fault inside a system call ends
+the call as other faults there do.
+
+From MetalSharp-Wine commit 44fe196659b0a3a5c3ca076e3942544801a7bb3c
+(Avery Felts, LGPL-2.1-or-later), code unchanged.
+
+Tested on a native arm64 build with a standalone check, built for
+aarch64 and for x86_64, that starts an overlapped NtReadFile() on a
+named pipe into an I/O status block at 16n + 14 and then writes to
+the pipe: without this patch the reading process dies with "nested
+exception on signal stack" while it waits. arm64 Unix side only
+(unix_private.h, signal_arm64.c); no structure, export, unix-call or
+wineserver protocol change, and no process is matched.
+
+---
+--- a/dlls/ntdll/unix/signal_arm64.c
++++ b/dlls/ntdll/unix/signal_arm64.c
+@@ -1243,6 +1243,9 @@
+         if (ESR_ELx_ISS_DFSC(esr) == ESR_ELx_ISS_DFSC_ALIGN_FAULT)
+         {
+             rec.ExceptionCode = EXCEPTION_DATATYPE_MISALIGNMENT;
++            /* in a system call the context is Wine's own, on the kernel stack: end the call with the
++             * exception, as other faults there do, rather than dispatch it from there */
++            if (handle_syscall_fault( data, sigcontext, &rec )) return;
+             save_context( &context, sigcontext );
+             setup_raise_exception( data, sigcontext, &rec, &context );
+             return;
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -528,6 +528,20 @@
+ static inline BOOL in_wow64_call(void)
+ {
+     return is_win64 && is_wow64();
++}
++
++/* Store the status of an I/O status block last, with release semantics. The block is the
++ * application's and may be at any address: on arm64 a store-release (stlr) whose bytes cross a
++ * 16-byte boundary takes an alignment fault, so a misaligned status is a plain store after a
++ * release fence, which orders the same. */
++static inline void write_iosb_status( NTSTATUS *ptr, NTSTATUS status )
++{
++    if ((ULONG_PTR)ptr & (sizeof(*ptr) - 1))
++    {
++        __atomic_thread_fence( __ATOMIC_RELEASE );
++        memcpy( ptr, &status, sizeof(status) );
++    }
++    else WriteRelease( ptr, status );
+ }
+ 
+ static inline void set_async_iosb( client_ptr_t iosb, NTSTATUS status, ULONG_PTR info )
+@@ -556,13 +570,13 @@
+     {
+         IO_STATUS_BLOCK32 *io = wine_server_get_ptr( iosb );
+         io->Information = info;
+-        WriteRelease( &io->Status, status );
++        write_iosb_status( &io->Status, status );
+     }
+     else
+     {
+         IO_STATUS_BLOCK *io = wine_server_get_ptr( iosb );
+         io->Information = info;
+-        WriteRelease( &io->Status, status );
++        write_iosb_status( &io->Status, status );
+     }
+ }
+ 
