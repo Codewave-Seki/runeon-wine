@@ -24,7 +24,8 @@ Tested on a native arm64 build with a standalone check, built for
 aarch64 and for x86_64, that starts an overlapped NtReadFile() on a
 named pipe into an I/O status block at 16n + 14 and then writes to
 the pipe: without this patch the reading process dies with "nested
-exception on signal stack" while it waits. arm64 Unix side only
+exception on signal stack" while it waits; with it the wait returns,
+Status is 0 and Information 5 in both builds. arm64 Unix side only
 (unix_private.h, signal_arm64.c); no structure, export, unix-call or
 wineserver protocol change, and no process is matched.
 

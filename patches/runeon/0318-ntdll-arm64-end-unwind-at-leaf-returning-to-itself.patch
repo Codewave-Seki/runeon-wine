@@ -16,7 +16,8 @@ Tested on a native arm64 build with a standalone aarch64 check:
 generated code without unwind information saves x30, calls a helper
 that calls RtlCaptureStackBackTrace() and returns. Without this patch
 the walk records the generated code's return address 63 times, until
-the 64-frame buffer is full. ARM64 and ARM64EC unwinder only
+the 64-frame buffer is full; with it the address is recorded once and
+the walk ends. ARM64 and ARM64EC unwinder only
 (unwind.c); no structure, export, unix-call or wineserver protocol
 change, and no process is matched.
 

@@ -17,7 +17,10 @@ buffer before the read, is in the pinned FEX fork already.
 Tested on a native arm64 build with a standalone x86_64 check: code
 on a PAGE_EXECUTE_READWRITE page runs, then SystemBasicInformation is
 queried into the second half of the same page. Without this patch the
-query returns STATUS_ACCESS_VIOLATION. ARM64EC only
+query returns STATUS_ACCESS_VIOLATION; with it the query succeeds.
+NtQueryPerformanceCounter() and NtQuerySystemTime() into such a page
+still return STATUS_ACCESS_VIOLATION, which this patch does not
+cover. ARM64EC only
 (signal_arm64ec.c); no structure, export, unix-call or wineserver
 protocol change, and no process is matched.
 

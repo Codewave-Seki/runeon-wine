@@ -264,12 +264,12 @@
     {
       "order": 11,
       "path": "patches/runeon/0317-ntdll-arm64ec-end-frame-walk-at-non-user-return-address.patch",
-      "sha256": "815a7a25f34f084f56c7b75322063f109ca9c9db8f405653e6550502e277399b",
+      "sha256": "559d17e4938b88a5cffc65c28eb081ac3005a221c5300e501bcfaff326bc2f78",
       "kind": "runeon-product",
       "status": "active",
       "risk": "low",
       "summary": "ntdll PE side, ARM64EC only (signal_arm64ec.c): RtlWalkFrameChain(), which RtlCaptureStackBackTrace() uses, ends the walk at a return address below 0x10000 or above HighestUserAddress instead of recording it and unwinding on from the data above it. An x64 frame without unwind information is unwound as a leaf, so the value at its stack pointer is taken as a return address even when it is data. Uses highest_user_address() from 0316. Walks through valid return addresses are unchanged. Taken from MetalSharp-Wine 554d343543af, its RtlWalkFrameChain() part (its RtlIsEcCode() part is 0316). No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll), single function.",
-      "testStrategy": "A standalone x86_64 check, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: an x64 function without unwind information pushes a value and calls a helper (with unwind information) that calls RtlCaptureStackBackTrace(); cases 0x80e300a70070 and 0x1234. Without this patch the pushed value is recorded as a frame in both cases.",
+      "testStrategy": "A standalone x86_64 check, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: an x64 function without unwind information pushes a value and calls a helper (with unwind information) that calls RtlCaptureStackBackTrace(); cases 0x80e300a70070 and 0x1234. Without this patch the pushed value is recorded as a frame in both cases. With it the walk ends there and the value is not recorded in either case.",
       "provenance": {
         "repository": "https://github.com/metalsharp/MetalSharp-Wine",
         "commit": "554d343543afa1b6d5635f2a1ed3ce64448ba0f9",
@@ -287,12 +287,12 @@
     {
       "order": 12,
       "path": "patches/runeon/0318-ntdll-arm64-end-unwind-at-leaf-returning-to-itself.patch",
-      "sha256": "aada9e315b12e0765a31f9e16905f2bc15a112dfc93dbbd9ad7f542dc4542be7",
+      "sha256": "cc60902513f68b4f75a78694457cba55b5bb263a5f246e75b57d7c1b1db7c68b",
       "kind": "runeon-product",
       "status": "active",
       "risk": "low",
       "summary": "ntdll PE side, ARM64 and ARM64EC unwinder (unwind.c, RtlVirtualUnwind2() of arm64): a function without unwind information that was unwound to (looked up at pc - 4) and whose lr equals both its pc and the context's pc returns STATUS_BAD_FUNCTION_TABLE, as the existing invalid leaf check does for pc == lr. Code without unwind information that has its own return address in x30, as generated code can, was unwound to itself again and again: RtlWalkFrameChain() filled its buffer with that frame and an unwind through it did not end. Taken from MetalSharp-Wine 40a295607af6. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll), one condition.",
-      "testStrategy": "A standalone aarch64 check, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: generated code on a PAGE_EXECUTE_READWRITE page (stp x19, x30; blr to a helper that calls RtlCaptureStackBackTrace(); ldp; ret). Without this patch the walk records the generated code's return address 63 times, until the 64-frame buffer is full.",
+      "testStrategy": "A standalone aarch64 check, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: generated code on a PAGE_EXECUTE_READWRITE page (stp x19, x30; blr to a helper that calls RtlCaptureStackBackTrace(); ldp; ret). Without this patch the walk records the generated code's return address 63 times, until the 64-frame buffer is full. With it the address is recorded once and the walk ends.",
       "provenance": {
         "repository": "https://github.com/metalsharp/MetalSharp-Wine",
         "commit": "40a295607af6976e92c7d8290bd0f679d3026e7b",
@@ -310,12 +310,12 @@
     {
       "order": 13,
       "path": "patches/runeon/0319-ntdll-arm64-misaligned-async-io-status.patch",
-      "sha256": "93efb6bc141d3ad607d0c95a2d6f8af57beb89e153eb7826c2bff5a044e2a19a",
+      "sha256": "6ca25815c115a974ffd4053362870dc84849d2c4ca9a2838851fc84a21d721cf",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
       "summary": "ntdll Unix side, arm64 only in effect (unix_private.h, signal_arm64.c): set_async_iosb() stores a misaligned I/O status block Status with a release fence and a plain store instead of a store-release, which takes an alignment fault on arm64 when its bytes cross a 16-byte boundary; an aligned Status is stored with WriteRelease() as before. segv_handler()'s misalignment branch ends a system call in which the fault happened through handle_syscall_fault(), as other faults inside system calls do, instead of dispatching it from Wine's own context on the kernel stack. The block is the application's, at any address; an asynchronous completion into such a block killed the process with a nested exception on the signal stack. Taken from MetalSharp-Wine 44fe196659b0. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll Unix side).",
-      "testStrategy": "A standalone check built for aarch64 and x86_64, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: an overlapped NtReadFile() on a named pipe into an I/O status block at 16n + 14, then a write to the pipe and a wait for the event, in a child process with a time limit. Without this patch the child dies with nested exception on signal stack in both builds.",
+      "testStrategy": "A standalone check built for aarch64 and x86_64, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: an overlapped NtReadFile() on a named pipe into an I/O status block at 16n + 14, then a write to the pipe and a wait for the event, in a child process with a time limit. Without this patch the child dies with nested exception on signal stack in both builds. With it the wait returns, Status is 0 and Information 5 in both builds.",
       "provenance": {
         "repository": "https://github.com/metalsharp/MetalSharp-Wine",
         "commit": "44fe196659b0a3a5c3ca076e3942544801a7bb3c",
@@ -338,12 +338,12 @@
     {
       "order": 14,
       "path": "patches/runeon/0320-ntdll-arm64ec-retry-query-into-emulator-protected-buffer.patch",
-      "sha256": "3d562be5a2c2fa169ba6bf54c7f7f11b47f44018603199e5d46495f0aecfc792",
+      "sha256": "80365976b7541d08d1dbecfdecf3aab6781e0aca296a901968ec46e0d659a6ea",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
       "summary": "ntdll PE side, ARM64EC only (signal_arm64ec.c): when NtQuerySystemInformation() returns STATUS_ACCESS_VIOLATION for a non-empty buffer, the ARM64EC wrapper calls the emulator's BTCpu64NotifyReadFile() before and after asking again, as NtReadFile() already does around a read. The emulator write-protects pages it translated code from, and a query buffer on such a page made the Unix side fault where Windows writes. A query has no side effects to repeat; other results and other system calls are unchanged. Taken from MetalSharp-Wine e8e508034f11; the emulator side is in the pinned FEX fork. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll), single wrapper.",
-      "testStrategy": "A standalone x86_64 check, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: code on a PAGE_EXECUTE_READWRITE page runs, then SystemBasicInformation is queried into the second half of the page. Without this patch the query returns STATUS_ACCESS_VIOLATION.",
+      "testStrategy": "A standalone x86_64 check, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: code on a PAGE_EXECUTE_READWRITE page runs, then SystemBasicInformation is queried into the second half of the page. Without this patch the query returns STATUS_ACCESS_VIOLATION. With it the query succeeds. NtQueryPerformanceCounter() and NtQuerySystemTime() into such a page still return STATUS_ACCESS_VIOLATION; this patch does not cover them.",
       "provenance": {
         "repository": "https://github.com/metalsharp/MetalSharp-Wine",
         "commit": "e8e508034f118544e9072e65c54174b2eeff6fb3",

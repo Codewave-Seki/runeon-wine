@@ -20,7 +20,8 @@ Tested on a native arm64 build with a standalone x86_64 check: a
 function without unwind information pushes a value and calls a
 helper that calls RtlCaptureStackBackTrace(). Without this patch the
 pushed value is recorded as a frame, both for 0x80e300a70070 and for
-0x1234, and the walk goes on past it. ARM64EC only
+0x1234, and the walk goes on past it; with it the walk ends there and
+the value is not recorded in either case. ARM64EC only
 (signal_arm64ec.c); no structure, export, unix-call or wineserver
 protocol change, and no process is matched.
 
