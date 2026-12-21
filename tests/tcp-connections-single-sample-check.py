@@ -32,7 +32,8 @@ byte, status and count included; the unpatched callers, on the same server
 handlers, must match the patched ones on the success and buffer-too-small
 paths and must return unfilled rows as success on allocation failure. It
 does not run Wine, real sockets, the nsiproxy device or the nsi and iphlpapi
-callers.
+callers. The name refresh 0230 adds to enum_tcp_connections() is stubbed
+out and not covered.
 """
 from pathlib import Path
 import subprocess
@@ -103,6 +104,9 @@ static MIB_TCP_STATE get_tcp_socket_state( int fd )
     reads[fd]++;
     return states[fd][walks > 1] & ~FD_ERROR;
 }
+/* 0230 rereads a stored name that has port 0; the stub sockets never have one. */
+#define MIB_TCP_STATE_ESTAB 5
+static void refresh_connected_name( struct sock *sock ) { (void)sock; }
 static data_size_t get_reply_max_size(void) { return max_bytes; }
 static void *mem_alloc( size_t size )
 {

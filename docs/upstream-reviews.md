@@ -2367,3 +2367,45 @@ Patch set `cx26.3-wine11.0-runeon.52` adds `patches/runeon/0229` after `0228`, o
 - The patch applies without fuzz after `0228`. `dlls/kernelbase/process.c` passes a MinGW syntax check for x86_64 and i686 with no new warnings.
 - `tests/launch-prepare-check.py` compiles the patched functions against a model of Wine's inheritance rules for a GUI child: the helper inherits the pipe alone as its standard output (the check fails on a creation without inheritance), a clean exit only for code 0 within the bound, the accepted and rejected names, and in the source the order pipe, helper, swap, closing both ends, child.
 - Not yet covered: a complete i386/x86_64 WoW64 build, and a run with a 32-bit `steam.exe` stand-in and a stand-in helper.
+
+<a id="connected-socket-local-port"></a>
+
+## Local port of a completed non-blocking TCP connect
+
+Patch set `cx26.3-wine11.0-runeon.53` is `.52` plus `patches/runeon/0230`, in `server`, which is ABI-sensitive; it is carried individually, without an opt-in.
+
+### Need
+
+- wineserver stores a socket's local name once, with `getsockname()` right after `connect()` in `IOCTL_AFD_WINE_CONNECT`. `sock_poll_event()` changes a connecting socket to connected on `POLLOUT` without reading it again.
+- ws2_32 `getsockname()` (`IOCTL_AFD_GETSOCKNAME`) and the TCP table (`get_tcp_connections`, behind `GetExtendedTcpTable()`) both answer from that stored name.
+- With some network filter extensions installed (such as LuLu, reportedly Microsoft Defender), macOS 27 leaves the local port of a non-blocking TCP connect at 0 until the handshake completes (WineHQ bug 60704; a CodeWeavers developer reproduced it on a macOS 27.4 beta with LuLu enabled only and reported it to Apple). A connect that returned `EINPROGRESS` then kept port 0 for its whole life.
+- A program that identifies a loopback client by matching the port it accepted from against the TCP table rejects the connection; Steam's client UI connection fails this way in the bug report.
+- Windows reports the port the system assigned once the connection exists. WineHQ master (checked at `26df2000ed`) has the same code and no fix to backport; `0210` and `0211` change how the TCP table is counted and returned, not where its addresses come from.
+
+### Design
+
+- A socket whose stored name is IPv4 or IPv6 with port 0 reads its name again at two points:
+  - on the `SOCK_CONNECTING` to `SOCK_CONNECTED` change in `sock_poll_event()`, reached from the main loop and from `IOCTL_AFD_POLL`;
+  - in `enum_tcp_connections()`, after `0210`'s state filter, for each entry the kernel reports as `ESTABLISHED`, whatever wineserver's own state is.
+- The second point is needed because the first runs only once: if the filter assigns the port after wineserver handles `POLLOUT`, the port would stay 0. The table is also usually read by another process (the server side of the loopback connection), with no ordering against the client socket's events.
+- The new name is stored only if `getsockname()` succeeds, converts, has the same family and has a non-zero port. Otherwise the stored name stays.
+- A stored non-zero port, from `bind()` or from the first read, is never replaced; only sockets still holding port 0 cost a system call. Other families and UDP are untouched.
+- A synchronous successful `connect()` reads the name after the connection exists and is unchanged. Accepted sockets read their own name and are unchanged. `IOCTL_AFD_GETSOCKNAME` is unchanged.
+- No protocol, structure or request changes; no process is identified.
+
+### Limits
+
+- While the connect is still in progress the port stays 0, as before; Windows assigns it when `connect()` is called, which Wine cannot report before macOS does.
+- `getsockname()` returns the stored name; if the port was still 0 when the connect completed, it reports 0 until the TCP table has been listed.
+
+### Validation
+
+- The patch applies without fuzz after `0229`. Only `server/wineserver` and the ws2_32 and iphlpapi test programs were built (x86_64, from the patched tree), with no new warnings.
+- Runs used the `.52` runtime's loader and DLLs with a wineserver started first, on one fresh prefix per server: built from `.52`, from `.53` with only the refresh at `POLLOUT` (the first version of `0230`), and from `.53`.
+- A MinGW probe (not carried) makes non-blocking connects to `127.0.0.1` and `::1`, then either waits for the client socket to become writable or only waits on the listener and accepts. It reads the TCP table right after `accept()`, and compares the `GetExtendedTcpTable()` row and `getsockname()` read after the table with the port `accept()` reports.
+- A test-only DYLD interposer in wineserver reports port 0 from `getsockname()` after a connect that returned `EINPROGRESS`: on the first call only, as long as `getpeername()` fails with `ENOTCONN`, or on the first two calls (the second being the read at `POLLOUT`).
+- Without the interposer all three servers pass both probe modes. With it, `.52` reports port 0 in every case; `.53` with only the `POLLOUT` refresh passes the first two variants and reports port 0 with the third; `.53` passes every case.
+- Loopback handshakes complete at once on the test machine, so wineserver had usually handled the client's `POLLOUT` before the table was read even in the accept-only mode; the third interposer variant is what exercises the table refresh.
+- Wine's iphlpapi tests, x86_64, twice on `.52` and `.53`: the same 57 failures, plus an `IcmpSendEcho()` timeout check (line 1124) that failed once on each server.
+- Wine's ws2_32 `sock` test stalls early on this machine on both servers, so it was run with only these cases: connect time, listen, select, accept, getpeername, getsockname, FIONBIO, WSAPoll, events, select after WSAEventSelect, IPv6-only, AcceptEx, shutdown, DisconnectEx, connect completion port, bind, connecting socket, non-blocking async receive, TCP reset, and connect last; x86_64, on `.52` and `.53`: no new failures. OOB event checks (lines 7182, 7202) failed on `.52` only and a shutdown receive check (line 9652) on either server in different runs, as timing. `test_connect` stalls on both servers after an unexpected `WSAEISCONN`.
+- Not done: a run with a real network filter extension, a complete i386/x86_64 WoW64 build and a Steam start on this patch set's runtime.
