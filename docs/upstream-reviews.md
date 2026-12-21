@@ -2418,3 +2418,45 @@ Patch set `cx26.3-wine11.0-runeon.53` is `.52` plus `patches/runeon/0230`, in `s
 - Wine's iphlpapi tests, x86_64, twice on `.52` and `.53`: the same 57 failures, plus an `IcmpSendEcho()` timeout check (line 1124) that failed once on each server.
 - Wine's ws2_32 `sock` test stalls early on this machine on both servers, so it was run with only these cases: connect time, listen, select, accept, getpeername, getsockname, FIONBIO, WSAPoll, events, select after WSAEventSelect, IPv6-only, AcceptEx, shutdown, DisconnectEx, connect completion port, bind, connecting socket, non-blocking async receive, TCP reset, and connect last; x86_64, on `.52` and `.53`. OOB event checks (lines 7182, 7202) failed on `.52` only and a shutdown receive check (line 9652) on either server in different runs, as timing. `test_connect` stalls on both servers after an unexpected `WSAEISCONN`, an existing problem, so both runs end there. No failure in the cases that ran can be attributed to `0230`; the rest of the ws2_32 `sock` test was not run, which leaves a coverage gap.
 - Not done: a run with a real network filter extension, a complete i386/x86_64 WoW64 build and a Steam start on this patch set's runtime.
+
+<a id="demuxer-queue-byte-limit"></a>
+
+## Demuxer queues of a stream not yet read
+
+Patch set `cx26.3-wine11.0-runeon.54` is `.53` plus `patches/runeon/0231`, in `winegstreamer`; it is carried without an opt-in.
+
+### Need
+
+- A program plays a cutscene through a synchronous Source Reader on one thread and keeps the audio stream a few seconds ahead of the video stream. With a 1024x576 WMV3/WMA2 ASF file the audio read never returns; an earlier 256x224 file played with audio 5.75 s ahead.
+- At the hang, the media source's command thread waits in `wg_parser_stream_get_buffer()` for audio. GStreamer's ASF demuxer thread waits in `gst_data_queue_push()` on the video queue of decodebin's multiqueue, the audio queue's thread waits in `gst_data_queue_pop()`, and the video decoder thread waits in `sink_chain_cb()` because the video stream already holds its one undelivered buffer.
+- Once playback starts, decodebin gives each multiqueue queue a byte limit of 8 MiB (since GStreamer 1.20, 2 MiB before), five buffers and no time limit. The buffer limit is raised whenever another queue is empty (`single_queue_overrun_cb()`, `single_queue_underrun_cb()`), so the byte limit is the only one that holds a full queue while the reader starves another stream.
+- Windows media sources keep the samples of a stream that is not being read: "The stream is responsible for buffering any data that accumulates between calls to RequestSample" (Microsoft Learn, Writing a Custom Media Source). Wine's newer `mfsrcsnk` media source queues such samples without a limit, but it needs `winedmo` with FFmpeg, which this build does not have, so ASF files fall back to winegstreamer.
+
+### Upstream and other projects
+
+- WineHQ master up to `c8cb72863a` (12.0-rc3): no change to `wg_parser.c` or `media_source.c` addresses this; the later commits fix leaks, PTS rebasing, read sizes and inactive stream selection.
+- CrossOver 27 preview and MetalSharp: the same `wg_parser.c` and `media_source.c` as WineHQ, without a fix.
+- Proton (`proton_10.0`, `experimental_11.0`, `bleeding-edge`): the same single buffer per stream and no queue settings.
+- MacGameFix's notes describe winevideo patches (`0018`, `0019`, `0030`) that changed compressed queue time limits on the wg_parser path; they are not in winevideo's public repository, so they were not evaluated.
+- GStreamer after 1.28.8 (`gstmultiqueue.c`, `gstdecodebin2.c`, `asfdemux`): leak, bounds and reverse playback fixes only. The queue works as designed; the limit is the caller's choice through decodebin's properties.
+
+### Design
+
+- `decodebin_parser_init_gst()` sets decodebin's `max-size-bytes` to 64 MiB before linking it. decodebin applies it to every multiqueue it creates for a demuxer once the stream is exposed.
+- A queue only grows while its stream is not being read, so readers that read all streams in step use no more memory than before. Each queue holds at most 64 MiB of compressed data, in the Unix process, not in the program's address space.
+- Unchanged: the buffer and time limits, the prerolling limits, buffering (network) streams, which use no byte limit, and every other element.
+- The setting applies to every wg_parser user: the media source, the WM reader and the DirectShow parser. It identifies no process.
+
+### Limits
+
+- A stream left more than 64 MiB of compressed data behind still blocks the demuxer, as before.
+- Decoded buffers are not queued; the fix relies on the compressed queues alone.
+
+### Validation
+
+- `winegstreamer.so` built from `.53` the same way as the runtime has the same code and strings as the shipped file (only Mach-O header padding differs). The `0231` build differs only by the `g_object_set()` call.
+- `tests/mf-source-reader-interleave-probe.c` (i686 and x86_64) reads a 30 s interleaved 1024x576 WMV2/WMA2 ASF file of about 35 Mbit/s through a synchronous Source Reader on one thread, keeping audio up to a given lead ahead of video, with a watchdog.
+  - 5 s lead: `.53` stalls after 2.0 s of audio, about 8 MiB of video queued; `.54` reads both streams to the end, audio up to 5.1 s ahead.
+  - 20 s lead on `.54`: stalls after 16.0 s of audio, about 64 MiB, so the bound holds.
+- Wine's `mfplat`, `mfreadwrite`, `wmvcore` and `mfmediaengine` tests, i386 and x86_64, on a fresh prefix per runtime: the same counts and no failures on both. One `flaky_wine` work-queue refcount check in `mfplat` was reported flaky once on `.54`.
+- Not done: the original cutscene, a complete i386/x86_64 WoW64 build of the patch set, and the DirectShow parser path.
