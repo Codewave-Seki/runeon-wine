@@ -18,10 +18,11 @@ video queue, the audio queue runs empty, and the audio read never
 returns. With a 1024x576 WMV file at about 35 Mbit/s, the read stalls
 once the audio is about 2 s ahead of the video.
 
-Raise decodebin's max-size-bytes to 64 MiB per queue. The queues only
-grow while a stream is not being read, so nothing changes for programs
-that read every stream in step; a stream left more than 64 MiB behind
-still blocks the demuxer, as before. The buffer-count and time limits,
+Raise decodebin's max-size-bytes to 64 MiB per queue. Readers that
+keep every selected stream in step use no more memory than before; a
+stream read alone (the others deselected or ended) may now be read
+ahead up to 64 MiB instead of 8 MiB. A stream left more than 64 MiB
+behind still blocks the demuxer, as before. The buffer-count and time limits,
 the queues of a buffering (network) stream and the prerolling limits
 are unchanged.
 

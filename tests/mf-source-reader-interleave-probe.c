@@ -11,7 +11,18 @@
  * 1 on any other failure.
  *
  * It covers the media source the system picks for FILE and the decoders the
- * reader inserts; it does not check sample contents or timing accuracy.
+ * reader inserts; it does not check sample contents or timing accuracy. Audio
+ * is read first, so a stall before the first video read shows no video.
+ *
+ * A test file (30 s, 1024x576, about 35 Mbit/s) can be made with GStreamer:
+ *   gst-launch-1.0 avmux_asf name=m ! filesink location=interleave.wmv \
+ *     videotestsrc pattern=snow num-buffers=750 \
+ *     ! video/x-raw,width=1024,height=576,framerate=25/1 ! videoconvert \
+ *     ! avenc_wmv2 ! identity single-segment=true ! queue ! m. \
+ *     audiotestsrc num-buffers=1300 samplesperbuffer=1024 \
+ *     ! audio/x-raw,rate=44100,channels=2 ! audioconvert \
+ *     ! avenc_wmav2 bitrate=320000 ! identity single-segment=true ! queue ! m.
+ * (asfmux keeps the video encoder's 1000-hour timestamp offset.)
  */
 
 #define COBJMACROS
@@ -85,8 +96,8 @@ static DWORD WINAPI read_thread(void *arg)
             video_time = time;
             InterlockedIncrement(&video_count);
         }
-        if (video_time >= 0 && audio_time - video_time > max_lead)
-            max_lead = audio_time - video_time;
+        if (audio_time - max(video_time, 0) > max_lead)
+            max_lead = audio_time - max(video_time, 0);
     }
 
     IMFSourceReader_Release(reader);
