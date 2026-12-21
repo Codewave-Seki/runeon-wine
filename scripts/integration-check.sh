@@ -101,6 +101,13 @@ if grep -Fqx 'patches/runeon/0210-server-sample-tcp-state-once.patch' "$series_f
     || die "TCP connection table check failed"
 fi
 
+# The local name refresh of connected TCP sockets (0230) is checked from the
+# patched functions.
+if grep -Fqx 'patches/runeon/0230-server-refresh-connected-socket-name.patch' "$series_file"; then
+  python3 "$script_dir/../tests/connected-socket-name-check.py" "$candidate_root" >/dev/null \
+    || die "connected socket name check failed"
+fi
+
 # The runeondxgi wide display mode filter (0215) is checked from the patched
 # functions.
 if grep -Fqx 'patches/runeon/0215-runeondxgi-wide-display-modes.patch' "$series_file"; then

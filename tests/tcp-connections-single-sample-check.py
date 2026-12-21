@@ -33,7 +33,7 @@ handlers, must match the patched ones on the success and buffer-too-small
 paths and must return unfilled rows as success on allocation failure. It
 does not run Wine, real sockets, the nsiproxy device or the nsi and iphlpapi
 callers. The name refresh 0230 adds to enum_tcp_connections() is stubbed
-out and not covered.
+out here; tests/connected-socket-name-check.py checks it.
 """
 from pathlib import Path
 import subprocess
