@@ -1752,6 +1752,44 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 67,
+      "path": "patches/runeon/0376-msync-server-registrations.patch",
+      "sha256": "707c103edc025aac4cfcc48cfc0974fc45942f773d4bf9fc4ed25fb9f0ae2820",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/dappermint/winecx",
+        "commit": "8df18268539a6ff3ef8bd17f4e0e88766342b3e9",
+        "author": "millia ampora",
+        "note": "0137; 0139 is commit 3a7a712d6616aacfa6b9060f21542db7258fc407 of the same repository. Code unchanged. 0174 and 0175 are by Runeon contributors."
+      },
+      "summary": "wineserver, msync only: a wait that finds a later object signalled unregisters from all earlier ones, waiters left on a freed index are woken and freed, the message port has the largest queue mach allows, and an exhausted node pool is reported once. One patch for 0137, 0139, 0174 and 0175, code unchanged. Without WINEMSYNC nothing changes. No protocol change. No architecture-specific code.",
+      "testStrategy": "tests/msync-wait-probe.c with WINEMSYNC=1 on both builds, x64 and x86, under a time limit: every mode ends. After 90 seconds of the leak mode the server uses 21 MB, without 0376 and 0377 85 MB on arm64; after 130 rounds of the exit mode 34 MB instead of 99 MB. The probe does not separate the parts.",
+      "verification": [
+        {
+          "path": "server/msync.c",
+          "contains": "if (i > 0) unregister_wait( &receive_message, tid, i );",
+          "occurrences": 1
+        },
+        {
+          "path": "server/msync.c",
+          "contains": "        signal_all_internal( shm_idx );",
+          "occurrences": 1
+        },
+        {
+          "path": "server/msync.c",
+          "contains": "WINEMSYNC_QLIMIT=%d, must be 1 to %d",
+          "occurrences": 1
+        },
+        {
+          "path": "server/msync.c",
+          "contains": "        static int warned;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

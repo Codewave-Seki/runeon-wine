@@ -1,0 +1,96 @@
+From: millia ampora <198710911+dappermint@users.noreply.github.com>
+Subject: [PATCH] server: Clean up msync registrations and widen its port queue.
+
+Port of 0137, 0139, 0174 and 0175 to the CrossOver Preview 20261211
+base, code unchanged. WineHQ has no msync. Runs only when WINEMSYNC is
+set.
+
+- A wait whose second object was already signalled left the thread
+  registered on the first one. The node stayed until that object was next
+  signalled, and then woke a thread that no longer waited on it (0137).
+- The server's port took 50 messages. Beyond that the kernel blocks the
+  sending threads until the server catches up. Use the largest queue mach
+  allows; WINEMSYNC_QLIMIT still overrides it and is now checked (0139).
+- A thread killed while it waits never unregisters. When the last
+  reference to an index goes, wake and free what is left on it, so that
+  the next object with that index does not inherit it (0174).
+- Once the node pool is empty, write the warning once, not for every
+  registration: stderr is unbuffered and the thread serves all waits
+  (0175).
+
+Originals: 0137 and 0139, dappermint/winecx commits
+8df18268539a6ff3ef8bd17f4e0e88766342b3e9 and
+3a7a712d6616aacfa6b9060f21542db7258fc407, millia ampora; 0174 and 0175,
+Runeon contributors. LGPL-2.1-or-later, as Wine.
+
+diff --git a/server/msync.c b/server/msync.c
+index f859802..f005ec7 100644
+--- a/server/msync.c
++++ b/server/msync.c
+@@ -177,7 +177,15 @@ static inline struct tid_node *pool_alloc(void)
+ {
+     if (pool->count == 0)
+     {
+-        fprintf( stderr, "msync: warn: node memory pool exhausted\n" );
++        static int warned;
++
++        /* stderr is unbuffered: a line for every allocation past the pool
++         * stalls the message pump once it runs out, so warn only once */
++        if (!warned)
++        {
++            fprintf( stderr, "msync: warn: node memory pool exhausted\n" );
++            warned = 1;
++        }
+         return malloc( sizeof(struct tid_node) );
+     }
+     return pool->free_nodes[--pool->count];
+@@ -390,7 +398,16 @@ static inline void destroy_all_internal( unsigned int shm_idx )
+ 
+     refcount = __atomic_sub_fetch( &obj->refcount, 1, __ATOMIC_SEQ_CST );
+ 
+-    if (!refcount) last_destroyed_idx = shm_idx;
++    if (!refcount)
++    {
++        /* A thread killed while waiting never unregisters, and a thread's alert
++         * object holds no client reference, so the list can still hold nodes
++         * when the last reference goes. Drain it now: waits on the next object
++         * at this index are registered on this thread after this message.
++         * Waking instead of only freeing keeps a live waiter from hanging. */
++        signal_all_internal( shm_idx );
++        last_destroyed_idx = shm_idx;
++    }
+ }
+ 
+ /*
+@@ -508,7 +525,7 @@ static void *mach_message_pump( void *args )
+             val = __atomic_load_n( &obj->low, __ATOMIC_SEQ_CST );
+             if ((is_mutex && (val == 0 || val == ~0 || val == tid)) || (!is_mutex && val != 0))
+             {
+-                if (i > 1) unregister_wait( &receive_message, tid, i );
++                if (i > 0) unregister_wait( &receive_message, tid, i );
+                 wake_tid( tid );
+                 break;
+             }
+@@ -622,10 +639,20 @@ void msync_init(void)
+ 
+     MACH_CHECK_ERROR(mach_port_insert_right(mach_task_self(), receive_port, receive_port, MACH_MSG_TYPE_MAKE_SEND), "mach_port_insert_right");
+ 
+-    limits.mpl_qlimit = 50;
++    /* A full queue blocks the sending thread inside mach_msg() until the pump
++     * drains it, so a burst of signals stalls the threads producing them. */
++    limits.mpl_qlimit = MACH_PORT_QLIMIT_MAX;
+ 
+     if (getenv("WINEMSYNC_QLIMIT"))
+-        limits.mpl_qlimit = atoi(getenv("WINEMSYNC_QLIMIT"));
++    {
++        int qlimit = atoi( getenv("WINEMSYNC_QLIMIT") );
++
++        if (qlimit > 0 && qlimit <= MACH_PORT_QLIMIT_MAX)
++            limits.mpl_qlimit = qlimit;
++        else
++            fprintf( stderr, "msync: warning: ignoring WINEMSYNC_QLIMIT=%d, must be 1 to %d\n",
++                     qlimit, MACH_PORT_QLIMIT_MAX );
++    }
+ 
+     MACH_CHECK_ERROR(mach_port_set_attributes( mach_task_self(), receive_port, MACH_PORT_LIMITS_INFO,
+                                         (mach_port_info_t)&limits, MACH_PORT_LIMITS_INFO_COUNT), "mach_port_set_attributes");

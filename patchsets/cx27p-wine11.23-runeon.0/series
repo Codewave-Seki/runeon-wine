@@ -64,3 +64,4 @@ patches/runeon/0370-winegstreamer-unfixed-caps-pool.patch
 patches/runeon/0371-dwrite-emoji-system-fallback.patch
 patches/runeon/0372-complete-carried-upstream-fixes.patch
 patches/runeon/0373-dsound-sse-float-math.patch
+patches/runeon/0376-msync-server-registrations.patch
