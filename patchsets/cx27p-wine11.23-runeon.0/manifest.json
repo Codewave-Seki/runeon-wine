@@ -2331,6 +2331,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 87,
+      "path": "patches/runeon/0405-server-save-registry-in-child-process.patch",
+      "sha256": "45873ba6ffeaea302ff794044d64359d5f96f2b48e8b1d83a2f4fb40d1ca839a",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "provenance": {
+        "repository": "https://github.com/AsherJN/recall",
+        "commit": "a436e4cd4fac44693b4d699acc030d17eec6f36e",
+        "author": "AsherJN",
+        "note": "Adapted from patches/wine-server-registry-save.patch without its change log; the fork path is limited to macOS. Not a WineHQ backport."
+      },
+      "summary": "wineserver, macOS only, both builds: the periodic registry save is written by a forked child instead of inside the request loop. Port of 0151. No opt-in, see MAINTENANCE.md. No protocol or file format change.",
+      "testStrategy": "tests/registry-save-stall-probe.c on both builds: the slowest server round trip in 75 seconds takes 2.0 and 8.3 ms; without the patch it takes 3.7 and 2.9 seconds. A standalone check, run by the maintainer and not carried here, with WINEMSYNC=1: two processes hand events back and forth during the saves, on old and new objects, and lose none; a killed child is reported and its branches are saved again; the server killed during a save leaves a complete file.",
+      "verification": [
+        {
+          "path": "server/registry.c",
+          "contains": "static int start_save_process(void)",
+          "occurrences": 1
+        },
+        {
+          "path": "server/mach.c",
+          "contains": "    while ((pid = waitpid( -1, &status, WNOHANG )) > 0) registry_child_exited( pid, status );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
