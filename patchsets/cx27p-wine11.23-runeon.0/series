@@ -62,3 +62,4 @@ patches/runeon/0230-server-refresh-connected-socket-name.patch
 patches/runeon/0231-winegstreamer-demuxer-queue-byte-limit.patch
 patches/runeon/0370-winegstreamer-unfixed-caps-pool.patch
 patches/runeon/0371-dwrite-emoji-system-fallback.patch
+patches/runeon/0372-complete-carried-upstream-fixes.patch

@@ -1688,6 +1688,53 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 65,
+      "path": "patches/runeon/0372-complete-carried-upstream-fixes.patch",
+      "sha256": "04c6c508a2468a100b626f419514b1ad71b65790e66a32176ab61e71cf5dd202",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "Corrections to upstream commits the base contains: windowscodecs (lock kept on an error path), ieframe (allocation checks), winhttp (option size), ntdll Unix side (free space query without a value), winecoreaudio (spatial mixer with an incomplete channel mask), wbemprox (double free for a key without values) and dbghelp (use after free in three error paths). The parts of 0079, 0087, 0145, 0167 and 0187 that were not upstream code. Error paths and invalid input only. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Both builds compile it without a new warning; each defect was confirmed in the base source. The paths need allocation failures, malformed files or unusual audio devices and were not triggered.",
+      "verification": [
+        {
+          "path": "dlls/dbghelp/pdb.c",
+          "contains": "        result = PDB_REPORT_UNEXPECTED(\"enum list\", cv_reftype->generic.id);",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ieframe/navigate.c",
+          "contains": "        else if((task->bsc = create_callback(This, url, post_data, post_data_len, headers)))",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/file.c",
+          "contains": "kCFURLVolumeAvailableCapacityForImportantUsageKey, &num, NULL ) || !num) goto done;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/wbemprox/reg.c",
+          "contains": "            count = count ? count * 2 : 1;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/windowscodecs/ddsformat.c",
+          "contains": "        hr = E_FAIL;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winecoreaudio.drv/coreaudio.c",
+          "contains": "__builtin_popcount(dev_channel_mask) != dev_channels)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winhttp/session.c",
+          "contains": "        if (buflen != sizeof(BOOL))",
+          "occurrences": 3
+        }
+      ]
     }
   ]
 }
