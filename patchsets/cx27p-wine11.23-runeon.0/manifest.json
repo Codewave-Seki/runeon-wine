@@ -485,6 +485,32 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 20,
+      "path": "patches/upstream/0326-wine-12.0-rc3-c-specific-handler-target-except.patch",
+      "sha256": "4b39f1249d8bea3f86017af4fe1076d00fc868c548c52dcc4ba44ae826d5e8a7",
+      "kind": "upstream-backport",
+      "status": "active",
+      "risk": "medium",
+      "firstWineRelease": "wine-12.0-rc3",
+      "upstreamCommits": [
+        "5981c270876f88ce405791b54391e8391bca696e"
+      ],
+      "summary": "ntdll PE side, x86_64 and arm64: while unwinding to an __except block, __C_specific_handler() stops at that block's scope record, as Windows does. The base went on and ran a __finally whose scope follows the record and covers the raising code but not the target. Takes effect on x86_64 and arm64 builds. ABI-sensitive module (ntdll), one function per architecture; no structure or export change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on arm64 and x86_64 builds, Developer ID signed, fresh prefixes: __C_specific_handler() called with the scope table of upstream's test, x64 process on both builds and ARM64 process on the arm64 one. Without this patch the outer __finally runs and ScopeIndex is 2; with it neither, as upstream's test expects of Windows. A target in another record still runs it. Upstream's test hunk is omitted: it only drops todo_wine marks from tests this base's build leaves out.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unwind.c",
+          "contains": "                if (dispatch->TargetPc == base + table->ScopeRecord[i].JumpTarget) break;",
+          "occurrences": 2
+        },
+        {
+          "path": "dlls/ntdll/unwind.c",
+          "contains": "                if (dispatch->TargetIp == base + table->ScopeRecord[i].JumpTarget) break;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
