@@ -41,3 +41,4 @@ patches/runeon/0183-registry-share-user-hive-software-between-views.patch
 patches/runeon/0225-webauthn-no-authenticator.patch
 patches/runeon/0350-kernelbase-middleware-cef-arguments.patch
 patches/runeon/0351-kernelbase-vuplex-accelerated-paint-policy.patch
+patches/runeon/0352-kernelbase-steam-launch-preparation.patch

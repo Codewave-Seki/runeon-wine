@@ -1139,6 +1139,53 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 44,
+      "path": "patches/runeon/0352-kernelbase-steam-launch-preparation.patch",
+      "sha256": "cda750363057002fc7e67d2e4dbd1bcd1f7de7ad8c5d1a287501cf9e40155bbf",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "kernelbase CreateProcessInternalW(): the launch preparation of 0104, 0111, 0118, 0182 and 0229 in one patch. When steam.exe creates a program, a fixed helper of the launcher runs first; it can cancel the creation or name another program in the same directory. Five opt-ins in the environment, RUNEON_LAUNCH_PREPARE_V1, RUNEON_LAUNCH_PREPARE_CANCEL_V1, RUNEON_LAUNCH_TARGET_V1, RUNEON_D3D12ON7_GUARD_V1 and RUNEON_NWJS_AUTO_V1, and a session grant; without them nothing changes. A failed preparation creates the program as Steam asked. Wine reads no game identity. The handle list of the helper uses the attribute list create_nt_process() takes on this base. No architecture-specific code; i386 and x86_64 programs are told apart by their image.",
+      "testStrategy": "tests/launch-prepare-check.py compiles the patched selector and preparation; scripts/integration-check.sh requires it. On both builds, with a parent named steam.exe, a helper that logs what it gets and x64 and x86 programs: command lines and quoting, inherited handles, environment, working directory, exit code and output of the program; order of helper and program; cancel, target and its refusals, D3D12on7, NW.js, a failing, a missing and a hanging helper, CREATE_SUSPENDED, an extended startup structure, two launches from one directory, another parent, and no opt-in. Not covered: Steam itself.",
+      "verification": [
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "static void runeon_nwjs_launch_command( RTL_USER_PROCESS_PARAMETERS *params, BOOL allow_guard,",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "static WCHAR *runeon_launch_target_command( RTL_USER_PROCESS_PARAMETERS *params, HANDLE pipe, WCHAR **image )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "L\"RUNEON_LAUNCH_PREPARE_V1\" );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "L\"RUNEON_LAUNCH_PREPARE_CANCEL_V1\" );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "L\"RUNEON_LAUNCH_TARGET_V1\" )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "L\"RUNEON_D3D12ON7_GUARD_V1\" );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "L\"RUNEON_NWJS_AUTO_V1\" );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
