@@ -26,13 +26,16 @@ to large writes, which fail for such pages today:
   range of more than 32 KB first, and refuses one that includes such
   code. Nothing is written then; the start of the range was before.
 
-A handle with PROCESS_VM_WRITE alone does not allow the query and skips
-the second check, so a large write through it can now change read-only
-code, as a small one can. With PROCESS_VM_OPERATION as well it is
-allowed.
-WriteProcessMemory() queries the memory itself first and fails through
-such a handle. It makes a range that starts in read-only code writable
-for the write, as before.
+A handle with PROCESS_VM_WRITE alone does not allow that query. The
+server passes the handle's query access to write_process_memory(), which
+does not retry a large write without it. Such a write fails for a page
+that is read-only on the host, as it did before this patch, also for a
+PAGE_EXECUTE_READWRITE page that ran code. With PROCESS_VM_OPERATION as
+well Wine grants the query access.
+
+WriteProcessMemory() queries the memory itself first and fails through a
+handle without query access. It makes a range that starts in read-only
+code writable for the write, as before.
 
 Large writes over several regions now succeed, and the existing step
 that makes Rosetta translate the written code again (CW HACK 18947) gave
@@ -57,27 +60,29 @@ middle and last. Without this patch everything above 0x8000 fails; with
 it all are written, the new code runs and no protection changes.
 Ranges over RW, R, RX, RWX and inaccessible pages: what was refused for
 a page that is not writable still is, and small writes give the same
-results except that the protections stay. The new code also runs, and
-the protection stays, in image pages, views of file and pagefile
-sections, memory with write watch and with PAGE_NOCACHE. While one
-thread runs a function on the page and another reads it, seven cases of
-2 seconds each see no fault, own process and child, x64 and x86; with
-PAGE_NOACCESS there were up to thousands. A view of a file opened
-read-only still refuses the write, and overwriting every section of a
-loaded DLL leaves its file unchanged. The server function compiled
-into a native program gives the same output with and without this patch
-on arm64. An Intel Mac was not available.
+results except that the protections stay. 0x8000 and 0x10000 bytes
+through handles with PROCESS_VM_WRITE alone, with PROCESS_VM_OPERATION
+as well and with all access: only large writes to RWX pages that ran
+code change, and only with query access. The new code also runs, and the
+protection stays, in image pages, views of file and pagefile sections,
+memory with write watch and with PAGE_NOCACHE. While one thread runs a
+function on the page and another reads it, seven cases of 2 seconds each
+see no fault, own process and child, x64 and x86; with PAGE_NOACCESS
+there were up to thousands. A view of a file opened read-only still
+refuses the write, and overwriting every section of a loaded DLL leaves
+its file unchanged. The server function compiled into a native program
+gives the same output with and without this patch on arm64. An Intel Mac
+was not available.
 
 No wineserver protocol change, and no process is matched.
 
 ---
 --- a/server/mach.c
 +++ b/server/mach.c
-@@ -93,6 +93,16 @@
-     return rosetta_status;
+@@ -94,6 +94,16 @@
  }
  #endif
-+
+ 
 +/* On Apple silicon, natively or under Rosetta, a page the process may write can be read-only on the host. */
 +static int is_apple_silicon( void )
 +{
@@ -87,10 +92,17 @@ No wineserver protocol change, and no process is matched.
 +    return is_rosetta();
 +#endif
 +}
- 
++
  extern kern_return_t bootstrap_register2( mach_port_t bp, name_t service_name, mach_port_t sp, uint64_t flags );
  
-@@ -417,6 +427,7 @@
+ /* initialize the process control mechanism */
+@@ -412,11 +422,12 @@
+ 
+ /* write data to a process memory space */
+ int write_process_memory( struct process *process, client_ptr_t ptr, data_size_t size, const char *src,
+-                          data_size_t *written )
++                          data_size_t *written, int query_access )
+ {
      kern_return_t ret;
      mach_port_t process_port = get_process_port( process );
      mach_vm_offset_t data;
@@ -98,7 +110,7 @@ No wineserver protocol change, and no process is matched.
  
      if (written) *written = 0;
  
-@@ -446,11 +457,13 @@
+@@ -446,11 +457,18 @@
       * In that case mach_vm_write returns KERN_INVALID_ADDRESS.
       */
  
@@ -107,15 +119,20 @@ No wineserver protocol change, and no process is matched.
 -    if (ret == KERN_PROTECTION_FAILURE) ret = KERN_INVALID_ADDRESS;
 +#ifndef __aarch64__
 +    /* Rosetta only takes write access away from executable pages, other pages in such a
-+     * range that are read-only on the host are still refused. */
-+    if (ret == KERN_PROTECTION_FAILURE) exec_only = 1;
++     * range that are read-only on the host are still refused. NtWriteVirtualMemory() refuses
++     * read-only code, but not through a handle that doesn't allow it to query the memory. */
++    if (ret == KERN_PROTECTION_FAILURE)
++    {
++        if (!query_access) goto out;
++        exec_only = 1;
++    }
  #endif
 -    if (ret == KERN_INVALID_ADDRESS)
 +    if (ret == KERN_INVALID_ADDRESS || (ret == KERN_PROTECTION_FAILURE && is_apple_silicon()))
      {
          mach_vm_address_t current_address = (mach_vm_address_t)ptr;
          mach_vm_address_t region_address = current_address;
-@@ -486,13 +499,11 @@
+@@ -486,13 +504,11 @@
           * be read-only on the host, until its first write (copy-on-write image
           * pages) or while it runs code (W^X).
           */
@@ -130,7 +147,7 @@ No wineserver protocol change, and no process is matched.
  
          /* The following operations should seem atomic from the perspective of the
           * target process. */
-@@ -515,14 +526,13 @@
+@@ -515,14 +531,13 @@
                  break;
              }
  
@@ -147,7 +164,7 @@ No wineserver protocol change, and no process is matched.
  
              write_size = region_size - (current_address - region_address);
              if (write_size > remaining_size) write_size = remaining_size;
-@@ -533,11 +543,9 @@
+@@ -533,11 +548,9 @@
  
              ret = mach_vm_write( process_port, current_address,
                      data + (current_address - (mach_vm_address_t)ptr), write_size );
@@ -160,19 +177,75 @@ No wineserver protocol change, and no process is matched.
              if (ret != KERN_SUCCESS) break;
  
              ret = mach_vm_protect( process_port, current_address, write_size, 0,
+--- a/server/process.c
++++ b/server/process.c
+@@ -1244,8 +1244,8 @@
+     if (is_wow64_process( process )) peb32 = process->peb + 0x1000;
+ 
+     /* BeingDebugged flag is the byte at offset 2 in the PEB */
+-    if (peb32 && !write_process_memory( process, peb32 + 2, 1, &data, NULL )) return 0;
+-    return write_process_memory( process, process->peb + 2, 1, &data, NULL );
++    if (peb32 && !write_process_memory( process, peb32 + 2, 1, &data, NULL, 1 )) return 0;
++    return write_process_memory( process, process->peb + 2, 1, &data, NULL, 1 );
+ }
+ 
+ /* create a new process */
+@@ -1907,7 +1907,8 @@
+     {
+         data_size_t len = get_req_data_size();
+         reply->written = 0;
+-        if (len) write_process_memory( process, req->addr, len, get_req_data(), &reply->written );
++        if (len) write_process_memory( process, req->addr, len, get_req_data(), &reply->written,
++                                       get_handle_access( current->process, req->handle ) & PROCESS_QUERY_LIMITED_INFORMATION );
+         release_object( process );
+     }
+ }
+--- a/server/process.h
++++ b/server/process.h
+@@ -141,7 +141,7 @@
+ extern void finish_process_tracing( struct process *process );
+ extern int read_process_memory( struct process *process, client_ptr_t ptr, data_size_t size, char *dest );
+ extern int write_process_memory( struct process *process, client_ptr_t ptr, data_size_t size, const char *src,
+-                                 data_size_t *written );
++                                 data_size_t *written, int query_access );
+ 
+ static inline process_id_t get_process_id( struct process *process ) { return process->id; }
+ 
+--- a/server/procfs.c
++++ b/server/procfs.c
+@@ -150,7 +150,7 @@
+ 
+ /* write data to a process memory space */
+ int write_process_memory( struct process *process, client_ptr_t ptr, size_t size, const char *src,
+-                          data_size_t *written )
++                          data_size_t *written, int query_access )
+ {
+     ssize_t ret;
+     int fd;
+--- a/server/ptrace.c
++++ b/server/ptrace.c
+@@ -586,7 +586,7 @@
+ 
+ /* write data to a process memory space */
+ int write_process_memory( struct process *process, client_ptr_t ptr, data_size_t size, const char *src,
+-                          data_size_t *written )
++                          data_size_t *written, int query_access )
+ {
+     struct thread *thread = get_ptrace_thread( process );
+     int ret;
 --- a/dlls/ntdll/unix/virtual.c
 +++ b/dlls/ntdll/unix/virtual.c
-@@ -1910,6 +1910,10 @@
-     }
-     return TRUE;
+@@ -1912,6 +1912,10 @@
  }
-+#endif
-+
-+#ifdef __APPLE__
-+static int is_apple_silicon(void);
  #endif
  
++#ifdef __APPLE__
++static int is_apple_silicon(void);
++#endif
++
  /***********************************************************************
+  *           set_vprot
+  *
 @@ -1927,6 +1931,11 @@
          set_page_vprot_default( base, size, vprot | VPROT_WRITEWATCH );
          /* each page may need different protections depending on write watch flag */
@@ -185,7 +258,7 @@ No wineserver protocol change, and no process is matched.
      }
      else
      {
-@@ -7128,24 +7137,53 @@
+@@ -7128,23 +7137,52 @@
  static void toggle_executable_pages_for_rosetta( HANDLE process, void *addr, SIZE_T size )
  {
      MEMORY_BASIC_INFORMATION info;
@@ -207,9 +280,7 @@ No wineserver protocol change, and no process is matched.
 -        if (!noexec) noexec = PAGE_NOACCESS;
 +        if (NtQueryVirtualMemory( process, ptr, MemoryBasicInformation, &info, sizeof(info), &ret )) break;
 +        next = (char *)info.BaseAddress + info.RegionSize;
- 
--        NtProtectVirtualMemory( process, &addr, &size, noexec, &origprot );
--        NtProtectVirtualMemory( process, &addr, &size, origprot, &noexec );
++
 +        if (info.Protect & 0xf0)
 +        {
 +            DWORD origprot, prot;
@@ -222,32 +293,33 @@ No wineserver protocol change, and no process is matched.
 +            if (!NtProtectVirtualMemory( process, &addr, &size, prot, &origprot ))
 +                NtProtectVirtualMemory( process, &addr, &size, origprot, &prot );
 +        }
-     }
- }
++    }
++}
 +
 +/* Rosetta makes a page the process may write read-only on the host when it runs code from it, and
 + * wineserver, which doesn't know the page's protection here, then can't tell it from a page that is
 + * read-only code. For more than 32 KB the host refuses both and the server retries, so refuse a range
-+ * with read-only code here.
++ * with read-only code here. The server doesn't retry for a handle that doesn't allow this query.
 + */
 +static BOOL is_large_write_to_read_only_code( HANDLE process, const void *addr, SIZE_T size )
 +{
 +    MEMORY_BASIC_INFORMATION info;
 +    const char *ptr = addr, *end = ptr + size;
 +    SIZE_T ret;
-+
+ 
+-        NtProtectVirtualMemory( process, &addr, &size, noexec, &origprot );
+-        NtProtectVirtualMemory( process, &addr, &size, origprot, &noexec );
 +    if (size <= 0x8000 || !is_apple_silicon()) return FALSE;
 +
 +    for ( ; ptr < end; ptr = (char *)info.BaseAddress + info.RegionSize)
 +    {
 +        if (NtQueryVirtualMemory( process, ptr, MemoryBasicInformation, &info, sizeof(info), &ret )) break;
 +        if (info.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ)) return TRUE;
-+    }
+     }
 +    return FALSE;
-+}
+ }
  #endif
  
- /***********************************************************************
 @@ -7157,6 +7195,14 @@
  {
      unsigned int status;
