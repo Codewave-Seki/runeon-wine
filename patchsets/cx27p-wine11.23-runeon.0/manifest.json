@@ -2240,6 +2240,43 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 84,
+      "path": "patches/runeon/0213-ntdll-split-large-file-transfers.patch",
+      "sha256": "541c19613bd7fbf6125ad004d7d5d032f06a7ba423d7b21ebb4f361aa60a8f2f",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "NtReadFile() and NtWriteFile() passed the whole length of a regular file request to one system call, and macOS fails a call longer than INT_MAX with EINVAL, so a ReadFile() or WriteFile() of 2 GiB or more failed. Such a request is now transferred in parts of 1 GiB until the rest fits in one call. With an explicit offset a short part ends the transfer and an error in any part fails the request with nothing reported as transferred; without one the existing loop applies, which returns what was transferred when an error follows. Requests up to INT_MAX, other file types, scatter and gather I/O, the IOSB on immediate failure, the unix call table and the server protocol are unchanged. Applies without an opt-in: the documented length range is the only correct result, and no process is identified. See MAINTENANCE.md.",
+      "testStrategy": "A standalone check, run by the maintainer and not carried here, reads 0x80010000 bytes at once from a file, by file pointer and by offset, and compares markers around 1 GiB, 2 GiB and the end: both succeed with all markers right, x64 and ARM64; without the patch both fail with ERROR_INVALID_PARAMETER. tests/large-file-io-probe.c, which also writes, needs 5 GB of disk and was not run on this base.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/file.c",
+          "contains": "static UINT get_file_chunk_size( UINT size )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/file.c",
+          "contains": "while ((result = virtual_locked_pread( unix_handle, (char *)buffer + total,",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/file.c",
+          "contains": "if ((result = virtual_locked_read( unix_handle, (char *)buffer + total, count )) >= 0)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/file.c",
+          "contains": "result = write( unix_handle, (const char *)buffer + total, count );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/file.c",
+          "contains": "while ((result = pwrite( unix_handle, (const char *)buffer + total, count, off + total )) == -1)",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
