@@ -97,6 +97,8 @@ A complete build of `cx27p-wine11.23-runeon.0` was verified on macOS 27.0.1 with
 - `--without-ffmpeg` only turns off the Unix FFmpeg path; Wine's bundled PE FFmpeg under `libs/ffmpeg` is still built, as in WineHQ 11.23.
 - The base's `wine.inf` installs no font files, so no stand-in fonts are needed.
 - Apple components (D3DMetal, CrossArchitecture and their libraries) are never part of the build or its output.
+- Patch `0101` is compiled out unless the build defines `RUNEON_MANAGED_LAUNCH_VALIDATION`: add `-DRUNEON_MANAGED_LAUNCH_VALIDATION=1` to `CPPFLAGS` when running configure for a managed build, on arm64 and x86_64 alike. The string `RUNEON_LAUNCH_GATE_GRANT` is in `bin/wineserver` of a managed build and must not be in any other.
+- Patch `0342` adds the module `runeondxgi.dll`. It is built and installed like the other modules, for arm64 as ARM64X, but no program loads it unless a launcher puts it in front of another DXGI provider.
 
 ## 3c. x86_64 build on the CrossOver Preview base
 
@@ -129,6 +131,7 @@ The same `cx27p-*` patch set and patched source also build for x86_64 (Intel, an
 - `0329` takes effect only on x86_64, under Rosetta. It edits code of `0321`; on arm64 that code behaves as before and does not use the query access the server now passes to it.
 - `0332`, `0330` and `0331`, in the order of the series, are compiled everywhere and take effect on x86_64
   as on arm64. `0330` and `0331` need `0332`.
+- `0101`, `0162` and `0340` to `0348` have no architecture-specific code and behave the same on x86_64 as on arm64.
 - `0311` names the loader Runeon here too, but the x86_64 loader keeps the identifier `com.codeweavers.CrossOver.wineloader`, after which Metal names its shader cache, as in the `cx26.3-*` builds (`0177`). Only the arm64 bundle carries `app.runeon.macos.wine`.
 
 ## 4. Build the corresponding-source bundle

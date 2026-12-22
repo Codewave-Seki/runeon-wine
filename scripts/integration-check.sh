@@ -99,6 +99,12 @@ if listed runeon/0210-server-sample-tcp-state-once.patch; then
   run_check tcp-single-sample tcp-connections-single-sample-check.py "$candidate_root" "$input_source_root"
 else skip_check tcp-single-sample; fi
 
+# The local name refresh of connected TCP sockets (0230); the check comes with
+# the patch from the main line.
+if listed runeon/0230-server-refresh-connected-socket-name.patch; then
+  run_check connected-socket-name connected-socket-name-check.py "$candidate_root"
+else skip_check connected-socket-name; fi
+
 if listed runeon/0215-runeondxgi-wide-display-modes.patch || feature dlls/runeondxgi/driver.c runeon-dxgi-wide-display-modes-1; then
   run_check dxgi-wide-display-modes dxgi-wide-display-modes-check.py "$candidate_root"
 else skip_check dxgi-wide-display-modes; fi
