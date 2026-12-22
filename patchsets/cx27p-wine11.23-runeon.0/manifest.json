@@ -1581,6 +1581,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 60,
+      "path": "patches/runeon/0222-imm32-ime-control-return-success.patch",
+      "sha256": "0a022fedb43d886cdb00fd80be500785ddd90d24cc08d5a0d406634dcea1d98a",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/ValveSoftware/wine",
+        "commit": "486f317d32b581bf761af885fca49cd607364536",
+        "author": "Rémi Bernon",
+        "note": "Proton commit (2023-08-08, CW-Bug-Id #22569), carried on proton_10.0, experimental_10.0 and bleeding-edge; backported unchanged. Proton's Wine tree is LGPL-2.1-or-later. Not in WineHQ master as of 2026-12-07."
+      },
+      "summary": "The built-in IME UI window returns 0 instead of 1 for WM_IME_CONTROL. The return value depends on the subcommand: for IMC_CLOSESTATUSWINDOW Windows returns 0 on success and does nothing when the status window is already hidden; Wine's built-in IME has no status window yet answered every subcommand with 1, so a program that closes the status window at start and exits on a non-zero result could not start. That subcommand now matches Windows; the others follow Proton's uniform 0, which is not Windows behaviour for all of them: IMC_GETSTATUSWINDOWPOS now reads as position (0, 0), and IMC_GETCOMPOSITIONWINDOW, IMC_GETCANDIDATEPOS and IMC_GETCOMPOSITIONFONT report success with an unfilled output structure, whose use depends on the caller. No Wine component depends on the return value; only the imm32 tests send it. The FIXME and every other message are unchanged. No opt-in. It identifies no process. WineHQ master still returns 1. The unix call table and the server protocol are unchanged. Medium risk: it changes what every program using the built-in IME sees for the query subcommands.",
+      "testStrategy": "A program sends WM_IME_CONTROL to the default IME window, x64 and x86, on both builds: the result is 0. Without the patch it is 1.",
+      "verification": [
+        {
+          "path": "dlls/imm32/ime.c",
+          "contains": "        return 0;",
+          "occurrences": 2
+        }
+      ]
     }
   ]
 }
