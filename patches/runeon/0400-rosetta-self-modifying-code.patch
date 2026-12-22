@@ -1,0 +1,334 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Handle self-modifying code that Rosetta misses, opt-in.
+
+Port of 0107 and 0108 to the CrossOver Preview 20261211 base.
+
+Rosetta can miss that an instruction rewrote the one right after it, and
+runs the old one. An ADD that turns the next four bytes into CPUID shows
+it.
+
+With HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon, DWORD
+RosettaSelfModifyingCodeStep = 1, a page that may be written and executed
+alternates between a code phase (read, execute) and a data phase (read,
+write). A write to a page in its code phase switches it to the data phase.
+When the write lands within 64 bytes of its own instruction, or the
+instruction is on the same page, the page stays executable, the
+instruction is single-stepped and the page is protected again. Running a
+page in its data phase switches it back. A trap flag of the program itself
+is kept and its trap delivered. Without the value nothing changes.
+
+Changed from the originals: the policy is read through the common reader,
+which takes 1 only, where 0107 took any value but 0. After a write by a
+system call the base makes Rosetta see new code by setting a protection
+the page already has or a writable one; for a page in its code phase
+neither changes anything on the host, so set_vprot() drops execute access
+for a moment. The state per thread is in
+struct thread_data, on x86_64 macOS only; on other builds the checks fold
+away.
+
+Originals: 0107 and 0108, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index d7b3912..b2301b2 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -2160,6 +2160,9 @@ static void start_main_thread(void)
+     moltenvk_vertex_attributes_policy();  /* likewise for MoltenVK */
+ #ifdef __APPLE__
+     dual_stack_ipv4_options_policy();
++#endif
++#if defined(__APPLE__) && defined(__x86_64__)
++    virtual_init_rosetta_smc_step();
+ #endif
+     init_thread_stack( data->teb, 0, 0, 0 );
+     NtCreateKeyedEvent( &keyed_event, GENERIC_READ | GENERIC_WRITE, NULL, 0 );
+diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
+index 5c64ba4..e8aba4f 100644
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -2404,6 +2404,19 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
+         if (!virtual_handle_fault( data, &rec, (void *)RSP_sig(sigcontext) ) ||
+             check_invalid_gsbase( data, sigcontext ))
+         {
++#ifdef __APPLE__
++            if (data->smc_step_request)
++            {
++                /* single-step the write so the page is protected again right after it */
++                data->smc_step_request = FALSE;
++                if (!data->smc_step_armed)
++                {
++                    data->smc_step_app_tf = !!(EFL_sig(sigcontext) & 0x100);
++                    data->smc_step_armed = TRUE;
++                }
++                EFL_sig(sigcontext) |= 0x100;
++            }
++#endif
+             leave_handler( data, sigcontext );
+             return;
+         }
+@@ -2458,6 +2471,22 @@ static void trap_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
+     struct xcontext context;
+     EXCEPTION_RECORD rec = { .ExceptionAddress = (void *)RIP_sig(sigcontext) };
+ 
++#ifdef __APPLE__
++    if (data->smc_step_armed && TRAP_sig(sigcontext) == TRAP_x86_TRCTRAP)
++    {
++        BOOL app_tf = data->smc_step_app_tf;
++
++        virtual_rosetta_smc_step_done( data );
++        if (!app_tf)
++        {
++            EFL_sig(sigcontext) &= ~0x100;
++            leave_handler( data, sigcontext );
++            return;
++        }
++        /* the application was single-stepping itself: deliver its trap */
++    }
++#endif
++
+     if (handle_syscall_trap( data, sigcontext, siginfo )) return;
+ 
+     save_context( data, &context, sigcontext );
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index 30efc8a..4128b5e 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -126,6 +126,12 @@ struct thread_data
+     void        *start;             /* thread entry point */
+     void        *param;             /* thread entry point parameter */
+     struct list  entry;             /* entry in TEB list */
++#if defined(__APPLE__) && defined(__x86_64__)
++    void        *smc_step_pages[2]; /* exec-write pages opened for one single-stepped write */
++    BOOL         smc_step_request;  /* a write was just opened; single-step the writer */
++    BOOL         smc_step_armed;    /* the trap flag was set for that step */
++    BOOL         smc_step_app_tf;   /* the application had already set the trap flag */
++#endif
+     char         debug_info[0x800]; /* debug_info structure */
+     char         signal_stack[];    /* signal stack */
+     /* char kernel_stack[] */
+@@ -349,6 +355,10 @@ extern NTSTATUS virtual_uninterrupted_write_memory( void *addr, const void *buff
+ extern BOOL virtual_set_async_iosb( client_ptr_t iosb, NTSTATUS status, ULONG_PTR info );
+ extern void virtual_set_force_exec( BOOL enable );
+ extern void virtual_enable_write_exceptions( BOOL enable );
++#if defined(__APPLE__) && defined(__x86_64__)
++extern void virtual_init_rosetta_smc_step(void);
++extern void virtual_rosetta_smc_step_done( struct thread_data *data );
++#endif
+ extern void virtual_fill_image_information( const struct pe_image_info *pe_info,
+                                             SECTION_IMAGE_INFORMATION *info );
+ extern void *get_builtin_so_handle( void *module );
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index d90f725..78c1fed 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -246,6 +246,16 @@ static const size_t view_block_size = 0x100000;
+ static BOOL force_exec_prot;  /* whether to force PROT_EXEC on all PROT_READ mmaps */
+ static BOOL write_exec_disallowed;  /* whether PROT_WRITE | PROT_EXEC is disallowed by the OS */
+ static BOOL enable_write_exceptions;  /* raise exception on writes to executable memory */
++#if defined(__APPLE__) && defined(__x86_64__)
++/* Rosetta can miss an instruction rewritten by the instruction right before it
++ * on a writable executable page. When enabled, such pages alternate between a
++ * code phase (read/execute, write-watched) and a data phase (read/write, not
++ * executable); only a write close to its own instruction is single-stepped,
++ * so translation restarts after it. */
++static BOOL rosetta_smc_step;
++#else
++static const BOOL rosetta_smc_step = FALSE;
++#endif
+ 
+ #if defined(__APPLE__) && defined(__aarch64__)
+ /* An x64 emulator's JIT code buffers are W+X, which macOS on Apple silicon only grants to MAP_JIT memory.
+@@ -1276,6 +1286,7 @@ static int get_unix_prot( BYTE vprot )
+         if (vprot & VPROT_WRITECOPY) prot |= PROT_WRITE | PROT_READ;
+         if (vprot & VPROT_EXEC) prot |= PROT_EXEC | PROT_READ;
+         if (vprot & VPROT_WRITEWATCH) prot &= ~PROT_WRITE;
++        else if (rosetta_smc_step && is_vprot_exec_write( vprot )) prot &= ~PROT_EXEC;
+     }
+     if (!prot) prot = PROT_NONE;
+     return prot;
+@@ -1955,9 +1966,13 @@ static BOOL set_vprot( struct file_view *view, void *base, size_t size, BYTE vpr
+     }
+     else
+     {
+-        if (enable_write_exceptions && is_vprot_exec_write( vprot )) vprot |= VPROT_WRITEWATCH;
++        if ((enable_write_exceptions || rosetta_smc_step) && is_vprot_exec_write( vprot )) vprot |= VPROT_WRITEWATCH;
+         else if (use_kernel_writewatch && view->protect & VPROT_WRITEWATCH) vprot &= ~VPROT_WRITEWATCH;
+         set_page_vprot( base, size, vprot );
++#ifdef __APPLE__
++        /* the same for a page that rosetta_smc_step keeps in its code phase */
++        if (rosetta_smc_step && is_vprot_exec_write( vprot )) mprotect_range( base, size, 0, VPROT_EXEC );
++#endif
+     }
+     return !mprotect_range( base, size, 0, 0 );
+ }
+@@ -2039,6 +2054,8 @@ static void update_write_watches( void *base, size_t size, size_t accessed_size
+     TRACE( "updating watch %p-%p-%p\n", base, (char *)base + accessed_size, (char *)base + size );
+     /* clear write watch flag on accessed pages */
+     set_page_vprot_bits( base, accessed_size, 0, VPROT_WRITEWATCH );
++    if (rosetta_smc_step && !is_write_watch_range( base, size ))
++        set_page_vprot_exec_write_protect( base, size );
+     /* restore page protections on the entire range */
+     mprotect_range( base, size, 0, 0 );
+ }
+@@ -4787,6 +4804,55 @@ static NTSTATUS grow_thread_stack( struct thread_data *data, char *page, struct
+ }
+ 
+ 
++#if defined(__APPLE__) && defined(__x86_64__)
++/***********************************************************************
++ *           rosetta_smc_step_track
++ *
++ * Remember a page opened for writing, so the signal handler single-steps the
++ * writer and the page is protected again right after it. virtual_mutex held.
++ */
++static void rosetta_smc_step_track( struct thread_data *data, void *page )
++{
++    unsigned int i;
++
++    for (i = 0; i < ARRAY_SIZE(data->smc_step_pages); i++)
++    {
++        if (data->smc_step_pages[i] == page) break;
++        if (data->smc_step_pages[i]) continue;
++        data->smc_step_pages[i] = page;
++        break;
++    }
++    /* With no free slot the page simply stays writable until the next change. */
++    if (i == ARRAY_SIZE(data->smc_step_pages)) WARN( "no slot for page %p\n", page );
++    data->smc_step_request = TRUE;
++}
++
++
++/***********************************************************************
++ *           virtual_rosetta_smc_step_done
++ *
++ * Called from the single-step trap after the writing instruction completed.
++ */
++void virtual_rosetta_smc_step_done( struct thread_data *data )
++{
++    unsigned int i;
++
++    mutex_lock( &virtual_mutex );  /* no need for signal masking inside signal handler */
++    for (i = 0; i < ARRAY_SIZE(data->smc_step_pages); i++)
++    {
++        void *page = data->smc_step_pages[i];
++
++        if (!page) continue;
++        data->smc_step_pages[i] = NULL;
++        if (!is_write_watch_range( page, 1 ) && set_page_vprot_exec_write_protect( page, host_page_size ))
++            mprotect_range( page, host_page_size, 0, 0 );
++    }
++    data->smc_step_armed = FALSE;
++    mutex_unlock( &virtual_mutex );
++}
++#endif
++
++
+ /***********************************************************************
+  *           virtual_handle_fault
+  */
+@@ -4824,6 +4890,21 @@ NTSTATUS virtual_handle_fault( struct thread_data *data, EXCEPTION_RECORD *rec,
+         return STATUS_SUCCESS;
+     }
+ 
++    /* executing a page in its data phase switches it back to the code phase */
++    if (rosetta_smc_step && err == EXCEPTION_EXECUTE_FAULT && (vprot & VPROT_COMMITTED) &&
++        !(vprot & (VPROT_GUARD | VPROT_WRITEWATCH)) && is_vprot_exec_write( vprot ))
++    {
++        if (is_write_watch_range( page, 1 )) mprotect( page, host_page_size, PROT_READ | PROT_WRITE | PROT_EXEC );
++        else
++        {
++            set_page_vprot_bits( page, host_page_size, VPROT_WRITEWATCH, 0 );
++            mprotect_range( page, host_page_size, 0, 0 );
++        }
++        mutex_unlock( &virtual_mutex );
++        rec->ExceptionCode = STATUS_SUCCESS;
++        return STATUS_SUCCESS;
++    }
++
+     /* CW Hack 25719 */
+     if (err == EXCEPTION_EXECUTE_FAULT && (get_unix_prot( vprot ) & PROT_EXEC))
+     {
+@@ -4871,6 +4952,28 @@ NTSTATUS virtual_handle_fault( struct thread_data *data, EXCEPTION_RECORD *rec,
+             {
+                 set_page_vprot_bits( page, host_page_size, 0, VPROT_WRITEWATCH );
+                 mprotect_range( page, host_page_size, 0, 0 );
++#if defined(__APPLE__) && defined(__x86_64__)
++                /* A write near its own instruction, or from an instruction on this page,
++                 * may rewrite what runs next and needs the page executable to make
++                 * progress: keep it read/write/execute and single-step the writer. Any
++                 * other write leaves the page in its data phase. Only a writer on its
++                 * thread stack is stepped; a write from the signal or kernel stack, e.g.
++                 * an exception frame pushed onto a custom stack, is a run of host stores
++                 * that a single step cannot cover, so that page just stays writable. */
++                if (rosetta_smc_step && is_vprot_exec_write( vprot ) && !is_write_watch_range( page, 1 ))
++                {
++                    struct thread_stack_info stack_info;
++                    char *ip = rec->ExceptionAddress;
++                    LONG_PTR delta = (char *)addr - ip;
++
++                    if ((delta > -64 && delta < 64) || ROUND_ADDR( ip, host_page_mask ) == page ||
++                        ROUND_ADDR( ip + 15, host_page_mask ) == page)
++                    {
++                        mprotect( page, host_page_size, PROT_READ | PROT_WRITE | PROT_EXEC );
++                        if (is_inside_thread_stack( data, stack, &stack_info )) rosetta_smc_step_track( data, page );
++                    }
++                }
++#endif
+             }
+         }
+         else if (is_write_exec_fault( page, vprot ))
+@@ -4883,6 +4986,9 @@ NTSTATUS virtual_handle_fault( struct thread_data *data, EXCEPTION_RECORD *rec,
+         {
+             if ((vprot & VPROT_WRITEWATCH) || is_write_watch_range( page, 1 ))
+                 ret = STATUS_SUCCESS;
++            /* another thread already switched this page to its data phase */
++            else if (rosetta_smc_step && is_vprot_exec_write( vprot ))
++                ret = STATUS_SUCCESS;
+         }
+     }
+     else if (err == EXCEPTION_EXECUTE_FAULT)
+@@ -5309,6 +5415,35 @@ void virtual_enable_write_exceptions( BOOL enable )
+ }
+ 
+ 
++#if defined(__APPLE__) && defined(__x86_64__)
++/***********************************************************************
++ *           virtual_init_rosetta_smc_step
++ *
++ * Opt-in only: the RosettaSelfModifyingCodeStep policy, see runeon_app_policy().
++ */
++void virtual_init_rosetta_smc_step(void)
++{
++    static const WCHAR valueW[] = {'R','o','s','e','t','t','a','S','e','l','f','M','o','d','i','f','y','i','n','g',
++                                   'C','o','d','e','S','t','e','p',0};
++    struct file_view *view;
++    sigset_t sigset;
++
++    if (!is_apple_silicon() || !runeon_app_policy( valueW )) return;
++
++    FIXME( "single-stepping writes to executable memory for Rosetta\n" );
++    server_enter_uninterrupted_section( &virtual_mutex, &sigset );
++    rosetta_smc_step = TRUE;
++    WINE_RB_FOR_EACH_ENTRY( view, &views_tree, struct file_view, entry )
++    {
++        if (view->protect & VPROT_WRITEWATCH) continue;
++        if (set_page_vprot_exec_write_protect( view->base, view->size ))
++            mprotect_range( view->base, view->size, 0, 0 );
++    }
++    server_leave_uninterrupted_section( &virtual_mutex, &sigset );
++}
++#endif
++
++
+ /***********************************************************************
+  *             allocate_virtual_memory
+  *
+@@ -5416,6 +5551,8 @@ static NTSTATUS allocate_virtual_memory( void **ret, SIZE_T *size_ptr, ULONG typ
+             if (status == STATUS_SUCCESS)
+             {
+                 base = view->base;
++                if (rosetta_smc_step && !(vprot & VPROT_WRITEWATCH))
++                    set_page_vprot_exec_write_protect( base, size );
+                 if ((vprot & VPROT_EXEC || needs_force_exec( base )) && !(view->protect & VPROT_MAPJIT))
+                     mprotect_range( base, size, 0, 0 );
+             }

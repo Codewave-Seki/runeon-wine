@@ -2381,6 +2381,38 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 89,
+      "path": "patches/runeon/0400-rosetta-self-modifying-code.patch",
+      "sha256": "23b9af147a41a42c2253b30ed9e35fc60e44a84a2397f6dd09feb6132a873653",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "ntdll Unix side, x86_64 macOS under Rosetta only: opt-in RosettaSelfModifyingCodeStep policy that makes Rosetta notice an instruction rewritten by the one before it. Port of 0107 and 0108 in one patch. Without the value, and on arm64, nothing changes. ABI-sensitive module (ntdll); no structure shared with the PE side, export, unix-call or protocol change.",
+      "testStrategy": "tests/memory-policy-check.py compiles the page protection functions of the patched source, with the policy on and off; scripts/integration-check.sh requires it. A standalone check, run by the maintainer and not carried here, x64 and x86 on the x86_64 build: with the value set, an instruction rewritten 2,000 times by the one before it is right every time, also with protection changes in between, a second thread runs code rewritten 20,000 times, and code rewritten 500 times with WriteProcessMemory() runs in its new version; without the change to set_vprot() it never does. Without the value, or with the value 2, Rosetta misses all 2,000, as without the patch. Writes to a page that also runs code take three to eight times as long with the value set. The arm64 build passes with and without it.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "static const BOOL rosetta_smc_step = FALSE;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "/* executing a page in its data phase switches it back to the code phase */",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "else if (rosetta_smc_step && is_vprot_exec_write( vprot )) prot &= ~PROT_EXEC;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/signal_x86_64.c",
+          "contains": "if (data->smc_step_armed && TRAP_sig(sigcontext) == TRAP_x86_TRCTRAP)",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

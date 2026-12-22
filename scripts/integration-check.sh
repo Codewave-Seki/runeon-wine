@@ -93,6 +93,12 @@ if listed runeon/0171-ntdll-keep-trailing-dots-in-unix-paths.patch || feature dl
   run_check unix-path-trailing-dot unix-path-trailing-dot-check.py "$candidate_root"
 else skip_check unix-path-trailing-dot; fi
 
+# The page protections with the self-modifying code policy, and the status
+# block check, of CrossOver 27 patch sets (0400, 0403).
+if feature dlls/ntdll/unix/virtual.c 'static const BOOL rosetta_smc_step'; then
+  run_check memory-policy memory-policy-check.py "$candidate_root"
+else skip_check memory-policy; fi
+
 # The TCP connection table handler (0210) and its nsiproxy caller (0211) are
 # also checked against the unpatched tree, where their results must not change.
 if listed runeon/0210-server-sample-tcp-state-once.patch; then
@@ -115,7 +121,7 @@ else skip_check app-policy-paths; fi
 
 # Checks a CrossOver 27 patch set has to run; add one with the patch it tests.
 if [[ "$patch_set_id" == cx27p-* ]]; then
-  for name in tcp-single-sample app-policy-paths graphics-routes dxgi-wide-display-modes bptc-2d-decode steam-launch gb18030-codepage spatial-static-map connected-socket-name dwrite-emoji-fallback unix-path-trailing-dot; do
+  for name in tcp-single-sample app-policy-paths graphics-routes dxgi-wide-display-modes bptc-2d-decode steam-launch gb18030-codepage spatial-static-map connected-socket-name dwrite-emoji-fallback unix-path-trailing-dot memory-policy; do
     [[ "$ran" == *" $name "* ]] || die "the $name check did not run for $patch_set_id"
   done
 fi

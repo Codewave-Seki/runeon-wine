@@ -86,3 +86,4 @@ patches/upstream/0412-wine-12.0-rc3-distant-relative-timeouts.patch
 patches/runeon/0405-server-save-registry-in-child-process.patch
 patches/runeon/0404-loader-ntdll-next-to-bundle-link.patch
 patches/runeon/0403-ntdll-async-iosb-store.patch
+patches/runeon/0400-rosetta-self-modifying-code.patch
