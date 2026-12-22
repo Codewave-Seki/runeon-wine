@@ -390,6 +390,34 @@
           "occurrences": 3
         }
       ]
+    },
+    {
+      "order": 16,
+      "path": "patches/runeon/0322-ntdll-wow64-notify-emulator-of-written-memory.patch",
+      "sha256": "3cf1a98e163bb57cc12ae8aaf622cfd0e9cb59bd25f50248c5178ff90f923a69",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll PE side, ARM64EC (signal_arm64ec.c), and wow64: after a successful NtWriteVirtualMemory() the emulator of the written process is told to drop its translations of code there, through its memory dirty callback for the own process and a CrossProcessMemoryWrite notification for another one. The write goes through the server and the emulator does not see it, so a program that rewrote code it had run with this call alone kept running the old translation. WriteProcessMemory() flushes and was not affected. The target of a cross-process write acts on the notification when its emulator next reads its pending work, as after WriteProcessMemory(). Reachable since 0321. From MetalSharp-Wine 1f4921b5a8de and e64bfacee138; the WoW64 write into the own process is added here. On x86_64 there is no emulator to tell; wow64.dll only looks up the target's notification list, as its other cross-process calls do. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive modules (ntdll, wow64).",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: a function on a PAGE_EXECUTE_READWRITE page runs 1000 times, is rewritten with NtWriteVirtualMemory() and runs again, in the own process (x64, x86) and from an x64 or x86 parent into an x64 or x86 child that translates other new code first. With 0321 but without this patch the old code runs in every case; with it the new code runs. A child that only runs code translated before keeps the old translation until its emulator reads the notification, with this call and with WriteProcessMemory().",
+      "provenance": {
+        "repository": "https://github.com/metalsharp/MetalSharp-Wine",
+        "commit": "e64bfacee138708059530e6e1613b1a5a78ddfbd",
+        "author": "Avery Felts",
+        "note": "dlls/ntdll/signal_arm64ec.c and dlls/wow64/virtual.c (LGPL-2.1-or-later), together with 1f4921b5a8decd090fbe1ae4e1cb78fea743a6a1 by the same author; comments reworded, the WoW64 write into the own process added."
+      },
+      "verification": [
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "            pBTCpu64NotifyMemoryDirty( addr, size );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/wow64/virtual.c",
+          "contains": "            pBTCpuNotifyMemoryDirty( addr, size );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

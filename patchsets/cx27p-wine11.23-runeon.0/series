@@ -13,3 +13,4 @@ patches/runeon/0318-ntdll-arm64-end-unwind-at-leaf-returning-to-itself.patch
 patches/runeon/0319-ntdll-arm64-misaligned-async-io-status.patch
 patches/runeon/0320-ntdll-arm64ec-retry-query-into-emulator-protected-buffer.patch
 patches/runeon/0321-server-arm64-write-to-host-read-only-pages.patch
+patches/runeon/0322-ntdll-wow64-notify-emulator-of-written-memory.patch

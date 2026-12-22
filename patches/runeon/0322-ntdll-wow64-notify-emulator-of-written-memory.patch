@@ -1,0 +1,95 @@
+From: Avery Felts <averyfelts@aol.com>
+Subject: [PATCH] ntdll, wow64: Tell the emulator about memory written with NtWriteVirtualMemory.
+
+NtWriteVirtualMemory() writes through the server, so the emulator of
+the written process does not see the write. A program that rewrites
+code it already ran with this call alone, and no
+NtFlushInstructionCache(), kept running the old translation; Windows
+runs the new code. WriteProcessMemory() flushes and is not affected.
+
+When the write succeeded, call the emulator's memory dirty callback
+(BTCpu64NotifyMemoryDirty() for ARM64EC, BTCpuNotifyMemoryDirty() for
+WoW64) for a write into the own process, and send
+CrossProcessMemoryWrite to the target's emulator for a write into
+another one. Both ends exist in the base already.
+
+From MetalSharp-Wine commits 1f4921b5a8decd090fbe1ae4e1cb78fea743a6a1
+(the cross-process notifications) and
+e64bfacee138708059530e6e1613b1a5a78ddfbd (the ARM64EC write into the
+own process; it reports a copy protection that rewrites its code this
+way, which was not run here), Avery Felts, LGPL-2.1-or-later, with the
+comments reworded. The WoW64 write into the own process is added here:
+the same check fails there in the same way, and the source does not
+cover it.
+
+Tested on a native arm64 build with a standalone check: a function on
+a PAGE_EXECUTE_READWRITE page runs 1000 times, is rewritten with
+NtWriteVirtualMemory() and runs again. Before 0321 the write itself is
+refused. With 0321 but without this patch the old code runs, for a
+write into the own process (x64 and x86) and from an x64 or x86 parent
+into an x64 or x86 child. With it the new code runs. A child sees the
+notification when its emulator next reads its pending work: when it
+translates new code, at an x64 system call instruction, or when its
+context is synchronised. A child that only runs code translated
+before keeps the old translation until then, after
+WriteProcessMemory() as well.
+
+The callbacks and the notification list belong to the emulator; on
+x86_64 there are none, and nothing changes there but one lookup of the
+target's list, as wow64's other cross-process calls do. No structure,
+export, unix-call or wineserver protocol change, and no process is
+matched.
+
+---
+--- a/dlls/ntdll/signal_arm64ec.c
++++ b/dlls/ntdll/signal_arm64ec.c
+@@ -623,7 +623,7 @@ DEFINE_SYSCALL(NtWorkerFactoryWorkerReady, (HANDLE handle))
+ DEFINE_SYSCALL(NtWriteFile, (HANDLE handle, HANDLE event, PIO_APC_ROUTINE apc, void *apc_user, IO_STATUS_BLOCK *io, const void *buffer, ULONG length, LARGE_INTEGER *offset, ULONG *key))
+ DEFINE_SYSCALL(NtWriteFileGather, (HANDLE file, HANDLE event, PIO_APC_ROUTINE apc, void *apc_user, IO_STATUS_BLOCK *io, FILE_SEGMENT_ELEMENT *segments, ULONG length, LARGE_INTEGER *offset, ULONG *key))
+ DEFINE_SYSCALL(NtWriteRequestData, (HANDLE handle, LPC_MESSAGE *request, ULONG id, void *buffer, ULONG len, ULONG *retlen))
+-DEFINE_SYSCALL(NtWriteVirtualMemory, (HANDLE process, void *addr, const void *buffer, SIZE_T size, SIZE_T *bytes_written))
++DEFINE_WRAPPED_SYSCALL(NtWriteVirtualMemory, (HANDLE process, void *addr, const void *buffer, SIZE_T size, SIZE_T *bytes_written))
+ DEFINE_SYSCALL(NtYieldExecution, (void))
+ DEFINE_SYSCALL(__wine_rpc_NtReadFile, (HANDLE handle, HANDLE event, PIO_APC_ROUTINE apc, void *apc_user, IO_STATUS_BLOCK *io, void *buffer, ULONG length, LARGE_INTEGER *offset, ULONG *key))
+ 
+@@ -949,6 +949,24 @@ NTSTATUS SYSCALL_API NtUnmapViewOfSectionEx( HANDLE process, void *addr, ULONG f
+     return syscall_NtUnmapViewOfSectionEx( process, addr, flags );
+ }
+ 
++NTSTATUS SYSCALL_API NtWriteVirtualMemory( HANDLE process, void *addr, const void *buffer, SIZE_T size,
++                                           SIZE_T *bytes_written )
++{
++    NTSTATUS status = syscall_NtWriteVirtualMemory( process, addr, buffer, size, bytes_written );
++
++    /* The write goes through the server, so the emulator of the written process doesn't see it: have
++     * it drop its translations of code there, as nothing makes the caller flush the instruction cache. */
++    if (!status && size && enter_syscall_callback())
++    {
++        if (!RtlIsCurrentProcess( process ))
++            send_cross_process_notification( process, CrossProcessMemoryWrite, addr, size, 0 );
++        else if (pBTCpu64NotifyMemoryDirty)
++            pBTCpu64NotifyMemoryDirty( addr, size );
++        leave_syscall_callback();
++    }
++    return status;
++}
++
+ 
+ asm( ".section .rdata, \"dr\"\n\t"
+      ".balign 8\n\t"
+--- a/dlls/wow64/virtual.c
++++ b/dlls/wow64/virtual.c
+@@ -939,5 +939,13 @@ NTSTATUS WINAPI wow64_NtWriteVirtualMemory( UINT *args )
+ 
+     status = NtWriteVirtualMemory( process, addr, buffer, size, &ret_size );
+     put_size( retlen, ret_size );
++    /* have the emulator of the written process drop its translations of code there */
++    if (!status && size)
++    {
++        if (!RtlIsCurrentProcess( process ))
++            send_cross_process_notification( process, CrossProcessMemoryWrite, addr, size, 0 );
++        else if (pBTCpuNotifyMemoryDirty)
++            pBTCpuNotifyMemoryDirty( addr, size );
++    }
+     return status;
+ }
