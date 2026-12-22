@@ -5,7 +5,8 @@ NtWriteVirtualMemory() writes through the server, so the emulator of
 the written process does not see the write. A program that rewrites
 code it already ran with this call alone, and no
 NtFlushInstructionCache(), kept running the old translation; Windows
-runs the new code. WriteProcessMemory() flushes and is not affected.
+runs the new code. WriteProcessMemory() flushes, so for the
+own process it is not affected.
 
 After the write, call the emulator's memory dirty callback
 (BTCpu64NotifyMemoryDirty() for ARM64EC, BTCpuNotifyMemoryDirty() for

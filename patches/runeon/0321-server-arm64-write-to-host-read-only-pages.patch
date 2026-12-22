@@ -43,8 +43,10 @@ NtWriteVirtualMemory() now also writes private pages that are
 read-only or inaccessible for Windows, reserved memory included, and a
 read-only view of a file opened for writing, as it does on x86_64 under
 Rosetta.
-WriteProcessMemory() checks the protection first and still fails for
-these. No wineserver protocol change, and no process is matched.
+WriteProcessMemory() checks the protection of the region the write
+starts in and still fails there, but a write that starts on a writable
+page and runs on into such pages changes them too. No wineserver
+protocol change, and no process is matched.
 
 ---
 --- a/server/mach.c

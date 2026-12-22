@@ -30,7 +30,9 @@ A handle with PROCESS_VM_WRITE alone does not allow the query and skips
 the second check, so a large write through it can now change read-only
 code, as a small one can. With PROCESS_VM_OPERATION as well it is
 allowed.
-WriteProcessMemory() is not affected, it makes code writable itself.
+WriteProcessMemory() queries the memory itself first and fails through
+such a handle. It makes a range that starts in read-only code writable
+for the write, as before.
 
 Large writes over several regions now succeed, and the existing step
 that makes Rosetta translate the written code again (CW HACK 18947) gave

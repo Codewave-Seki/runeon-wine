@@ -366,11 +366,11 @@
     {
       "order": 15,
       "path": "patches/runeon/0321-server-arm64-write-to-host-read-only-pages.patch",
-      "sha256": "4f1a45769a808203deec915dcbeaff48574dc9f65868b715a03b163e49873a67",
+      "sha256": "532c6ac1e043262018823b7895bf5804662a8532cb04d53a07e84956f0395082",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
-      "summary": "wineserver, native arm64 macOS only (server/mach.c): write_process_memory() no longer refuses a region that is read-only on the host. Copy-on-write image pages before their first write, pages macOS keeps unwritable while they are executable, and pages the emulator write-protected are read-only there although the process may write them, so WriteProcessMemory() and NtWriteVirtualMemory() failed with access denied where Windows writes. The code after the refusal, which makes the region writable for the write and restores it, now also runs for ranges of more than 32 KB, for which mach_vm_write() reports another error, and restores the protection when the write fails. Under Rosetta the refusal is skipped already; the x86_64 code is unchanged by this patch, 0329 changes it for ranges of more than 32 KB. The server does not know Windows page protections, so NtWriteVirtualMemory() now also writes private pages that are read-only or inaccessible for Windows, reserved memory included, and read-only views of a file opened for writing, as on x86_64 under Rosetta; WriteProcessMemory() still checks the protection first. Taken from MetalSharp-Wine d7435e23020f, compiled out on arm64 instead of removed and without its VM_PROT_COPY; the large ranges and the restored protection are added here. No opt-in, see MAINTENANCE.md. No wineserver protocol change; no process matching. ABI-sensitive module (server).",
+      "summary": "wineserver, native arm64 macOS only (server/mach.c): write_process_memory() no longer refuses a region that is read-only on the host. Copy-on-write image pages before their first write, pages macOS keeps unwritable while they are executable, and pages the emulator write-protected are read-only there although the process may write them, so WriteProcessMemory() and NtWriteVirtualMemory() failed with access denied where Windows writes. The code after the refusal, which makes the region writable for the write and restores it, now also runs for ranges of more than 32 KB, for which mach_vm_write() reports another error, and restores the protection when the write fails. Under Rosetta the refusal is skipped already; the x86_64 code is unchanged by this patch, 0329 changes it for ranges of more than 32 KB. The server does not know Windows page protections, so NtWriteVirtualMemory() now also writes private pages that are read-only or inaccessible for Windows, reserved memory included, and read-only views of a file opened for writing, as on x86_64 under Rosetta; WriteProcessMemory() checks only the region the write starts in, so it writes such pages when they follow a writable one. Taken from MetalSharp-Wine d7435e23020f, compiled out on arm64 instead of removed and without its VM_PROT_COPY; the large ranges and the restored protection are added here. No opt-in, see MAINTENANCE.md. No wineserver protocol change; no process matching. ABI-sensitive module (server).",
       "testStrategy": "Standalone checks, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: rewriting the bytes already there in the own process. Without this patch WriteProcessMemory() fails with ERROR_ACCESS_DENIED in an ARM64 process for a PAGE_EXECUTE_READWRITE page whose code ran and for ntdll's NtProtectVirtualMemory export, and NtWriteVirtualMemory() returns STATUS_ACCESS_DENIED in x64 and x86 processes for a page with translated code; with it all succeed, also for 36 and 128 KB that include such a page. Overwriting every section of a loaded DLL leaves its file unchanged. The function compiled into a native harness puts the protection back after a failed write and leaves MAP_JIT memory as it was. The first checks give the same results on an x86_64 build with and without this patch; there the large ranges still fail without 0329.",
       "provenance": {
         "repository": "https://github.com/metalsharp/MetalSharp-Wine",
@@ -394,7 +394,7 @@
     {
       "order": 16,
       "path": "patches/runeon/0322-ntdll-wow64-notify-emulator-of-written-memory.patch",
-      "sha256": "b08cc205fffc633969f7a8b779d31e72a80836f22e6121507b496e5a2b5aa039",
+      "sha256": "779abc4310617ba775fec2d4e05319a15b3397b192388dfe54ea599e6426a9e5",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
@@ -536,12 +536,12 @@
     {
       "order": 22,
       "path": "patches/runeon/0328-ntdll-wow64-store-query-time-results-from-pe-side.patch",
-      "sha256": "0a1cb5fa2fdb03204ef61d05dc27055ebbb524a3a31fe08950e1be81ad2f62d6",
+      "sha256": "42afc46e2605ee5c7511a8d0113cd50fe4d3c770eea822dc9b2a8282d968a1f3",
       "kind": "runeon-product",
       "status": "active",
       "risk": "low",
       "summary": "ntdll PE side, ARM64EC (signal_arm64ec.c), and wow64: NtQueryPerformanceCounter() and NtQuerySystemTime() let the system call write into locals and store the results from the PE side. The emulator write-protects a page it translated code from and handles the fault of a store from the PE side, but not of one inside a system call, so a program that keeps the variable next to its code got STATUS_ACCESS_VIOLATION and no time; QueryPerformanceCounter() ignores the status and reported success with the value unchanged. Only these two calls. An invalid pointer gives the same status and the same partial writes as before; on ARM64EC a vectored handler of the program now sees that exception once. The wow64 part is compiled for every host, as the calls there that already use locals, and stores the same values on x86_64. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive modules (ntdll, wow64).",
-      "testStrategy": "Standalone checks, run by the maintainer and not carried here, Developer ID signed, fresh prefix. On a native arm64 build, x64 and x86: the queries write next to a function on a PAGE_EXECUTE_READWRITE page that just ran, 2000 rounds. Without this patch every query fails with STATUS_ACCESS_VIOLATION and the value stays 0; with it all succeed, the counter does not go back and the time agrees with the time read elsewhere. The frequency NULL, valid and on the same page. NULL, read-only, inaccessible, unmapped, misaligned and guard pages for the counter, the frequency and the time: status and bytes written the same with and without this patch, and on an x86_64 build. The median time of a call is the same within the spread of the runs.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, Developer ID signed, fresh prefix. On a native arm64 build, x64 and x86: the queries write next to a function on a PAGE_EXECUTE_READWRITE page that just ran, 2000 rounds. Without this patch every query fails with STATUS_ACCESS_VIOLATION and the value stays 0; with it all succeed, the counter does not go back and the time agrees with the time read elsewhere. The frequency NULL, valid and on the same page. NULL, read-only, inaccessible, unmapped, misaligned and guard pages for the counter, the frequency and the time: status and bytes written the same with and without this patch, and on an x86_64 build, except a frequency that crosses into a read-only page, which returns success on arm64 with and without this patch and an access violation on x86_64. The median time of a call is the same within the spread of the runs.",
       "verification": [
         {
           "path": "dlls/ntdll/signal_arm64ec.c",
@@ -568,7 +568,7 @@
     {
       "order": 23,
       "path": "patches/runeon/0329-server-ntdll-large-writes-to-executed-pages-under-rosetta.patch",
-      "sha256": "b044cc7ac8054f2040d98f075c36aed679548ae55a8c1c981a12327159af5996",
+      "sha256": "317159b930a811c398de0b2e6687f8c84e9e66273fcbb441128224ecdfd471f2",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",

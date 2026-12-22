@@ -31,9 +31,15 @@ processes; with it they all succeed, the counter does not go back, and
 the time agrees with GetSystemTimePreciseAsFileTime(). With a NULL,
 read-only, unmapped or misaligned pointer, for the counter, the
 frequency or the time, the status and the bytes written are the same
-with and without this patch and the same as on an x86_64 build. The
-median of 41 runs of 50000 calls, three times each, is 162 to 165 ns
-without and 164 ns with this patch for an x64 process, 82 to 83 and 83 to
+with and without this patch and the same as on an x86_64 build. One
+case differed between the two builds before and still does: a frequency
+that starts on a writable page and ends on a read-only one gives
+success, with the first part written, on arm64, and an access violation
+on x86_64. With 16 KB allocated PAGE_EXECUTE_READWRITE and code run on
+only one 4 KB page of it, the queries succeed without this patch too;
+that the host's 16 KB pages are the reason is an inference. The median
+of 41 runs of 50000 calls, three times each, is 162 to 165 ns without
+and 164 ns with this patch for an x64 process, 82 to 83 and 83 to
 84 ns for an x86 one.
 
 The wow64 part is compiled for every host, like the other calls there
