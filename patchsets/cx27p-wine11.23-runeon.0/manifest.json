@@ -370,8 +370,8 @@
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
-      "summary": "wineserver, native arm64 macOS only (server/mach.c): write_process_memory() no longer refuses a region that is read-only on the host. Copy-on-write image pages before their first write, pages macOS keeps unwritable while they are executable, and pages the emulator write-protected are read-only there although the process may write them, so WriteProcessMemory() and NtWriteVirtualMemory() failed with access denied where Windows writes. The code after the refusal, which makes the region writable for the write and restores it, now also runs for ranges of more than 32 KB, for which mach_vm_write() reports another error, and restores the protection when the write fails. Under Rosetta the refusal is skipped already; the x86_64 code is unchanged. The server does not know Windows page protections, so NtWriteVirtualMemory() now also writes private pages that are read-only or inaccessible for Windows, reserved memory included, and read-only views of a file opened for writing, as on x86_64 under Rosetta; WriteProcessMemory() still checks the protection first. Taken from MetalSharp-Wine d7435e23020f, compiled out on arm64 instead of removed and without its VM_PROT_COPY; the large ranges and the restored protection are added here. No opt-in, see MAINTENANCE.md. No wineserver protocol change; no process matching. ABI-sensitive module (server).",
-      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: rewriting the bytes already there in the own process. Without this patch WriteProcessMemory() fails with ERROR_ACCESS_DENIED in an ARM64 process for a PAGE_EXECUTE_READWRITE page whose code ran and for ntdll's NtProtectVirtualMemory export, and NtWriteVirtualMemory() returns STATUS_ACCESS_DENIED in x64 and x86 processes for a page with translated code; with it all succeed, also for 36 and 128 KB that include such a page. Overwriting every section of a loaded DLL leaves its file unchanged. The function compiled into a native harness puts the protection back after a failed write and leaves MAP_JIT memory as it was. The first checks give the same results on an x86_64 build with and without this patch; there the large ranges still fail.",
+      "summary": "wineserver, native arm64 macOS only (server/mach.c): write_process_memory() no longer refuses a region that is read-only on the host. Copy-on-write image pages before their first write, pages macOS keeps unwritable while they are executable, and pages the emulator write-protected are read-only there although the process may write them, so WriteProcessMemory() and NtWriteVirtualMemory() failed with access denied where Windows writes. The code after the refusal, which makes the region writable for the write and restores it, now also runs for ranges of more than 32 KB, for which mach_vm_write() reports another error, and restores the protection when the write fails. Under Rosetta the refusal is skipped already; the x86_64 code is unchanged by this patch, 0329 changes it for ranges of more than 32 KB. The server does not know Windows page protections, so NtWriteVirtualMemory() now also writes private pages that are read-only or inaccessible for Windows, reserved memory included, and read-only views of a file opened for writing, as on x86_64 under Rosetta; WriteProcessMemory() still checks the protection first. Taken from MetalSharp-Wine d7435e23020f, compiled out on arm64 instead of removed and without its VM_PROT_COPY; the large ranges and the restored protection are added here. No opt-in, see MAINTENANCE.md. No wineserver protocol change; no process matching. ABI-sensitive module (server).",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: rewriting the bytes already there in the own process. Without this patch WriteProcessMemory() fails with ERROR_ACCESS_DENIED in an ARM64 process for a PAGE_EXECUTE_READWRITE page whose code ran and for ntdll's NtProtectVirtualMemory export, and NtWriteVirtualMemory() returns STATUS_ACCESS_DENIED in x64 and x86 processes for a page with translated code; with it all succeed, also for 36 and 128 KB that include such a page. Overwriting every section of a loaded DLL leaves its file unchanged. The function compiled into a native harness puts the protection back after a failed write and leaves MAP_JIT memory as it was. The first checks give the same results on an x86_64 build with and without this patch; there the large ranges still fail without 0329.",
       "provenance": {
         "repository": "https://github.com/metalsharp/MetalSharp-Wine",
         "commit": "d7435e23020f67333ceabbbe0ed5366595a77204",
@@ -386,8 +386,8 @@
         },
         {
           "path": "server/mach.c",
-          "contains": "#ifndef __aarch64__",
-          "occurrences": 3
+          "contains": "            /* don't leave a page writable that couldn't be written, such as one past the end of its file */",
+          "occurrences": 1
         }
       ]
     },
@@ -561,6 +561,38 @@
         {
           "path": "dlls/wow64/system.c",
           "contains": "    if ((status = NtQuerySystemTime( &now ))) return status;",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 23,
+      "path": "patches/runeon/0329-server-ntdll-large-writes-to-executed-pages-under-rosetta.patch",
+      "sha256": "8a5257159652646777c0ffaeceb14fd48c10bc10f8f156ad607dbb8a5dcdadbe",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "wineserver (server/mach.c) and ntdll Unix side, x86_64 builds under Rosetta only: WriteProcessMemory() and NtWriteVirtualMemory() of more than 32 KB no longer fail with access denied when the range includes a PAGE_EXECUTE_READWRITE page that ran code. Rosetta makes such a page read-only on the host and mach_vm_write() reports another error for large ranges; the code 0321 added for arm64 now runs under Rosetta too, including putting the protection back after a failed write. Large writes to read-only and inaccessible pages stay refused: the server refuses regions that are neither writable nor executable on the host, and NtWriteVirtualMemory() checks the Windows protection of a range of more than 32 KB for read-only code, which the server cannot tell from code that ran. A handle with PROCESS_VM_WRITE alone does not allow that query and skips the second check. The step after a write that makes Rosetta translate the code again (CW HACK 18947) handles each region on its own and by its current protection: it gave the whole range the protection of the first page, and skipped code in memory allocated without execute permission. Intel Macs and the arm64 build behave as before. No opt-in, see MAINTENANCE.md. No wineserver protocol change; no process matching. ABI-sensitive modules (ntdll, server).",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on an x86_64 build under Rosetta, Developer ID signed, fresh prefix, x64 and x86, own process and parent to child: 0x8000, 0x8001, 0x9000 and 0x20000 bytes with the page that ran code first, in the middle and last. Without this patch every write above 0x8000 fails; with it all succeed, the new code runs and the protections stay. Ranges over RW, R, RX, RWX and inaccessible pages: refused large writes stay refused, small ones differ only in that the protections stay. A read-only view of a file and the file of a loaded DLL whose sections are overwritten do not change. Code in memory allocated PAGE_READWRITE and made executable later runs in its new form after a write; without this patch the old code runs. The server function compiled into a native harness restores the protection after a failed write under Rosetta, and gives the same output with and without this patch on arm64. Not run on an Intel Mac.",
+      "verification": [
+        {
+          "path": "server/mach.c",
+          "contains": "static int is_apple_silicon( void )",
+          "occurrences": 1
+        },
+        {
+          "path": "server/mach.c",
+          "contains": "                (!is_apple_silicon() || (exec_only && !(info.protection & VM_PROT_EXECUTE))))",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "static BOOL is_large_write_to_read_only_code( HANDLE process, const void *addr, SIZE_T size )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "    /* one region at a time, as the pages written can have different protections */",
           "occurrences": 1
         }
       ]

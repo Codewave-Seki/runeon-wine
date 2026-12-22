@@ -126,6 +126,7 @@ The same `cx27p-*` patch set and patched source also build for x86_64 (Intel, an
 - `0319`'s store helper is compiled everywhere and orders the same on x86_64. `0322`'s wow64 part is compiled everywhere too; without an emulator it only looks up the target's notification list after a cross-process write. `0325` changes a conversion between ARM64 contexts, which x86_64 does not reach.
 - `0326` and `0327` are WineHQ fixes that take effect on x86_64 as well.
 - `0328`'s wow64 part is compiled everywhere and stores the same results on x86_64; its ntdll part is ARM64EC only.
+- `0329` takes effect only on x86_64, under Rosetta. It edits code of `0321`; on arm64 that code behaves as before.
 - `0311` names the loader Runeon here too, but the x86_64 loader keeps the identifier `com.codeweavers.CrossOver.wineloader`, after which Metal names its shader cache, as in the `cx26.3-*` builds (`0177`). Only the arm64 bundle carries `app.runeon.macos.wine`.
 
 ## 4. Build the corresponding-source bundle
