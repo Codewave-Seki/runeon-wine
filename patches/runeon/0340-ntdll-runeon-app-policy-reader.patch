@@ -1,0 +1,334 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Read opt-in policies by image path (0221 port).
+
+Opt-in policies are DWORDs under
+HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon, so every program of that
+file name in a prefix reads them. A launcher can instead list the policies
+of one image path in a single REG_MULTI_SZ value,
+HKCU\Software\Runeon\AppPolicyPaths\Paths, whose entries are
+"X:\dir\name.exe=Name1,Name2". An entry for the image decides alone, also
+with an empty list; without one the AppDefaults lookup is unchanged. The
+format and the rules for malformed tables are in
+include/wine/runeon_app_policy.h.
+
+This patch adds that header and runeon_app_policy() for the Unix side of
+ntdll. It is in unix/loadorder.c, next to the reader of the app-specific
+DllOverrides key, so that every architecture has it. Nothing calls it yet:
+each patch that adds a policy reads it through this function, or in other
+modules through the header, whose string "runeon-app-policy-paths-1" stays
+in every module that supports the table. A launcher must find it in all
+of them before it publishes one.
+
+Port of 0221-runeon-app-policy-paths to the CrossOver Preview 20261211
+base. The header is identical. 0221 edited the reader that 0157 and 0165
+had put in unix/signal_x86_64.c, which only x86_64 builds compile, and the
+readers of kernelbase, runeondxgi, win32u and winegstreamer; those parts
+are in the patches that port each reader.
+
+Original: 0221, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/ntdll/unix/loadorder.c b/dlls/ntdll/unix/loadorder.c
+index 9c764a0..fa1bbe5 100644
+--- a/dlls/ntdll/unix/loadorder.c
++++ b/dlls/ntdll/unix/loadorder.c
+@@ -35,6 +35,7 @@
+ #include "unix_private.h"
+ 
+ #include "wine/debug.h"
++#include "wine/runeon_app_policy.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(module);
+ 
+@@ -349,25 +350,23 @@ static inline enum loadorder get_env_load_order( const WCHAR *module )
+ /***************************************************************************
+  *	open_app_key
+  *
+- * Get the registry key for the app-specific DllOverrides list.
++ * Get a registry key of the app-specific settings; subkey starts with a backslash.
+  */
+-static HANDLE open_app_key( const WCHAR *app_name )
++static HANDLE open_app_key( const WCHAR *app_name, const WCHAR *subkey )
+ {
+-    static const WCHAR dlloverridesW[] = {'\\','D','l','l','O','v','e','r','r','i','d','e','s',0};
+     OBJECT_ATTRIBUTES attr;
+     UNICODE_STRING nameW;
+     HANDLE root, app_key = 0;
+ 
+     if (!open_hkcu_key( "Software\\Wine\\AppDefaults", &root ))
+     {
+-        ULONG len = wcslen( app_name ) + ARRAY_SIZE(dlloverridesW);
++        ULONG len = wcslen( app_name ) + wcslen( subkey ) + 1;
+         nameW.Length = (len - 1) * sizeof(WCHAR);
+         nameW.Buffer = malloc( len * sizeof(WCHAR) );
+         wcscpy( nameW.Buffer, app_name );
+-        wcscat( nameW.Buffer, dlloverridesW );
++        wcscat( nameW.Buffer, subkey );
+         InitializeObjectAttributes( &attr, &nameW, 0, root, NULL );
+ 
+-        /* @@ Wine registry key: HKCU\Software\Wine\AppDefaults\app.exe\DllOverrides */
+         NtOpenKey( &app_key, KEY_ALL_ACCESS, &attr );
+         NtClose( root );
+         free( nameW.Buffer );
+@@ -496,14 +495,56 @@ static enum loadorder version_heuristics( const UNICODE_STRING *nt_name,
+  */
+ void set_load_order_app_name( const WCHAR *app_name )
+ {
++    static const WCHAR dlloverridesW[] = {'\\','D','l','l','O','v','e','r','r','i','d','e','s',0};
+     const WCHAR *p;
+ 
+     if ((p = wcsrchr( app_name, '\\' ))) app_name = p + 1;
+-    app_key = open_app_key( app_name );
++    /* @@ Wine registry key: HKCU\Software\Wine\AppDefaults\app.exe\DllOverrides */
++    app_key = open_app_key( app_name, dlloverridesW );
+     main_exe_loaded = TRUE;
+ }
+ 
+ 
++/***************************************************************************
++ *	runeon_app_policy
++ *
++ * Runeon: whether an opt-in policy is on for this program. An entry for its
++ * image in the image path table decides, see wine/runeon_app_policy.h; else
++ * the policy is a DWORD of the app-specific Runeon key, on when it is 1.
++ */
++BOOL runeon_app_policy( const WCHAR *value )
++{
++    static const WCHAR runeonW[] = {'\\','R','u','n','e','o','n',0};
++    const UNICODE_STRING *image = &peb->ProcessParameters->ImagePathName;
++    char buffer[offsetof( KEY_VALUE_PARTIAL_INFORMATION, Data[sizeof(DWORD)] )];
++    KEY_VALUE_PARTIAL_INFORMATION *info = (void *)buffer;
++    const WCHAR *app_name = main_wargv[0], *p;
++    UNICODE_STRING nameW;
++    BOOL enable = FALSE;
++    int entry = -1;
++    HANDLE key;
++    DWORD size;
++
++    if (!open_hkcu_key( RUNEON_APP_POLICY_PATHS_KEY, &key ))
++    {
++        entry = runeon_app_policy_paths_query( key, image, value );
++        NtClose( key );
++    }
++    TRACE( RUNEON_APP_POLICY_PATHS_PROTOCOL ": %s %d for %s\n", debugstr_w(value), entry, debugstr_us(image) );
++    if (entry >= 0) return entry;
++
++    if ((p = wcsrchr( app_name, '\\' ))) app_name = p + 1;
++    /* @@ Wine registry key: HKCU\Software\Wine\AppDefaults\app.exe\Runeon */
++    if (!(key = open_app_key( app_name, runeonW ))) return FALSE;
++    init_unicode_string( &nameW, value );
++    if (!NtQueryValueKey( key, &nameW, KeyValuePartialInformation, buffer, sizeof(buffer), &size ) &&
++        info->Type == REG_DWORD && info->DataLength == sizeof(DWORD))
++        enable = *(DWORD *)info->Data == 1;
++    NtClose( key );
++    return enable;
++}
++
++
+ /***************************************************************************
+  *	get_load_order   (internal)
+  *
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index b685c93..19afbda 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -621,6 +621,7 @@ enum loadorder
+ };
+ 
+ extern void set_load_order_app_name( const WCHAR *app_name );
++extern BOOL runeon_app_policy( const WCHAR *value );
+ extern enum loadorder get_load_order( const UNICODE_STRING *nt_name, BOOL is_system_dir,
+                                       const struct pe_mapping_info *pe_mapping );
+ 
+diff --git a/include/Makefile.in b/include/Makefile.in
+index 793a296..d4fa450 100644
+--- a/include/Makefile.in
++++ b/include/Makefile.in
+@@ -1143,6 +1143,7 @@ SOURCES = \
+ 	wine/orpc.idl \
+ 	wine/plugplay.idl \
+ 	wine/rbtree.h \
++	wine/runeon_app_policy.h \
+ 	wine/schrpc.idl \
+ 	wine/server.h \
+ 	wine/server_protocol.h \
+diff --git a/include/wine/runeon_app_policy.h b/include/wine/runeon_app_policy.h
+new file mode 100644
+index 0000000..cf9eb10
+--- /dev/null
++++ b/include/wine/runeon_app_policy.h
+@@ -0,0 +1,175 @@
++/*
++ * Runeon per-program policies keyed on the image path
++ *
++ * Copyright 2026 Runeon contributors
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#ifndef __WINE_WINE_RUNEON_APP_POLICY_H
++#define __WINE_WINE_RUNEON_APP_POLICY_H
++
++/* Opt-in policies under HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon are
++ * matched on the file name, so every program of that name in the prefix reads
++ * them. A launcher can instead list policies for one image path in a single
++ * REG_MULTI_SZ value, HKCU\Software\Runeon\AppPolicyPaths\Paths, which it
++ * replaces as a whole, so a reader sees either the old or the new table and
++ * never half of one. Each entry is "X:\dir\name.exe=Name1,Name2": a drive path
++ * with backslashes, exactly one '=', and a comma-separated list of policy value
++ * names that may be empty.
++ *
++ * Every reader of those policies asks the table first:
++ *  - an entry for this image lists the policies it gets, and no others;
++ *  - an entry with an empty list turns all of them off;
++ *  - without an entry the AppDefaults lookup is unchanged.
++ * An image with an entry never falls back to AppDefaults, so it cannot pick up
++ * a value written for another program of the same name.
++ *
++ * Image paths are compared whole, ignoring the case of ASCII letters only, so
++ * every module decides the same way whatever case tables it has. A missing or
++ * malformed table means no entries; a malformed entry is skipped without hiding
++ * the entries after it; two entries for one image count as an empty list.
++ *
++ * Each module that reads the table keeps RUNEON_APP_POLICY_PATHS_PROTOCOL in its
++ * built file, so a launcher can tell that every reader supports the table before
++ * it publishes one. Change the string with the format. */
++#define RUNEON_APP_POLICY_PATHS_PROTOCOL "runeon-app-policy-paths-1"
++#define RUNEON_APP_POLICY_PATHS_KEY "Software\\Runeon\\AppPolicyPaths"
++/* A table is at most a few hundred programs; a larger value is not ours. */
++#define RUNEON_APP_POLICY_PATHS_MAX_SIZE (1024 * 1024)
++
++static inline int runeon_app_policy_paths_equal( const WCHAR *a, const WCHAR *b, unsigned int len )
++{
++    unsigned int i;
++
++    for (i = 0; i < len; i++)
++    {
++        WCHAR x = a[i], y = b[i];
++        if (x >= 'a' && x <= 'z') x -= 'a' - 'A';
++        if (y >= 'a' && y <= 'z') y -= 'a' - 'A';
++        if (x != y) return 0;
++    }
++    return 1;
++}
++
++/* data holds count WCHARs of the REG_MULTI_SZ value, or is NULL without one.
++ * Returns -1 when no entry names the image, else 1 when its entry lists value
++ * and 0 when it does not. */
++static inline int runeon_app_policy_paths_lookup( const WCHAR *data, unsigned int count,
++                                                  const WCHAR *image, unsigned int image_len,
++                                                  const WCHAR *value )
++{
++    unsigned int i, end, j, k, sep, value_len = 0, matches = 0;
++    int found = 0, bad;
++    const WCHAR *entry;
++
++    if (!data || !count || data[count - 1] || !image) return -1;
++    while (value[value_len]) value_len++;
++
++    for (i = 0; i < count && data[i]; i = end + 1)
++    {
++        entry = data + i;
++        sep = 0;
++        bad = 0;
++        for (end = i; data[end]; end++)
++        {
++            if (data[end] == '/') bad = 1;
++            else if (data[end] == '=')
++            {
++                if (sep) bad = 1;
++                sep = end - i;
++            }
++        }
++        if (bad || sep < 4 ||
++            !((entry[0] >= 'A' && entry[0] <= 'Z') || (entry[0] >= 'a' && entry[0] <= 'z')) ||
++            entry[1] != ':' || entry[2] != '\\' || entry[sep - 1] == '\\')
++            continue;
++        if (sep != image_len || !runeon_app_policy_paths_equal( entry, image, sep )) continue;
++        if (matches++) return 0;
++
++        for (j = sep + 1; j < end - i; j = k + 1)
++        {
++            for (k = j; k < end - i && entry[k] != ','; k++) ;
++            if (value_len && k - j == value_len && runeon_app_policy_paths_equal( entry + j, value, value_len ))
++                found = 1;
++        }
++    }
++    return matches ? found : -1;
++}
++
++#ifdef WINE_UNIX_LIB
++
++/* Unix side: key is the open table key. */
++static inline int runeon_app_policy_paths_query( HANDLE key, const UNICODE_STRING *image, const WCHAR *value )
++{
++    static const WCHAR pathsW[] = {'P','a','t','h','s',0};
++    UNICODE_STRING nameW = { sizeof(pathsW) - sizeof(WCHAR), sizeof(pathsW), (WCHAR *)pathsW };
++    KEY_VALUE_PARTIAL_INFORMATION *info = NULL, *grown;
++    NTSTATUS status = STATUS_NO_MEMORY;
++    DWORD size = 4096;
++    int ret = -1;
++
++    while (size <= offsetof( KEY_VALUE_PARTIAL_INFORMATION, Data[RUNEON_APP_POLICY_PATHS_MAX_SIZE] ) &&
++           (grown = realloc( info, size )))
++    {
++        info = grown;
++        status = NtQueryValueKey( key, &nameW, KeyValuePartialInformation, info, size, &size );
++        if (status != STATUS_BUFFER_OVERFLOW) break;
++    }
++    if (!status && info->Type == REG_MULTI_SZ && !(info->DataLength % sizeof(WCHAR)))
++        ret = runeon_app_policy_paths_lookup( (const WCHAR *)info->Data, info->DataLength / sizeof(WCHAR),
++                                              image->Buffer, image->Length / sizeof(WCHAR), value );
++    free( info );
++    return ret;
++}
++
++#else
++
++/* PE side: the table of this process's image. Needs winreg.h and winternl.h. */
++static inline int runeon_app_policy_path( const WCHAR *value )
++{
++    const UNICODE_STRING *image = &NtCurrentTeb()->Peb->ProcessParameters->ImagePathName;
++    DWORD type = 0, size = 0;
++    BYTE *data = NULL, *grown;
++    LONG status;
++    HKEY key;
++    int ret = -1;
++
++    if (RegOpenKeyExW( HKEY_CURRENT_USER, L"Software\\Runeon\\AppPolicyPaths", 0, KEY_QUERY_VALUE, &key ))
++        return -1;
++    for (;;)
++    {
++        status = RegQueryValueExW( key, L"Paths", NULL, &type, data, &size );
++        if ((status && status != ERROR_MORE_DATA) || type != REG_MULTI_SZ ||
++            size > RUNEON_APP_POLICY_PATHS_MAX_SIZE || (!status && data))
++            break;
++        /* first the size, then the data, again if the value grew in between */
++        if (!(grown = data ? HeapReAlloc( GetProcessHeap(), 0, data, size + sizeof(WCHAR) )
++                           : HeapAlloc( GetProcessHeap(), 0, size + sizeof(WCHAR) )))
++            break;
++        data = grown;
++    }
++    if (!status && data && type == REG_MULTI_SZ && !(size % sizeof(WCHAR)) &&
++        size <= RUNEON_APP_POLICY_PATHS_MAX_SIZE)
++        ret = runeon_app_policy_paths_lookup( (const WCHAR *)data, size / sizeof(WCHAR),
++                                              image->Buffer, image->Length / sizeof(WCHAR), value );
++    HeapFree( GetProcessHeap(), 0, data );
++    RegCloseKey( key );
++    return ret;
++}
++
++#endif
++
++#endif /* __WINE_WINE_RUNEON_APP_POLICY_H */

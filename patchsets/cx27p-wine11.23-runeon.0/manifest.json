@@ -92,33 +92,6 @@
     },
     {
       "order": 4,
-      "path": "patches/runeon/0313-ntdll-graphics-backend-routing.patch",
-      "sha256": "67b33aa27f7982e83ef3c3456ae2363d4840303a32ef9a7060587eef5bc9976e",
-      "kind": "runeon-product",
-      "status": "active",
-      "risk": "high",
-      "summary": "Port of 0109-graphics-backend-routing to this base; the added code is identical to 0109 and only two anchors moved. When the launcher sets backend directories in the environment, each process reads one atomic route table and prepends exactly one graphics backend directory chosen from its executable's install directory, so a process never mixes Direct3D modules from two backends. No architecture-specific code: on an arm64 host the base's find_builtin_dll searches <dir>/aarch64-windows and <dir>/aarch64-unix for arm64 and x64 (ARM64EC) processes alike, so a directory of ARM64X modules serves both, and a 32-bit process finds no i386-windows there and loads plain Wine. The x86_64 behaviour is that of 0109.",
-      "testStrategy": "tests/graphics-route-check.py compiles the patched parser against a registry stub; scripts/integration-check.sh runs it on the patched tree. Native arm64 build, Developer ID signed, fresh prefix, D3D11 and D3D12 probes with +module: with a route table and a backend directory of ARM64X modules and their unix libraries, x64 and arm64 processes load the backend's modules and their unix side from that directory and render; without a backend directory, with a wine route, for a 32-bit process and with a backend directory that does not exist, processes load the base's own modules with the same probe results as a build without this patch; MAP_JIT stays enabled in the x64 and 32-bit processes.",
-      "verification": [
-        {
-          "path": "dlls/ntdll/unix/loader.c",
-          "contains": "init_graphics_route( &peb->ProcessParameters->ImagePathName );",
-          "occurrences": 1
-        },
-        {
-          "path": "dlls/ntdll/unix/loadorder.c",
-          "contains": "/* a routed backend without a directory loads plain Wine, never another backend */",
-          "occurrences": 1
-        },
-        {
-          "path": "dlls/ntdll/unix/loadorder.c",
-          "contains": "#define GRAPHICS_ROUTES_PROTOCOL \"runeon-graphics-routes-protocol-1\"",
-          "occurrences": 1
-        }
-      ]
-    },
-    {
-      "order": 5,
       "path": "patches/runeon/0100-steam-rockstar-cef-process-arguments.patch",
       "sha256": "546b0b22679bb5bf877c76d62de64a2ebcc132d817c35d1dfa5e3047a2b2cd54",
       "kind": "runeon-product",
@@ -150,7 +123,7 @@
       ]
     },
     {
-      "order": 6,
+      "order": 5,
       "path": "patches/runeon/0314-ntdll-unix-library-dyld-calls-outside-virtual-lock.patch",
       "sha256": "a98b20aedff3c16c63184d290a0fa21d3c787314459b4a8602d230a4bae17ace",
       "kind": "runeon-product",
@@ -183,7 +156,7 @@
       ]
     },
     {
-      "order": 7,
+      "order": 6,
       "path": "patches/runeon/0315-server-recheck-wait-after-cooperative-suspend.patch",
       "sha256": "865cdf3b4a393d756431bba2b90094c4f247df90a343f2496c362a15466f1a70",
       "kind": "runeon-product",
@@ -200,7 +173,7 @@
       ]
     },
     {
-      "order": 8,
+      "order": 7,
       "path": "patches/runeon/0210-server-sample-tcp-state-once.patch",
       "sha256": "392fc06c2ec06de9fd5dbeb200d6288d2332a5c160f076f1d038851804771eb6",
       "kind": "runeon-product",
@@ -217,7 +190,7 @@
       ]
     },
     {
-      "order": 9,
+      "order": 8,
       "path": "patches/runeon/0211-nsiproxy-return-server-errors.patch",
       "sha256": "732d744ce416693c01adfc2491e724d24b1669baa6335c64f0ee37253c29bc41",
       "kind": "runeon-product",
@@ -239,7 +212,7 @@
       ]
     },
     {
-      "order": 10,
+      "order": 9,
       "path": "patches/runeon/0316-ntdll-arm64ec-bound-rtliseccode-to-user-space.patch",
       "sha256": "52af3b20b897352d602d8ecf1f37d82c27c927cd4bbc405f796bd61fc101a703",
       "kind": "runeon-product",
@@ -267,7 +240,7 @@
       ]
     },
     {
-      "order": 11,
+      "order": 10,
       "path": "patches/runeon/0317-ntdll-arm64ec-end-frame-walk-at-non-user-return-address.patch",
       "sha256": "559d17e4938b88a5cffc65c28eb081ac3005a221c5300e501bcfaff326bc2f78",
       "kind": "runeon-product",
@@ -290,7 +263,7 @@
       ]
     },
     {
-      "order": 12,
+      "order": 11,
       "path": "patches/runeon/0318-ntdll-arm64-end-unwind-at-leaf-returning-to-itself.patch",
       "sha256": "cc60902513f68b4f75a78694457cba55b5bb263a5f246e75b57d7c1b1db7c68b",
       "kind": "runeon-product",
@@ -313,7 +286,7 @@
       ]
     },
     {
-      "order": 13,
+      "order": 12,
       "path": "patches/runeon/0319-ntdll-arm64-misaligned-async-io-status.patch",
       "sha256": "9ee330bb44a6aba27b1f478274bd56d6ff1f32264685b38d9895609d1be7f983",
       "kind": "runeon-product",
@@ -341,7 +314,7 @@
       ]
     },
     {
-      "order": 14,
+      "order": 13,
       "path": "patches/runeon/0320-ntdll-arm64ec-retry-query-into-emulator-protected-buffer.patch",
       "sha256": "8e5634eb8a6e5ef0e2b171f94d06c8e404f80d6ffed363b1a078a828ce09a535",
       "kind": "runeon-product",
@@ -364,7 +337,7 @@
       ]
     },
     {
-      "order": 15,
+      "order": 14,
       "path": "patches/runeon/0321-server-arm64-write-to-host-read-only-pages.patch",
       "sha256": "532c6ac1e043262018823b7895bf5804662a8532cb04d53a07e84956f0395082",
       "kind": "runeon-product",
@@ -392,7 +365,7 @@
       ]
     },
     {
-      "order": 16,
+      "order": 15,
       "path": "patches/runeon/0322-ntdll-wow64-notify-emulator-of-written-memory.patch",
       "sha256": "779abc4310617ba775fec2d4e05319a15b3397b192388dfe54ea599e6426a9e5",
       "kind": "runeon-product",
@@ -420,7 +393,7 @@
       ]
     },
     {
-      "order": 17,
+      "order": 16,
       "path": "patches/runeon/0323-ntdll-arm64ec-keep-native-registers-in-set-context.patch",
       "sha256": "23410c5ecd9a7328083f4b83f43010d2546cef4052bcfe4f5f23eb2e45f3b8f0",
       "kind": "runeon-product",
@@ -443,7 +416,7 @@
       ]
     },
     {
-      "order": 18,
+      "order": 17,
       "path": "patches/runeon/0324-ntdll-arm64ec-start-native-export-on-x64-export.patch",
       "sha256": "6e984037d6ebb9774809ababb86f762a30b7238e20f5c52eb2d6090f958e4232",
       "kind": "runeon-product",
@@ -466,7 +439,7 @@
       ]
     },
     {
-      "order": 19,
+      "order": 18,
       "path": "patches/upstream/0325-wine-12.0-rc3-arm64-context-high-fp-registers.patch",
       "sha256": "aac92a94722432f7bdcb6d089ebdd64d591778c0876b6abfc2e39cc8e8e3a947",
       "kind": "upstream-backport",
@@ -487,7 +460,7 @@
       ]
     },
     {
-      "order": 20,
+      "order": 19,
       "path": "patches/upstream/0326-wine-12.0-rc3-c-specific-handler-target-except.patch",
       "sha256": "4b39f1249d8bea3f86017af4fe1076d00fc868c548c52dcc4ba44ae826d5e8a7",
       "kind": "upstream-backport",
@@ -513,7 +486,7 @@
       ]
     },
     {
-      "order": 21,
+      "order": 20,
       "path": "patches/upstream/0327-wine-12.0-rc3-thread-stack-bounds.patch",
       "sha256": "d0ebba2a8c17c4ec5662c9a646ccb03e1b7329ffec2870f814139fd5b4aeccc5",
       "kind": "upstream-backport",
@@ -534,7 +507,7 @@
       ]
     },
     {
-      "order": 22,
+      "order": 21,
       "path": "patches/runeon/0328-ntdll-wow64-store-query-time-results-from-pe-side.patch",
       "sha256": "42afc46e2605ee5c7511a8d0113cd50fe4d3c770eea822dc9b2a8282d968a1f3",
       "kind": "runeon-product",
@@ -566,7 +539,7 @@
       ]
     },
     {
-      "order": 23,
+      "order": 22,
       "path": "patches/runeon/0329-server-ntdll-large-writes-to-executed-pages-under-rosetta.patch",
       "sha256": "96e19c456f4e73d105486f59f03a688819e2ab50da42ed7d581a7bfaee6e2087",
       "kind": "runeon-product",
@@ -608,7 +581,7 @@
       ]
     },
     {
-      "order": 24,
+      "order": 23,
       "path": "patches/runeon/0332-ntdll-keep-other-threads-signal-masks-after-fault.patch",
       "sha256": "b72326de015c1a4ac9c77b14a2e1b3ec956c838503fa8c564d4e6ea460da28dd",
       "kind": "runeon-product",
@@ -630,7 +603,7 @@
       ]
     },
     {
-      "order": 25,
+      "order": 24,
       "path": "patches/runeon/0330-ntdll-write-caller-buffers-outside-virtual-lock.patch",
       "sha256": "9c889967f6727f02aad20942fdeb374117c4919e5b353c76d99f9e9eab4634bf",
       "kind": "runeon-product",
@@ -672,7 +645,7 @@
       ]
     },
     {
-      "order": 26,
+      "order": 25,
       "path": "patches/runeon/0331-ntdll-server-reply-into-unwritable-buffer.patch",
       "sha256": "de047e8e8b2043e49d18d0071f13e7bba024a120bc35254a4a47cd90267d78dd",
       "kind": "runeon-product",
@@ -699,6 +672,33 @@
         {
           "path": "dlls/ntdll/unix/file.c",
           "contains": "            status = virtual_locked_server_call( req );",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 26,
+      "path": "patches/runeon/0340-ntdll-runeon-app-policy-reader.patch",
+      "sha256": "47e910f76936cf746a268112553f8d46135738bbd2358ab5739954e9575fbe1c",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll Unix side (unix/loadorder.c) and include/wine/runeon_app_policy.h: runeon_app_policy( value ) tells whether an opt-in policy is on for the program. An entry for its image in the REG_MULTI_SZ value HKCU\\Software\\Runeon\\AppPolicyPaths\\Paths decides, else the DWORD in AppDefaults\\<app.exe>\\Runeon has to be 1. Port of 0221: the header is identical, the reader moves from unix/signal_x86_64.c to a file every architecture compiles, and the readers in other modules come with the patches that port them. No caller in this patch. No structure, export, unix-call or wineserver protocol change; no process matching.",
+      "testStrategy": "tests/app-policy-paths-check.py compiles the lookup from the patched header: valid, malformed, duplicate, empty and oversized tables; scripts/integration-check.sh requires it. On both builds, x64 programs: an entry that turns a policy on with other letter case, an empty entry over an AppDefaults value, two entries for one image, malformed entries before a valid one, two programs of one name in different directories, and AppDefaults without an entry, seen through the log line of 0347.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/loadorder.c",
+          "contains": "BOOL runeon_app_policy( const WCHAR *value )",
+          "occurrences": 1
+        },
+        {
+          "path": "include/wine/runeon_app_policy.h",
+          "contains": "#define RUNEON_APP_POLICY_PATHS_PROTOCOL \"runeon-app-policy-paths-1\"",
+          "occurrences": 1
+        },
+        {
+          "path": "include/Makefile.in",
+          "contains": "wine/runeon_app_policy.h",
           "occurrences": 1
         }
       ]

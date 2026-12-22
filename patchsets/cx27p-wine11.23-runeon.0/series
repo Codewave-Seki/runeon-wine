@@ -1,7 +1,6 @@
 patches/runeon/0310-wine-inf-fex-emulator-defaults.patch
 patches/runeon/0311-loader-runeon-bundle-identity.patch
 patches/runeon/0312-ntdll-map-jit-emulator-code-buffers.patch
-patches/runeon/0313-ntdll-graphics-backend-routing.patch
 patches/runeon/0100-steam-rockstar-cef-process-arguments.patch
 patches/runeon/0314-ntdll-unix-library-dyld-calls-outside-virtual-lock.patch
 patches/runeon/0315-server-recheck-wait-after-cooperative-suspend.patch
@@ -24,3 +23,4 @@ patches/runeon/0329-server-ntdll-large-writes-to-executed-pages-under-rosetta.pa
 patches/runeon/0332-ntdll-keep-other-threads-signal-masks-after-fault.patch
 patches/runeon/0330-ntdll-write-caller-buffers-outside-virtual-lock.patch
 patches/runeon/0331-ntdll-server-reply-into-unwritable-buffer.patch
+patches/runeon/0340-ntdll-runeon-app-policy-reader.patch
