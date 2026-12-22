@@ -362,6 +362,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 15,
+      "path": "patches/runeon/0321-server-arm64-write-to-host-read-only-pages.patch",
+      "sha256": "895fe3f9fabcb9251d27c7403a70a3b62979f77b3bb3811fab07d2a3200740d7",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "wineserver, native arm64 macOS only (server/mach.c): write_process_memory() no longer refuses a region that is read-only on the host. Copy-on-write image pages before their first write, pages macOS keeps unwritable while they are executable, and pages the emulator write-protected are read-only there although the process may write them, so WriteProcessMemory() and NtWriteVirtualMemory() failed with access denied where Windows writes. The code after the refusal, which makes the region writable for the write and restores it, is unchanged. Under Rosetta the refusal is skipped already; the x86_64 code is unchanged. The server does not know Windows page protections, so NtWriteVirtualMemory() now also writes private pages that are read-only or inaccessible for Windows and read-only views of a file opened for writing, as on x86_64 under Rosetta; WriteProcessMemory() still checks the protection first. Taken from MetalSharp-Wine d7435e23020f, compiled out on arm64 instead of removed and without its VM_PROT_COPY. No opt-in, see MAINTENANCE.md. No wineserver protocol change; no process matching. ABI-sensitive module (server).",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: rewriting the bytes already there in the own process. Without this patch WriteProcessMemory() fails with ERROR_ACCESS_DENIED in an ARM64 process for a PAGE_EXECUTE_READWRITE page whose code ran and for ntdll's NtProtectVirtualMemory export, and NtWriteVirtualMemory() returns STATUS_ACCESS_DENIED in x64 and x86 processes for a page with translated code; with it all succeed. The same checks give the same results on an x86_64 build with and without this patch.",
+      "provenance": {
+        "repository": "https://github.com/metalsharp/MetalSharp-Wine",
+        "commit": "d7435e23020f67333ceabbbe0ed5366595a77204",
+        "author": "Avery Felts",
+        "note": "server/mach.c (LGPL-2.1-or-later): the refusal is compiled out on arm64 instead of removed, so x86_64 is unchanged, and VM_PROT_COPY is left out."
+      },
+      "verification": [
+        {
+          "path": "server/mach.c",
+          "contains": "         * A native arm64 host always ignores it: a page the process may write can",
+          "occurrences": 1
+        },
+        {
+          "path": "server/mach.c",
+          "contains": "#ifndef __aarch64__",
+          "occurrences": 3
+        }
+      ]
     }
   ]
 }

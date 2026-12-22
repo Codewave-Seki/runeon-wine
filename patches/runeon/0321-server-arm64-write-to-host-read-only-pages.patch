@@ -1,0 +1,91 @@
+From: Avery Felts <averyfelts@aol.com>
+Subject: [PATCH] server: On arm64 macOS, write process memory that is read-only on the host.
+
+A page a process may write can be read-only on the host: Wine keeps
+copy-on-write image pages read-only until the first write, macOS
+takes write access away from a page that is made executable, and the
+emulator write-protects pages it translated code from. The Mach
+write_process_memory() makes such a page writable for the write, but
+only after refusing any region without write permission, so the call
+failed with STATUS_ACCESS_DENIED where Windows writes. Under Rosetta
+the refusal is already skipped, so an x86_64 build on Apple silicon
+does not fail; a native arm64 server is not translated and did.
+
+Skip it on arm64 as well. x86_64 is unchanged, translated or not.
+
+From MetalSharp-Wine commit d7435e23020f67333ceabbbe0ed5366595a77204
+(Avery Felts, LGPL-2.1-or-later), which reports a game's hook engine
+failing to write its jump into ntdll this way; that game was not run
+here. Differences: the refusal is compiled out on arm64 instead of
+removed, so the x86_64 code stays as it is, and VM_PROT_COPY is not
+added for regions that can never be made writable. The only such case
+found is a view of a file opened read-only, where a write still fails.
+
+Tested on a native arm64 build with a standalone check that writes the
+bytes already there back into the program's own process. Without this
+patch WriteProcessMemory() fails with ERROR_ACCESS_DENIED in an ARM64
+process for a PAGE_EXECUTE_READWRITE page whose code ran and for
+ntdll's NtProtectVirtualMemory export, and NtWriteVirtualMemory()
+returns STATUS_ACCESS_DENIED in x64 and x86 processes for a page whose
+code the emulator translated. With it all succeed.
+
+The server does not know a page's Windows protection, so
+NtWriteVirtualMemory() now also writes private pages that are
+read-only or inaccessible for Windows, and a read-only view of a file
+opened for writing, as it does on x86_64 under Rosetta.
+WriteProcessMemory() checks the protection first and still fails for
+these. No wineserver protocol change, and no process is matched.
+
+---
+--- a/server/mach.c
++++ b/server/mach.c
+@@ -73,6 +73,7 @@ static mach_port_t get_process_port( struct process *process )
+     return process->trace_data;
+ }
+ 
++#ifndef __aarch64__
+ static int is_rosetta( void )
+ {
+     static int rosetta_status, did_check = 0;
+@@ -91,6 +92,7 @@ static int is_rosetta( void )
+ 
+     return rosetta_status;
+ }
++#endif
+ 
+ extern kern_return_t bootstrap_register2( mach_port_t bp, name_t service_name, mach_port_t sp, uint64_t flags );
+ 
+@@ -475,12 +477,18 @@ int write_process_memory( struct process *process, client_ptr_t ptr, data_size_t
+          * FIXME: Rosetta can turn RWX pages into R-X pages during execution.
+          * For now we will just have to ignore failures due to the wrong
+          * protection here.
++         *
++         * A native arm64 host always ignores it: a page the process may write can
++         * be read-only on the host, until its first write (copy-on-write image
++         * pages) or while it runs code (W^X).
+          */
++#ifndef __aarch64__
+         if (!is_rosetta() && !(info.protection & VM_PROT_WRITE))
+         {
+             ret = KERN_PROTECTION_FAILURE;
+             goto out;
+         }
++#endif
+ 
+         /* The following operations should seem atomic from the perspective of the
+          * target process. */
+@@ -503,12 +511,14 @@ int write_process_memory( struct process *process, client_ptr_t ptr, data_size_t
+                 break;
+             }
+ 
++#ifndef __aarch64__
+             /* FIXME: See the above Rosetta remark. */
+             if (!is_rosetta() && !(info.protection & VM_PROT_WRITE))
+             {
+                 ret = KERN_PROTECTION_FAILURE;
+                 break;
+             }
++#endif
+ 
+             write_size = region_size - (current_address - region_address);
+             if (write_size > remaining_size) write_size = remaining_size;
