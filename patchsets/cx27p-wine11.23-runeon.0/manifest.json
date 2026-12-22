@@ -1928,6 +1928,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 72,
+      "path": "patches/runeon/0387-winegstreamer-media-source-2d-buffers-policy.patch",
+      "sha256": "c381f667978ff6d691366e9c2b37c2afc40ece1372d3b09016cfbc12f83b2694",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/MathiasKowoll/MacGameVideoFix",
+        "commit": "f79433a9f8a32d223b9ead56b36e2646d4549054",
+        "author": "MathiasKowoll (MacGameVideoFix)",
+        "note": "Adapted from mgvf-0001 (LGPL-2.1-or-later): made opt-in; the size is checked before SetCurrentLength(), so a larger frame falls back to a plain buffer; formats limited to those whose layout is known to match; no fill of an unwritten tail."
+      },
+      "summary": "winegstreamer.dll: with the policy MediaSource2DBuffers, uncompressed video samples of the media source are 2D buffers (IMF2DBuffer), as on Windows. Off by default; read from the path table of 0340, else from AppDefaults\\<app.exe>\\Runeon. Port of 0217 and of the winegstreamer part of 0221, with the markers runeon-media-source-2d-buffers-1 and runeon-app-policy-paths-1. No architecture-specific code.",
+      "testStrategy": "tests/media-source-2d-buffer-probe.c on both builds, x64 and x86, for a 64x64 and a 66x64 video: plain buffers without the policy; with it, in AppDefaults and in the path table, 2D buffers with the same contiguous data. Without the patch the policy has no effect. tests/app-policy-paths-check.py covers the table.",
+      "verification": [
+        {
+          "path": "dlls/winegstreamer/media_source.c",
+          "contains": "runeon-media-source-2d-buffers-1",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winegstreamer/media_source.c",
+          "contains": "runeon_app_policy_path(L\"MediaSource2DBuffers\")",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
