@@ -24,3 +24,4 @@ patches/runeon/0332-ntdll-keep-other-threads-signal-masks-after-fault.patch
 patches/runeon/0330-ntdll-write-caller-buffers-outside-virtual-lock.patch
 patches/runeon/0331-ntdll-server-reply-into-unwritable-buffer.patch
 patches/runeon/0340-ntdll-runeon-app-policy-reader.patch
+patches/runeon/0101-managed-steam-launch-validation.patch

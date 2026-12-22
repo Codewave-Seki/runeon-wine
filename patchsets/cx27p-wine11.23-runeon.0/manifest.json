@@ -702,6 +702,33 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 27,
+      "path": "patches/runeon/0101-managed-steam-launch-validation.patch",
+      "sha256": "7f834f867c8722ada4df3a8d5f68ecf7d3f265a1de21ee646c0a0cb8361ceeba",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "wineserver: in a macOS build that defines RUNEON_MANAGED_LAUNCH_VALIDATION, a new server asks the launcher's local socket to accept its one-time grant before it runs its main loop, and exits with status 1 when a variable is missing, the socket does not answer within a second or the grant is refused. Without the define the check is compiled out and the variable names are not in the binary. Identical to the main line's patch; it contains no architecture-specific code.",
+      "testStrategy": "Both architectures compiled with and without the define, no warnings; the variable names are in the wineserver only with it. Managed builds, arm64 and x86_64: with no grant, no socket, a grant of the wrong length and a refused grant no program runs and no registry file is written. The socket is already listening while the grant is checked, so a client can connect during a slow refusal; the server then closes the connection unanswered and the client ends with status 0. An accepted grant is tested with the launcher only.",
+      "verification": [
+        {
+          "path": "server/main.c",
+          "contains": "    if (!runeon_validate_managed_launch())",
+          "occurrences": 1
+        },
+        {
+          "path": "server/runeon_launch.c",
+          "contains": "#if defined(RUNEON_MANAGED_LAUNCH_VALIDATION) && defined(__APPLE__)",
+          "occurrences": 1
+        },
+        {
+          "path": "server/Makefile.in",
+          "contains": "runeon_launch.c",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
