@@ -38,3 +38,4 @@ patches/runeon/0349-winemac-refuse-unavailable-compatibility-versions.patch
 patches/runeon/0103-flsgetvalue2.patch
 patches/runeon/0125-advapi32-credenumerate-empty-host-store.patch
 patches/runeon/0136-msvcp100-seekg-keep-failed-state.patch
+patches/runeon/0183-registry-share-user-hive-software-between-views.patch

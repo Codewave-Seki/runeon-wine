@@ -1063,6 +1063,33 @@
           "occurrences": 4
         }
       ]
+    },
+    {
+      "order": 41,
+      "path": "patches/runeon/0183-registry-share-user-hive-software-between-views.patch",
+      "sha256": "2ba7183e81de8ee36b3fd8747dd7d9a9d8d099d3979022ae9f332ee4a94fbd73",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "On Windows HKCU\\Software is shared between the 32-bit and 64-bit registry views and only listed subkeys of Software\\Classes (CLSID, Interface, ...) are redirected, while Wine's own Software\\Classes handling is kept; Wine redirected the 32-bit view at any key with a Wow6432Node subkey, so once a program created HKCU\\Software\\Wow6432Node a 32-bit steam_api (or a 64-bit one using KEY_WOW64_32KEY) read an empty HKCU\\Software\\Valve\\Steam and reported that Steam was not running (WineHQ bug 57892). wineserver no longer records the Wow6432Node subkey of a key in a user hive outside Software\\Classes as its redirection target, and kernelbase open_wow6432node() treats such a subkey as an ordinary key, so both redirection paths stop at the same boundary. HKLM, Wine's existing Software\\Classes handling, paths that name Wow6432Node and the 64-bit view are unchanged; existing data under HKCU\\Software\\Wow6432Node is neither moved nor deleted. Not opt-in: it aligns with documented Windows behaviour and identifies no process. server is ABI-sensitive; no protocol, request or structure changes. Written in a form meant for upstream submission, with tests in dlls/advapi32/tests/registry.c.",
+      "testStrategy": "tests/hkcu-wow6432node-probe.c on both builds, x86 and x64 in one prefix with HKCU\\Software\\Wow6432Node present: every check passes. Without the patch the 32-bit view is redirected.",
+      "verification": [
+        {
+          "path": "server/registry.c",
+          "contains": "static int is_wow64_shared_user_key( const struct key *key )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/registry.c",
+          "contains": "static BOOL is_shared_user_wow6432node( HANDLE key )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/advapi32/tests/registry.c",
+          "contains": "static void test_redirection_hkcu(void)",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
