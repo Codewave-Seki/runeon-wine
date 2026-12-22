@@ -1,0 +1,107 @@
+From: Gauthier Piarrette <gauthierpiarrette@gmail.com>
+Subject: [PATCH] opengl32: Answer ES2 compatibility calls in legacy contexts (0130 port).
+
+macOS gives a program that creates an OpenGL context without attributes a
+legacy 2.1 context, and lists GL_ARB_ES2_compatibility only in its 4.1 core
+contexts, so wglGetProcAddress() returns nothing for the extension's calls
+there. Programs written against OpenGL ES 2 load them anyway, since Windows
+drivers offer them in any context, and call the empty pointer.
+
+When no extension of the context provides them, glClearDepthf and
+glDepthRangef now go through glClearDepth and glDepthRange,
+glGetShaderPrecisionFormat answers what desktop drivers answer (single
+precision floats, 32-bit integers), and glReleaseShaderCompiler and
+glShaderBinary do nothing. A context that has the extension is unchanged.
+
+Port of 0130-opengl32-es2-compat-calls-in-legacy-contexts to the
+CrossOver Preview 20261211 base by Runeon contributors. 0130 put the
+functions in the Unix side's table of alternatives. On this base
+wglGetProcAddress() looks functions up on the PE side and checks their
+extensions there, so the functions are PE code in wgl.c and are returned
+after that check failed.
+
+Original: 0130, adapted from gauthierpiarrette/highball-engine commit
+15ab7f975db540d82104dade2d55c2ffd135e10b (patch 0021), Gauthier Piarrette,
+LGPL-2.1-or-later. A downstream fix, not a WineHQ backport.
+
+diff --git a/dlls/opengl32/wgl.c b/dlls/opengl32/wgl.c
+index 63aa6d3..e4d57fd 100644
+--- a/dlls/opengl32/wgl.c
++++ b/dlls/opengl32/wgl.c
+@@ -2329,11 +2329,62 @@ int WINAPI wglGetLayerPaletteEntries( HDC hdc, int plane, int start, int count,
+     return 0;
+ }
+ 
++/* GL_ARB_ES2_compatibility's calls. macOS lists that extension only in 4.1 core contexts, but
++ * programs written against OpenGL ES 2 call these in a legacy (2.1) context too, which every
++ * Windows driver allows. The depth calls go through the double precision core ones. */
++static void WINAPI compat_glClearDepthf( GLfloat d )
++{
++    glClearDepth( d );
++}
++
++static void WINAPI compat_glDepthRangef( GLfloat n, GLfloat f )
++{
++    glDepthRange( n, f );
++}
++
++/* What desktop drivers answer: IEEE single precision floats and 32-bit integers. */
++static void WINAPI compat_glGetShaderPrecisionFormat( GLenum shadertype, GLenum precisiontype, GLint *range, GLint *precision )
++{
++    switch (precisiontype)
++    {
++    case GL_LOW_FLOAT:
++    case GL_MEDIUM_FLOAT:
++    case GL_HIGH_FLOAT:
++        range[0] = range[1] = 127;
++        *precision = 23;
++        break;
++    case GL_LOW_INT:
++    case GL_MEDIUM_INT:
++    case GL_HIGH_INT:
++        range[0] = 31;
++        range[1] = 30;
++        *precision = 0;
++        break;
++    }
++}
++
++static void WINAPI compat_glReleaseShaderCompiler(void)
++{
++}
++
++/* No binary formats are listed without the extension, so there is nothing to load. */
++static void WINAPI compat_glShaderBinary( GLsizei count, const GLuint *shaders, GLenum binaryformat, const void *binary, GLsizei length )
++{
++}
++
+ /***********************************************************************
+  *		wglGetProcAddress (OPENGL32.@)
+  */
+ PROC WINAPI wglGetProcAddress( LPCSTR name )
+ {
++    static const struct { const char *name; void *func; } emulated[] =
++    {
++        { "glClearDepthf", compat_glClearDepthf },
++        { "glDepthRangef", compat_glDepthRangef },
++        { "glGetShaderPrecisionFormat", compat_glGetShaderPrecisionFormat },
++        { "glReleaseShaderCompiler", compat_glReleaseShaderCompiler },
++        { "glShaderBinary", compat_glShaderBinary },
++    };
+     const struct registry_entry *func;
+     const enum opengl_extension *ext;
+     struct context *ctx;
+@@ -2359,6 +2410,13 @@ PROC WINAPI wglGetProcAddress( LPCSTR name )
+     for (ext = func->extensions; *ext != GL_EXTENSION_COUNT; ext++)
+         if (ctx->base.extensions[*ext]) return func->func;
+ 
++    for (UINT i = 0; i < ARRAY_SIZE(emulated); i++)
++    {
++        if (strcmp( name, emulated[i].name )) continue;
++        WARN( "GL_ARB_ES2_compatibility required for %s not supported, emulating it\n", name );
++        return emulated[i].func;
++    }
++
+     WARN( "Extensions required for %s not supported\n", name );
+     return NULL;
+ }

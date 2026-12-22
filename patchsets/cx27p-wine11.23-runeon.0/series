@@ -29,3 +29,4 @@ patches/runeon/0341-ntdll-graphics-backend-routes.patch
 patches/runeon/0342-runeondxgi-shim.patch
 patches/runeon/0343-win32u-legacy-opengl-context-report.patch
 patches/runeon/0344-winemac-bptc-2d-decode.patch
+patches/runeon/0345-opengl32-es2-compat-calls-in-legacy-contexts.patch

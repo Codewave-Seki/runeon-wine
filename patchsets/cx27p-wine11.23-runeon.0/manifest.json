@@ -862,6 +862,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 32,
+      "path": "patches/runeon/0345-opengl32-es2-compat-calls-in-legacy-contexts.patch",
+      "sha256": "97546f98be6601a88a1c894ca6da1862dc51542c7cfb1c4ed7d168f1afb4e5ac",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "opengl32 PE side (wgl.c): in a context without GL_ARB_ES2_compatibility, as macOS's legacy 2.1 context, wglGetProcAddress() answers glClearDepthf and glDepthRangef through glClearDepth and glDepthRange, glGetShaderPrecisionFormat with single precision floats and 32-bit integers, and glReleaseShaderCompiler and glShaderBinary as no-ops, instead of nothing. Port of 0130, moved to the PE side, where this base does the lookup. A context with the extension still gets the driver's functions. No opt-in, see MAINTENANCE.md: it only answers calls that returned nothing.",
+      "testStrategy": "tests/gl-es2-compat-probe.c, x64 and x86 programs on both builds: all five calls are found in a wglCreateContext() context, glClearDepthf and glDepthRangef take effect and high float precision is single precision. On the previous state of this patch set all five are missing.",
+      "provenance": {
+        "repository": "https://github.com/gauthierpiarrette/highball-engine",
+        "commit": "15ab7f975db540d82104dade2d55c2ffd135e10b",
+        "author": "Gauthier Piarrette",
+        "note": "Adapted downstream fix (patch 0021), rewritten for the PE-side function lookup of this base."
+      },
+      "verification": [
+        {
+          "path": "dlls/opengl32/wgl.c",
+          "contains": "static void WINAPI compat_glClearDepthf( GLfloat d )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/opengl32/wgl.c",
+          "contains": "        { \"glShaderBinary\", compat_glShaderBinary },",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
