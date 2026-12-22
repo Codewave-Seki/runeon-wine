@@ -1542,6 +1542,23 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 58,
+      "path": "patches/runeon/0161-winegstreamer-macos-video-decoder-system-memory.patch",
+      "sha256": "1de2c4a16e7a108df73cbc115e4c6171bed6ee10f941ff2ad54658daade9e368",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "On macOS, list NV12 in the winegstreamer video decoders again (removing CrossOver hack 26265's skip) and report MF_SA_D3D_AWARE and MF_SA_D3D11_AWARE as FALSE so frames go to system memory, unlike Windows and WineHQ. Not opt-in and never keyed on a program, see MAINTENANCE.md.",
+      "testStrategy": "Both builds compile it. The base still hides NV12 on macOS. A player that accepts only NV12 has to be tested on the built runtime.",
+      "verification": [
+        {
+          "path": "dlls/winegstreamer/video_decoder.c",
+          "contains": "&MF_SA_D3D_AWARE, !is_macos()",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
