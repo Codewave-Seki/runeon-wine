@@ -840,6 +840,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 31,
+      "path": "patches/runeon/0344-winemac-bptc-2d-decode.patch",
+      "sha256": "b45478c707cab1a8bfb78e7122555e1fc05a999763972377f61c151b79959077",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "winemac.drv (opengl.c): with RUNEON_GL_BPTC_DECODE=1 on a host without GL_ARB_texture_compression_bptc, two-dimensional BC7 uploads are decoded to RGBA8 with the base's bcdec and uploaded uncompressed. Port of 0117; only the extension query differs, since gluCheckExtension() is gone. Without the variable the host functions are used. No structure, export, unix-call or protocol change; no process matching.",
+      "testStrategy": "tests/bptc-2d-decode-check.py compiles the patched decoder and compares it with a block-by-block decode; scripts/integration-check.sh requires it. On both builds, x64 and x86 programs upload a solid BC7 block in a legacy and a core context and read the texture back: the expected colour with the variable, GL_INVALID_ENUM without it.",
+      "verification": [
+        {
+          "path": "dlls/winemac.drv/opengl.c",
+          "contains": "if (!(env = getenv(\"RUNEON_GL_BPTC_DECODE\")) || strcmp(env, \"1\")) return FALSE;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winemac.drv/opengl.c",
+          "contains": "    bptc_decode = check_bptc_decode();",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
