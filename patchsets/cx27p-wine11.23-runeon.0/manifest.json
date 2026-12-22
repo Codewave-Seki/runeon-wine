@@ -912,6 +912,23 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 34,
+      "path": "patches/runeon/0162-wined3d-clear-active-lights-on-stateblock-cleanup.patch",
+      "sha256": "7580c434d5cadef233eea1bdb4784fd6afb5cbc7aa2f0f287f3662e385a3ae9a",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "Clear light_state->lights[] before wined3d_stateblock_state_cleanup() frees the lights, as state_cleanup() already does. wined3d_stateblock_reset(), which d3d8 and d3d9 call on device Reset(), keeps the same light state, so the array of enabled lights kept pointing at freed lights: applying the stateblock read them, and enabling a light found the stale slots taken. Identical to the main line's patch; WineHQ has the same defect. Always on, see MAINTENANCE.md.",
+      "testStrategy": "On both builds, x64 and x86 d3d9 programs enable eight lights, call Reset(), enable another light and draw a lit triangle, three times: it has the light's colour. On the previous state of this patch set the triangle is black after the first Reset().",
+      "verification": [
+        {
+          "path": "dlls/wined3d/stateblock.c",
+          "contains": "wined3d_stateblock_reset() keeps the light state, so the active light",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
