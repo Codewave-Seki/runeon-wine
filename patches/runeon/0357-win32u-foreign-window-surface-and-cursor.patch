@@ -1,0 +1,803 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] win32u: Draw and show cursors in another process's window.
+
+Opt-in through RUNEON_FOREIGN_WINDOW_SURFACE=1, which the launcher sets
+for every process of the session; without it nothing changes.
+
+Port of 0179, 0180 and 0181 to the CrossOver Preview 20261211 base. All
+three serve a window hosted inside a window of another process, such as
+the browser window of WebView2 inside an application's.
+
+A DC of such a window has no window surface, and what a third process,
+Chromium's GPU process, draws through GetDC(), BitBlt() and ReleaseDC() is
+lost. A cache DC of a client area whose top window belongs to another
+process now gets a shared-memory surface of CrossOver Hack 23950 of its
+own. The process of the top window copies the window's current pixels into
+it, and ReleaseDC() flushes it there after dropping the USER lock. Window
+DCs, owned and class DCs and DCs with a local top window are unchanged.
+
+The cursor such a window sets is shown by the process of the top window,
+which cannot read another process's cursor and kept the previous one, or
+none. It now asks the thread that created the cursor for a copy, with the
+internal message WM_WINE_CURSORSNAPSHOT, checks every field against the
+bytes received and shows a local cursor made from it. Without an answer it
+shows the arrow.
+
+Limits. Each GetDC() makes and fills a new section and each ReleaseDC()
+flushes it, and either waits up to 500 ms for the other process. Pixels
+that process changes in between can be reverted within the 8-pixel aligned
+bounds of what was drawn. DPI scaling and Retina coordinates have not been
+verified. Cursors are static, up to 256x256, 32 bpp or monochrome;
+animated ones, other depths and owners that do not answer within 200 ms
+get the arrow, and the last four handles without an answer are not asked
+again.
+
+Changed for this base: only the places the code is inserted at.
+
+Originals: 0179, 0180, 0181, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/win32u/cursoricon.c b/dlls/win32u/cursoricon.c
+index 1dfcb6e..751df3e 100644
+--- a/dlls/win32u/cursoricon.c
++++ b/dlls/win32u/cursoricon.c
+@@ -76,10 +76,330 @@ static struct cursoricon_object *get_icon_ptr( HICON handle )
+     return obj;
+ }
+ 
++static BOOL free_icon_handle( HICON handle );
++
++/* Runeon, opt-in through RUNEON_FOREIGN_WINDOW_SURFACE=1 (foreign_window_surface_enabled()).
++ *
++ * The cursor of a window hosted in a window of another process (e.g. a WebView2 browser
++ * window inside an application window) is set by the hosted process, but the server asks
++ * this process, which owns the top-level window under the pointer, to show it. The cursor
++ * object lives in the other process, so the driver cannot read it and keeps whatever cursor
++ * was shown before, which may be none; Windows shows the hosted window's cursor. With the
++ * opt-in, such a cursor is shown as the arrow when no copy of it can be had. Cursors of this
++ * process are unchanged. */
++static BOOL is_foreign_cursor( HCURSOR handle )
++{
++    struct cursoricon_object *obj = get_user_handle_ptr( handle, NTUSER_OBJ_ICON );
++
++    if (obj == OBJ_OTHER_PROCESS) return TRUE;
++    if (obj) release_user_handle_ptr( obj );
++    return FALSE;
++}
++
++/* A local stand-in that the driver maps to its system arrow through the module and resource
++ * of the user32 arrow (winemac.drv: user32.dll, OCR_NORMAL); its 1x1 image is never shown
++ * there. Created once and kept for the life of the process. */
++static HCURSOR get_foreign_arrow(void)
++{
++    static const WCHAR user32W[] = {'u','s','e','r','3','2','.','d','l','l'};
++    static HCURSOR arrow;
++    struct cursoricon_frame frame = { .width = 1, .height = 1 };
++    struct cursoricon_desc desc = { .frames = &frame };
++    UNICODE_STRING module = { sizeof(user32W), sizeof(user32W), (WCHAR *)user32W };
++    UNICODE_STRING res_name = { 0, 0, MAKEINTRESOURCEW( 32512 ) /* OCR_NORMAL */ };
++    HCURSOR handle;
++
++    if (arrow) return arrow;
++    if (!(frame.mask = NtGdiCreateBitmap( 1, 2, 1, 1, NULL ))) return 0;
++    if (!(handle = alloc_cursoricon_handle( FALSE )))
++    {
++        NtGdiDeleteObjectApp( frame.mask );
++        return 0;
++    }
++    if (!NtUserSetCursorIconData( handle, &module, &res_name, &desc ))
++    {
++        NtGdiDeleteObjectApp( frame.mask );
++        free_icon_handle( handle );
++        return 0;
++    }
++    /* another thread may have won the race; keep one */
++    if (InterlockedCompareExchangePointer( (void **)&arrow, handle, NULL )) free_icon_handle( handle );
++    return arrow;
++}
++
++/* Runeon, same opt-in: show a foreign cursor's own image instead of the arrow.
++ *
++ * This process asks the thread that created the cursor (from the server's user handle table)
++ * for a static snapshot with an internal message, waiting up to 200 ms, and shows a local copy
++ * built with NtUserSetCursorIconData(), so that the driver handles it like any local cursor.
++ * Only the cursor last notified is kept: the copy is destroyed when another cursor, a local
++ * one or none replaces it. A re-notification of the same handle, e.g. when the pointer enters
++ * another window, reuses the copy without a round trip; handles carry a generation, so a
++ * destroyed and recreated cursor has a new handle and is pulled again.
++ *
++ * Deliberate limits (ponytail: no animated cursor support until a program needs it):
++ * - static cursors only; animated cursors and owners that do not answer (no message loop on
++ *   the creating thread, hung or exited) fall back to the arrow, and the last four handles that
++ *   gave no snapshot are not pulled again, even if their owner would answer later;
++ * - images up to 256x256 with a 32 bpp colour bitmap, or monochrome; other depths fall back;
++ * - the hotspot is copied as is, without DPI scaling;
++ * - the wait processes sent messages, and threads of this process may call the driver in any
++ *   order once the USER lock is dropped, as unpatched; the state below only guarantees that a
++ *   snapshot never replaces a cursor notified after it was requested;
++ * - a cursor destroyed by its owner while it is current keeps its copy until replaced, and the
++ *   16-bit handle generation can wrap. */
++
++/* protected by the USER lock: the foreign cursor last notified, and its copy (0 while the arrow
++ * stands in or the snapshot is being pulled) */
++static HCURSOR foreign_cursor, foreign_cursor_copy;
++/* protected by the USER lock: the last foreign cursors that gave no snapshot, so that an owner
++ * that does not answer costs one wait per cursor rather than one per change between them
++ * (ponytail: four entries cover an arrow, I-beam and hand rotation) */
++static HCURSOR failed_cursors[4];
++static unsigned int failed_cursor_next;
++
++static BOOL is_failed_cursor( HCURSOR handle )
++{
++    unsigned int i;
++
++    for (i = 0; i < ARRAY_SIZE(failed_cursors); i++)
++        if (failed_cursors[i] == handle) return TRUE;
++    return FALSE;
++}
++
++/* the creating thread's bitmap in NtGdiGetBitmapBits() format, if it has the expected layout */
++static BOOL get_snapshot_bits( HBITMAP bitmap, UINT width, UINT height, UINT bpp, BYTE *bits )
++{
++    LONG size = (width * bpp + 15) / 16 * 2 * height;
++    BITMAP bm;
++
++    if (!NtGdiExtGetObjectW( bitmap, sizeof(bm), &bm )) return FALSE;
++    if (bm.bmWidth != (LONG)width || bm.bmHeight != (LONG)height || bm.bmBitsPixel != bpp || bm.bmPlanes != 1)
++        return FALSE;
++    return NtGdiGetBitmapBits( bitmap, size, bits ) == size;
++}
++
++/* Owner side, on the thread that created the cursor: fill the snapshot of a static cursor. */
++BOOL get_cursor_snapshot( HCURSOR handle, struct cursor_snapshot *snapshot )
++{
++    struct cursoricon_object *obj;
++    UINT width, height, offset = 0;
++    BOOL ret = FALSE;
++
++    if (!foreign_window_surface_enabled()) return FALSE;
++    if (!(obj = get_icon_ptr( handle ))) return FALSE;
++
++    width = obj->frame.width;
++    height = obj->frame.height;
++    memset( snapshot, 0, FIELD_OFFSET( struct cursor_snapshot, bits ) );
++    if (obj->is_ani || !width || !height || width > CURSOR_SNAPSHOT_MAX_SIZE ||
++        height > CURSOR_SNAPSHOT_MAX_SIZE)
++        goto done;
++
++    if (obj->frame.color)
++    {
++        if (!get_snapshot_bits( obj->frame.color, width, height, 32, snapshot->bits )) goto done;
++        offset += width * height * 4;
++        snapshot->flags |= CURSOR_SNAPSHOT_COLOR;
++        if (obj->frame.alpha)
++        {
++            if (!get_snapshot_bits( obj->frame.alpha, width, height, 32, snapshot->bits + offset )) goto done;
++            offset += width * height * 4;
++            snapshot->flags |= CURSOR_SNAPSHOT_ALPHA;
++        }
++    }
++    if (!get_snapshot_bits( obj->frame.mask, width, obj->frame.color ? height : height * 2, 1,
++                            snapshot->bits + offset ))
++        goto done;
++    offset += (width + 15) / 16 * 2 * (obj->frame.color ? height : height * 2);
++
++    snapshot->width = width;
++    snapshot->height = height;
++    snapshot->hotspot_x = obj->frame.hotspot.x;
++    snapshot->hotspot_y = obj->frame.hotspot.y;
++    /* lets the driver map system cursors (e.g. user32 hand or I-beam) to its own; string
++     * resource names are not carried */
++    if (obj->module.Length && obj->module.Length <= sizeof(snapshot->module) && IS_INTRESOURCE( obj->resname ))
++    {
++        memcpy( snapshot->module, obj->module.Buffer, obj->module.Length );
++        snapshot->module_len = obj->module.Length;
++        snapshot->res_id = LOWORD( obj->resname );
++    }
++    snapshot->bits_size = offset;
++    ret = TRUE;
++
++done:
++    release_user_handle_ptr( obj );
++    if (ret) TRACE( "snapshot of %p: %ux%u hotspot (%d,%d) flags %#x module %s res %u\n", handle,
++                    width, height, snapshot->hotspot_x, snapshot->hotspot_y, snapshot->flags,
++                    debugstr_wn( snapshot->module, snapshot->module_len / sizeof(WCHAR) ), snapshot->res_id );
++    else WARN( "no snapshot of %p\n", handle );
++    return ret;
++}
++
++/* Receiver side: build a local cursor from a snapshot that came from another process. */
++static HCURSOR create_cursor_from_snapshot( const struct cursor_snapshot *snapshot )
++{
++    struct cursoricon_frame frame = { 0 };
++    struct cursoricon_desc desc = { .frames = &frame };
++    UNICODE_STRING module, res_name;
++    UINT width = snapshot->width, height = snapshot->height, mask_height, color_size, size;
++    HCURSOR copy = 0;
++
++    /* validate everything against what actually arrived; dimensions are bounded first, so
++     * the sizes below cannot overflow and fit in bits[] */
++    if (snapshot->data_size < FIELD_OFFSET( struct cursor_snapshot, bits ) ||
++        !width || !height || width > CURSOR_SNAPSHOT_MAX_SIZE || height > CURSOR_SNAPSHOT_MAX_SIZE ||
++        (snapshot->flags & ~(CURSOR_SNAPSHOT_COLOR | CURSOR_SNAPSHOT_ALPHA)) ||
++        ((snapshot->flags & CURSOR_SNAPSHOT_ALPHA) && !(snapshot->flags & CURSOR_SNAPSHOT_COLOR)) ||
++        snapshot->module_len > sizeof(snapshot->module) || snapshot->module_len % sizeof(WCHAR))
++        return 0;
++    color_size = width * height * 4;
++    mask_height = (snapshot->flags & CURSOR_SNAPSHOT_COLOR) ? height : height * 2;
++    size = (width + 15) / 16 * 2 * mask_height;
++    if (snapshot->flags & CURSOR_SNAPSHOT_COLOR) size += color_size;
++    if (snapshot->flags & CURSOR_SNAPSHOT_ALPHA) size += color_size;
++    if (snapshot->bits_size != size || snapshot->data_size < FIELD_OFFSET( struct cursor_snapshot, bits[size] ))
++        return 0;
++
++    size = 0;
++    if (snapshot->flags & CURSOR_SNAPSHOT_COLOR)
++    {
++        frame.color = NtGdiCreateBitmap( width, height, 1, 32, snapshot->bits );
++        size += color_size;
++    }
++    if (snapshot->flags & CURSOR_SNAPSHOT_ALPHA)
++    {
++        frame.alpha = NtGdiCreateBitmap( width, height, 1, 32, snapshot->bits + size );
++        size += color_size;
++    }
++    frame.mask = NtGdiCreateBitmap( width, mask_height, 1, 1, snapshot->bits + size );
++    if (!frame.mask || (!frame.color && (snapshot->flags & CURSOR_SNAPSHOT_COLOR)) ||
++        (!frame.alpha && (snapshot->flags & CURSOR_SNAPSHOT_ALPHA)))
++        goto failed;
++
++    frame.width = width;
++    frame.height = height;
++    frame.hotspot.x = snapshot->hotspot_x;
++    frame.hotspot.y = snapshot->hotspot_y;
++    module.Buffer = (WCHAR *)snapshot->module;
++    module.Length = module.MaximumLength = snapshot->module_len;
++    res_name.Buffer = MAKEINTRESOURCEW( snapshot->res_id );
++    res_name.Length = res_name.MaximumLength = 0;
++    if (!(copy = alloc_cursoricon_handle( FALSE ))) goto failed;
++    /* on success the cursor owns the bitmaps */
++    if (NtUserSetCursorIconData( copy, snapshot->module_len ? &module : NULL,
++                                 snapshot->module_len ? &res_name : NULL, &desc ))
++        return copy;
++    free_icon_handle( copy );
++
++failed:
++    if (frame.color) NtGdiDeleteObjectApp( frame.color );
++    if (frame.alpha) NtGdiDeleteObjectApp( frame.alpha );
++    if (frame.mask) NtGdiDeleteObjectApp( frame.mask );
++    return 0;
++}
++
++/* Ask the thread that created a foreign cursor for a snapshot; returns a local copy or 0. */
++static HCURSOR pull_foreign_cursor( HCURSOR handle )
++{
++    struct cursor_snapshot *snapshot;
++    DWORD_PTR res = 0;
++    DWORD pid, tid;
++    HCURSOR copy = 0;
++
++    /* sending requires the USER lock released */
++    if (user_lock_held() || !get_user_handle_owner( handle, NTUSER_OBJ_ICON, &pid, &tid ) ||
++        pid == GetCurrentProcessId())
++        return 0;
++    if (!(snapshot = calloc( 1, sizeof(*snapshot) ))) return 0;
++    /* no SMTO_BLOCK: the owner may be sending to this thread, e.g. to move its hosted window */
++    if (send_internal_message_timeout( pid, tid, WM_WINE_CURSORSNAPSHOT, (WPARAM)handle, (LPARAM)snapshot,
++                                       SMTO_ABORTIFHUNG, 200, &res ) && res)
++        copy = create_cursor_from_snapshot( snapshot );
++    if (copy)
++        TRACE( "foreign cursor %p: snapshot %ux%u hotspot (%d,%d) flags %#x applied as %p\n", handle,
++               snapshot->width, snapshot->height, snapshot->hotspot_x, snapshot->hotspot_y,
++               snapshot->flags, copy );
++    else
++        WARN( "foreign cursor %p: no snapshot from process %04x thread %04x\n", handle, pid, tid );
++    free( snapshot );
++    return copy;
++}
++
++/* Track the notified cursor and pull a snapshot for a new foreign one. Sets *copy to the copy
++ * to show (0 for the arrow fallback) and *old_copy to a copy to destroy after the driver shows
++ * the new cursor. Returns FALSE when a newer cursor was notified during the pull (a nested
++ * call while sent messages were processed, or another thread); the caller then shows nothing,
++ * so a late snapshot can neither replace a newer cursor nor show a hidden one again. */
++static BOOL update_foreign_cursor( HCURSOR handle, BOOL foreign, HCURSOR *copy, HCURSOR *old_copy )
++{
++    HCURSOR snapshot;
++    BOOL pull = FALSE, ret = TRUE;
++
++    user_lock();
++    if (foreign && handle == foreign_cursor) *copy = foreign_cursor_copy;
++    else
++    {
++        *old_copy = foreign_cursor_copy;
++        foreign_cursor = foreign ? handle : 0;
++        foreign_cursor_copy = 0;
++        pull = foreign && !is_failed_cursor( handle );
++    }
++    user_unlock();
++    if (!pull)
++    {
++        if (*copy) TRACE( "foreign cursor %p: reusing %p\n", handle, *copy );
++        else if (foreign) TRACE( "foreign cursor %p: no snapshot before, not pulling again\n", handle );
++        return TRUE;
++    }
++
++    snapshot = pull_foreign_cursor( handle );
++
++    user_lock();
++    if (!snapshot && !is_failed_cursor( handle ))
++        failed_cursors[failed_cursor_next++ % ARRAY_SIZE(failed_cursors)] = handle;
++    /* the cursor must still be the last notified, and no nested call may have resolved it */
++    if (foreign_cursor != handle || foreign_cursor_copy) ret = FALSE;
++    else foreign_cursor_copy = *copy = snapshot;
++    user_unlock();
++    if (!ret)
++    {
++        TRACE( "foreign cursor %p: superseded while pulling its snapshot\n", handle );
++        if (snapshot) free_icon_handle( snapshot );
++    }
++    return ret;
++}
++
+ BOOL process_wine_setcursor( HWND hwnd, HWND window, HCURSOR handle )
+ {
++    HCURSOR arrow, copy = 0, old_copy = 0;
++
+     TRACE( "hwnd %p, window %p, hcursor %p\n", hwnd, window, handle );
++
++    if (foreign_window_surface_enabled())
++    {
++        BOOL foreign = handle && is_foreign_cursor( handle );
++
++        if (!update_foreign_cursor( handle, foreign, &copy, &old_copy ))
++        {
++            if (old_copy) free_icon_handle( old_copy );
++            return TRUE;
++        }
++        if (copy) handle = copy;
++        /* no copy: fall back to the arrow */
++        else if (foreign && (arrow = get_foreign_arrow()))
++        {
++            TRACE( "foreign cursor %p: showing the arrow %p\n", handle, arrow );
++            handle = arrow;
++        }
++    }
+     user_driver->pSetCursor( window, handle );
++    if (old_copy)
++    {
++        TRACE( "releasing foreign cursor copy %p\n", old_copy );
++        free_icon_handle( old_copy );
++    }
+     return TRUE;
+ }
+ 
+diff --git a/dlls/win32u/dce.c b/dlls/win32u/dce.c
+index fcd5bc2..03f56f4 100644
+--- a/dlls/win32u/dce.c
++++ b/dlls/win32u/dce.c
+@@ -45,6 +45,8 @@ struct dce
+     UINT        flags;
+     LONG        count;         /* usage count; 0 or 1 for cache DCEs, always 1 for window DCEs,
+                                   always >= 1 for class DCEs */
++    struct window_surface *foreign_surface; /* Runeon: referenced per-DC surface, see
++                                               get_foreign_dc_surface(); protected by the USER lock */
+ };
+ 
+ static struct list dce_list = LIST_INIT(dce_list);
+@@ -827,8 +829,10 @@ static const struct window_surface_funcs shm_surface_funcs =
+     .destroy = shm_surface_destroy,
+ };
+ 
+-struct window_surface *create_shm_surface( HWND window, HWND parent, const RECT *visible_rect,
+-                                           struct window_surface *old_surface )
++/* Runeon: the section access granted to the parent's process is a parameter, so that the
++ * foreign window DC surface can let the receiver seed the section. */
++static struct window_surface *create_shm_surface_access( HWND window, HWND parent, const RECT *visible_rect,
++                                                         struct window_surface *old_surface, ACCESS_MASK access )
+ {
+     OBJECT_ATTRIBUTES attr = { .Length = sizeof(OBJECT_ATTRIBUTES) };
+     struct shm_window_surface *surface;
+@@ -906,7 +910,7 @@ struct window_surface *create_shm_surface( HWND window, HWND parent, const RECT
+     }
+ 
+     status = NtDuplicateObject( GetCurrentProcess(), mapping, parent_process,
+-                                &surface->section, FILE_MAP_READ, FALSE, 0 );
++                                &surface->section, access, FALSE, 0 );
+     NtClose( parent_process );
+     NtClose( mapping );
+     if (status)
+@@ -919,6 +923,12 @@ struct window_surface *create_shm_surface( HWND window, HWND parent, const RECT
+     return &surface->header;
+ }
+ 
++struct window_surface *create_shm_surface( HWND window, HWND parent, const RECT *visible_rect,
++                                           struct window_surface *old_surface )
++{
++    return create_shm_surface_access( window, parent, visible_rect, old_surface, FILE_MAP_READ );
++}
++
+ void process_surface_message( struct flush_shm_surface_params *params )
+ {
+     HANDLE mapping = LongToHandle( params->section );
+@@ -951,6 +961,153 @@ void process_surface_message( struct flush_shm_surface_params *params )
+ 
+ /* CX HACK 23950 - END */
+ 
++/* Runeon, opt-in through RUNEON_FOREIGN_WINDOW_SURFACE=1, which the caller sets in the
++ * process that draws and in the process that owns the top window.
++ *
++ * Supported path: a cache DC of a window client area whose surface top window belongs to
++ * another process, such as a GPU process drawing into a browser window hosted inside a third
++ * process. Without this the DC gets no surface and its output is lost; on Windows such a DC
++ * draws into the window. The DC gets a per-DC Hack 23950 shared-memory surface instead, seeded
++ * by the top window's process with the window's current pixels, and flushed to that process
++ * when the DC is released. DCs that already have a surface, window (non-client) DCs and owned
++ * or class DCs are unchanged.
++ *
++ * Deliberate limits (ponytail: correct pixels first, no cache until a cost is measured):
++ * - a new section, one seed round trip and one flush round trip for every GetDC/ReleaseDC
++ *   pair, each waiting up to 500 ms for the receiving thread; nothing is cached across DCs;
++ * - the flush writes back the dirty bounds, 8-pixel aligned, from the seeded copy, so pixels the
++ *   caller did not draw but another process changed between the seed and the flush are
++ *   reverted;
++ * - a flush that fails (receiver hung or gone, or USER lock held) is dropped with a WARN;
++ * - as for every Hack 23950 surface, the section handle stays open in the top window's process
++ *   if that window is destroyed before the surface is released. */
++
++/* also the switch of the foreign cursor handling in cursoricon.c */
++BOOL foreign_window_surface_enabled(void)
++{
++    static int enabled = -1;
++
++    if (enabled == -1)
++    {
++        const char *env = getenv( "RUNEON_FOREIGN_WINDOW_SURFACE" );
++        enabled = env && !strcmp( env, "1" );
++    }
++    return enabled;
++}
++
++/* Receiver side, in the process of the window's top window, where the window's DC draws into
++ * a local surface: copy the window's current client pixels into the sender's section. */
++BOOL seed_shm_surface( struct flush_shm_surface_params *params )
++{
++    HWND hwnd = LongToHandle( params->hwnd );
++    HBITMAP bitmap, old_bitmap;
++    HDC hdc, mem_dc;
++    BOOL ret = FALSE;
++
++    /* without the opt-in, answer as unseeded so the sender keeps the unpatched behaviour */
++    if (!foreign_window_surface_enabled()) return FALSE;
++    /* the header comes from another process: accept only the layout create_shm_surface_access()
++     * makes, a top-down 32 bpp DIB whose image size matches its dimensions */
++    if (params->info.bmiHeader.biBitCount != 32 || params->info.bmiHeader.biCompression != BI_RGB ||
++        params->info.bmiHeader.biWidth <= 0 || params->info.bmiHeader.biHeight >= 0 ||
++        (ULONGLONG)params->info.bmiHeader.biWidth * 4 * -(LONGLONG)params->info.bmiHeader.biHeight !=
++        params->info.bmiHeader.biSizeImage)
++        return FALSE;
++    TRACE( "seeding %p window surface\n", hwnd );
++
++    /* the section and its size come from another process; the DIB section maps only what
++     * the header describes and fails if the section is smaller */
++    if (!(bitmap = NtGdiCreateDIBSection( 0, LongToHandle( params->section ), 0, &params->info,
++                                          DIB_RGB_COLORS, 0, 0, 0, NULL )))
++        return FALSE;
++    if ((hdc = NtUserGetDCEx( hwnd, NULL, DCX_CLIPSIBLINGS )))
++    {
++        if ((mem_dc = NtGdiCreateCompatibleDC( 0 )))
++        {
++            old_bitmap = NtGdiSelectBitmap( mem_dc, bitmap );
++            ret = NtGdiBitBlt( mem_dc, 0, 0, params->info.bmiHeader.biWidth,
++                               abs( params->info.bmiHeader.biHeight ), hdc, 0, 0, SRCCOPY, 0, 0 );
++            NtGdiSelectBitmap( mem_dc, old_bitmap );
++            NtGdiDeleteObjectApp( mem_dc );
++        }
++        NtUserReleaseDC( hwnd, hdc );
++    }
++    NtGdiDeleteObjectApp( bitmap );
++    return ret;
++}
++
++/* Flush and release a per-DC surface the caller owns a reference to. Must be called without
++ * the USER lock. The surface is not in window_surfaces, so a failed flush is never retried:
++ * replaying the seeded copy later could revert newer pixels, and the drawing thread need not
++ * run a message loop. */
++static void flush_foreign_dc_surface( struct window_surface *surface )
++{
++    window_surface_flush( surface );
++    window_surface_lock( surface );
++    if (!IsRectEmpty( &surface->bounds ))
++        WARN( "dropping %s of foreign DC surface %p for %p\n", wine_dbgstr_rect( &surface->bounds ),
++              surface, surface->hwnd );
++    window_surface_unlock( surface );
++    window_surface_release( surface );
++}
++
++/* Return a referenced surface for the DC, keeping the DCE's own reference, or NULL to keep the
++ * unpatched behaviour. Called without the USER lock, from update_visible_region(). */
++static struct window_surface *get_foreign_dc_surface( struct dce *dce, HWND top_win, const RECT *win_rect )
++{
++    struct flush_shm_surface_params params;
++    struct window_surface *surface, *old;
++    RECT rect = *win_rect;
++
++    /* creating and seeding the surface sends a message */
++    if (user_lock_held()) return NULL;
++
++    OffsetRect( &rect, -rect.left, -rect.top );
++    user_lock();
++    surface = old = dce->foreign_surface;
++    if (surface && EqualRect( &surface->rect, &rect ) && get_shm_surface( surface )->parent == top_win)
++    {
++        window_surface_add_ref( surface );
++        old = NULL;
++    }
++    else
++    {
++        dce->foreign_surface = surface = NULL;
++    }
++    user_unlock();
++
++    if (surface) return surface;
++    /* flush the previous surface first, so that the new seed contains its pixels */
++    if (old) flush_foreign_dc_surface( old );
++
++    if (!(surface = create_shm_surface_access( dce->hwnd, top_win, win_rect, NULL,
++                                               FILE_MAP_READ | FILE_MAP_WRITE )))
++        return NULL;
++
++    params.section = HandleToLong( get_shm_surface( surface )->section );
++    params.hwnd = HandleToLong( dce->hwnd );
++    params.info = get_shm_surface( surface )->info;
++    params.bounds = surface->rect;
++    /* window_surface_create() fills the surface with white; never use it unseeded */
++    if (!send_message_timeout( top_win, WM_WINE_FLUSHSHMSURFACE, 1, (LPARAM)&params,
++                               SMTO_ABORTIFHUNG | SMTO_BLOCK, 500, FALSE ))
++    {
++        WARN( "seeding foreign DC surface for %p in %p failed\n", dce->hwnd, top_win );
++        window_surface_release( surface );
++        return NULL;
++    }
++
++    user_lock();
++    old = dce->foreign_surface;
++    dce->foreign_surface = surface;
++    window_surface_add_ref( surface );
++    user_unlock();
++
++    /* a DC is used by one thread at a time, so this only guards against misuse */
++    if (old) flush_foreign_dc_surface( old );
++    return surface;
++}
++
+ 
+ /*******************************************************************
+  *           register_window_surface
+@@ -1095,6 +1252,11 @@ static void update_visible_region( struct dce *dce )
+             if (surface) window_surface_add_ref( surface );
+             release_win_ptr( win );
+         }
++        /* Runeon: the per-DC surface covers exactly the client area */
++        else if (win == WND_OTHER_PROCESS && !(flags & DCX_WINDOW) && (dce->flags & DCX_CACHE) &&
++                 foreign_window_surface_enabled() &&
++                 (surface = get_foreign_dc_surface( dce, top_win, &win_rect )))
++            top_rect = win_rect;
+     }
+ 
+     if (surface)
+@@ -1129,6 +1291,9 @@ static void release_dce( struct dce *dce )
+ 
+     set_visible_region( dce->hdc, 0, &dummy_surface.rect, &dummy_surface.rect, &dummy_surface, 0, no_dpi );
+     user_driver->pReleaseDC( dce->hwnd, dce->hdc );
++    /* Runeon: a DC purged without ReleaseDC() loses its unflushed output */
++    if (dce->foreign_surface) window_surface_release( dce->foreign_surface );
++    dce->foreign_surface = NULL;
+ 
+     if (dce->clip_rgn) NtGdiDeleteObjectApp( dce->clip_rgn );
+     dce->clip_rgn = 0;
+@@ -1170,6 +1335,7 @@ BOOL delete_dce( struct dce *dce )
+     {
+         list_remove( &dce->entry );
+         if (dce->clip_rgn) NtGdiDeleteObjectApp( dce->clip_rgn );
++        if (dce->foreign_surface) window_surface_release( dce->foreign_surface );
+         free( dce );
+     }
+     user_unlock();
+@@ -1214,6 +1380,7 @@ static struct dce *alloc_dce(void)
+     dce->clip_rgn  = 0;
+     dce->flags     = 0;
+     dce->count     = 1;
++    dce->foreign_surface = NULL;
+ 
+     set_dc_dce( dce->hdc, dce );
+     return dce;
+@@ -1467,6 +1634,7 @@ void invalidate_dce( WND *win, const RECT *old_rect )
+ static INT release_dc( HWND hwnd, HDC hdc, BOOL end_paint )
+ {
+     struct list drawables = LIST_INIT( drawables );
++    struct window_surface *foreign_surface = NULL;
+     struct dce *dce;
+     BOOL ret = FALSE;
+ 
+@@ -1480,6 +1648,16 @@ static INT release_dc( HWND hwnd, HDC hdc, BOOL end_paint )
+         if (end_paint || (dce->flags & DCX_CACHE)) delete_clip_rgn( dce );
+         if (dce->flags & DCX_CACHE)
+         {
++            /* Runeon: take over the DCE's surface reference and detach the DC from
++             * the surface while the DC is still enabled, so that the flush below depends on
++             * neither the DCE nor the DC, which may be reused once the lock is dropped. A
++             * foreign window's visible region is recomputed on every GetDCEx(), so emptying
++             * the DCE loses nothing. */
++            if ((foreign_surface = dce->foreign_surface))
++            {
++                dce->foreign_surface = NULL;
++                release_dce( dce );
++            }
+             dce->count = 0;
+             set_dc_pixel_format_internal( hdc, 0, &drawables );
+             set_dce_flags( dce->hdc, DCHF_DISABLEDC );
+@@ -1488,6 +1666,8 @@ static INT release_dc( HWND hwnd, HDC hdc, BOOL end_paint )
+     }
+     user_unlock();
+ 
++    /* sending to the receiving process requires the USER lock to be released */
++    if (foreign_surface) flush_foreign_dc_surface( foreign_surface );
+     release_opengl_drawables( &drawables );
+     return ret;
+ }
+diff --git a/dlls/win32u/message.c b/dlls/win32u/message.c
+index 27d49f5..4f81ae3 100644
+--- a/dlls/win32u/message.c
++++ b/dlls/win32u/message.c
+@@ -919,6 +919,9 @@ static BOOL unpack_message( HWND hwnd, UINT message, WPARAM *wparam, LPARAM *lpa
+     case WM_WINE_FLUSHSHMSURFACE: /* CX HACK 23950 */
+         minsize = sizeof(struct flush_shm_surface_params);
+         break;
++    case WM_WINE_CURSORSNAPSHOT: /* Runeon: the request has no data, lparam receives the reply */
++        if (!get_buffer_space( buffer, sizeof(struct cursor_snapshot), buffer_size )) return FALSE;
++        break;
+     case CB_GETCOMBOBOXINFO:
+     {
+         COMBOBOXINFO cbi = { sizeof(COMBOBOXINFO) };
+@@ -1291,6 +1294,8 @@ static size_t pack_message( HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
+     case WM_WINE_FLUSHSHMSURFACE: /* CX HACK 23950 */
+         push_data( data, (struct flush_shm_surface_params *)lparam, sizeof(struct flush_shm_surface_params) );
+         return 0;
++    case WM_WINE_CURSORSNAPSHOT: /* Runeon */
++        return sizeof(struct cursor_snapshot);
+     case WM_NCPAINT:
+         if (wparam <= 1) return 0;
+         FIXME( "WM_NCPAINT hdc packing not supported yet\n" );
+@@ -1486,6 +1491,13 @@ static void pack_reply( HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam,
+     case WM_ASKCBFORMATNAME:
+         push_data( data, (WCHAR *)lparam, (lstrlenW((WCHAR *)lparam) + 1) * sizeof(WCHAR) );
+         break;
++    case WM_WINE_CURSORSNAPSHOT: /* Runeon */
++    {
++        const struct cursor_snapshot *snapshot = (const struct cursor_snapshot *)lparam;
++        UINT bits_size = min( snapshot->bits_size, sizeof(snapshot->bits) );
++        if (res) push_data( data, snapshot, FIELD_OFFSET( struct cursor_snapshot, bits[bits_size] ) );
++        break;
++    }
+     }
+ }
+ 
+@@ -1601,6 +1613,14 @@ static void unpack_reply( HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam,
+     case WM_MDIGETACTIVE:
+         if (lparam) memcpy( (BOOL *)lparam, buffer, min( sizeof(BOOL), size ));
+         break;
++    case WM_WINE_CURSORSNAPSHOT: /* Runeon */
++    {
++        struct cursor_snapshot *snapshot = (struct cursor_snapshot *)lparam;
++        size = min( sizeof(*snapshot), size );
++        memcpy( snapshot, buffer, size );
++        snapshot->data_size = size;
++        break;
++    }
+     case WM_NCCALCSIZE:
+         if (!wparam)
+             memcpy( (RECT *)lparam, buffer, min( sizeof(RECT), size ));
+@@ -2291,8 +2311,12 @@ static LRESULT handle_internal_message( HWND hwnd, UINT msg, WPARAM wparam, LPAR
+         return NtUserTrackMouseEvent( &info );
+     }
+     case WM_WINE_FLUSHSHMSURFACE: /* CX HACK 23950 */
++        /* Runeon: only the opt-in foreign window DC surface sends a non-zero wparam. */
++        if (wparam) return seed_shm_surface( (struct flush_shm_surface_params *)lparam );
+         process_surface_message( (struct flush_shm_surface_params *)lparam );
+         return 1;
++    case WM_WINE_CURSORSNAPSHOT: /* Runeon */
++        return get_cursor_snapshot( (HCURSOR)wparam, (struct cursor_snapshot *)lparam );
+     default:
+         if (msg >= WM_WINE_FIRST_DRIVER_MSG && msg <= WM_WINE_LAST_DRIVER_MSG)
+             return user_driver->pWindowMessage( hwnd, msg, wparam, lparam );
+diff --git a/dlls/win32u/win32u_private.h b/dlls/win32u/win32u_private.h
+index 036009e..64edc0d 100644
+--- a/dlls/win32u/win32u_private.h
++++ b/dlls/win32u/win32u_private.h
+@@ -38,6 +38,30 @@ extern void release_clipboard_owner( HWND hwnd );
+ 
+ /* cursoricon.c */
+ extern BOOL process_wine_setcursor( HWND hwnd, HWND window, HCURSOR handle );
++
++/* Runeon: static image of a cursor, copied to another process through
++ * WM_WINE_CURSORSNAPSHOT. The bits hold, in this order and in NtGdiGetBitmapBits() format,
++ * the 32 bpp colour bitmap and the 32 bpp alpha bitmap when present, and the 1 bpp mask
++ * (twice the height without a colour bitmap). 256x256 is the largest Windows cursor. */
++#define CURSOR_SNAPSHOT_MAX_SIZE  256
++#define CURSOR_SNAPSHOT_COLOR     0x1
++#define CURSOR_SNAPSHOT_ALPHA     0x2
++struct cursor_snapshot
++{
++    UINT  data_size;    /* bytes received, set by the receiving side's unpack_reply() */
++    UINT  flags;        /* CURSOR_SNAPSHOT_* */
++    UINT  width;
++    UINT  height;
++    INT   hotspot_x;
++    INT   hotspot_y;
++    UINT  res_id;       /* integer resource id, when module_len is not 0 */
++    UINT  module_len;   /* bytes of module */
++    WCHAR module[MAX_PATH];
++    UINT  bits_size;
++    BYTE  bits[2 * CURSOR_SNAPSHOT_MAX_SIZE * CURSOR_SNAPSHOT_MAX_SIZE * 4 +
++               CURSOR_SNAPSHOT_MAX_SIZE / 8 * 2 * CURSOR_SNAPSHOT_MAX_SIZE];
++};
++extern BOOL get_cursor_snapshot( HCURSOR handle, struct cursor_snapshot *snapshot );
+ extern HICON alloc_cursoricon_handle( BOOL is_icon );
+ extern ULONG_PTR get_icon_param( HICON handle );
+ extern ULONG_PTR set_icon_param( HICON handle, const struct free_icon_params *params );
+@@ -58,6 +82,8 @@ extern void register_window_surface( struct window_surface *old,
+ extern struct window_surface *create_shm_surface( HWND hwnd, HWND parent, const RECT *visible_rect,
+                                                   struct window_surface *old_surface );
+ extern void process_surface_message( struct flush_shm_surface_params *params );
++extern BOOL seed_shm_surface( struct flush_shm_surface_params *params );
++extern BOOL foreign_window_surface_enabled(void);
+ 
+ extern void window_surface_lock( struct window_surface *surface );
+ extern void window_surface_unlock( struct window_surface *surface );
+@@ -304,6 +330,7 @@ extern BOOL is_service_process(void);
+ 
+ /* window.c */
+ struct tagWND;
++extern BOOL get_user_handle_owner( HANDLE handle, unsigned short type, DWORD *pid, DWORD *tid );
+ extern BOOL client_to_screen( HWND hwnd, POINT *pt );
+ extern void destroy_thread_windows(void);
+ extern LRESULT destroy_window( HWND hwnd );
+diff --git a/dlls/win32u/window.c b/dlls/win32u/window.c
+index c1a9c23..fa778ae 100644
+--- a/dlls/win32u/window.c
++++ b/dlls/win32u/window.c
+@@ -257,6 +257,22 @@ static void set_user_handle_ptr( HANDLE handle, void *ptr )
+     InterlockedExchangePointer( &client_objects[index], ptr );
+ }
+ 
++/***********************************************************************
++ *           get_user_handle_owner
++ *
++ * Runeon: the process and thread that created a user object, which may be another
++ * process; used to ask the owner of a foreign cursor for a snapshot.
++ */
++BOOL get_user_handle_owner( HANDLE handle, unsigned short type, DWORD *pid, DWORD *tid )
++{
++    struct user_entry entry;
++
++    if (!get_user_entry( handle, type, &entry, &handle )) return FALSE;
++    *pid = entry.pid;
++    *tid = entry.tid;
++    return TRUE;
++}
++
+ /***********************************************************************
+  *           release_user_handle_ptr
+  */
+diff --git a/include/ntuser.h b/include/ntuser.h
+index 57e624f..3340ae8 100644
+--- a/include/ntuser.h
++++ b/include/ntuser.h
+@@ -654,6 +654,7 @@ enum wine_internal_message
+     WM_WINE_SWAPCHAIN_INVALIDATE,
+     WM_WINE_SETPIXELFORMAT,
+     WM_WINE_FLUSHSHMSURFACE, /* CX HACK 23950 */
++    WM_WINE_CURSORSNAPSHOT, /* Runeon */
+     WM_WINE_FIRST_DRIVER_MSG = 0x80001000,  /* range of messages reserved for the USER driver */
+     WM_WINE_CLIPCURSOR = 0x80001ff0, /* internal driver notification messages */
+     WM_WINE_SETCURSOR,

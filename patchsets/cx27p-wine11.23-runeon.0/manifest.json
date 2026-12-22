@@ -1290,6 +1290,38 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 49,
+      "path": "patches/runeon/0357-win32u-foreign-window-surface-and-cursor.patch",
+      "sha256": "6716ad01b20581ab2e6d58168c7c7673913ab65188923335029939ff57b42f88",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "win32u, opt-in through RUNEON_FOREIGN_WINDOW_SURFACE=1: what a process draws through a cache DC into a window hosted by another process reaches that window, through a CrossOver Hack 23950 shared-memory surface per DC, and a cursor set for such a window is shown from a checked copy, or as the arrow. For Chromium in a hosted WebView2 window. 0179, 0180 and 0181 in one patch, same code; one new internal window message, WM_WINE_CURSORSNAPSHOT, before the driver range. Without the opt-in nothing changes. No server, unix-call or export change; no architecture-specific code.",
+      "testStrategy": "On both builds: tests/foreign-dc-probe.c in fill, preserve and crossframe modes passes with the opt-in and loses the output without it; painteronly fails as without the patch. tests/foreign-cursor-probe.c with WINEDEBUG=+pid,+cursor gives the counts its header lists, with and without the opt-in. Not covered: DPI scaling, Retina coordinates, WebView2 itself.",
+      "verification": [
+        {
+          "path": "dlls/win32u/dce.c",
+          "contains": "/* Runeon, opt-in through RUNEON_FOREIGN_WINDOW_SURFACE=1, which the caller sets in the",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/win32u/message.c",
+          "contains": "if (wparam) return seed_shm_surface( (struct flush_shm_surface_params *)lparam );",
+          "occurrences": 1
+        },
+        {
+          "path": "include/ntuser.h",
+          "contains": "    WM_WINE_CURSORSNAPSHOT, /* Runeon */",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/win32u/cursoricon.c",
+          "contains": "static HCURSOR pull_foreign_cursor( HCURSOR handle )",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
