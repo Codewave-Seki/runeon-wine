@@ -2450,6 +2450,38 @@
           "occurrences": 2
         }
       ]
+    },
+    {
+      "order": 91,
+      "path": "patches/runeon/0401-ntdll-x64-unwind-stack-bounds.patch",
+      "sha256": "4065265eea0fcc1118802e310f9413764e33b672332a700bb7dbe8c71d27b0af",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll PE side, x86_64 and ARM64EC: the search for an exception handler ends when the return address of an x64 frame would be read at or above StackBase, instead of faulting in the unwinder without end, and names the dispatched exception after a collided unwind. Port of 0112, 0121 and 0155 in one patch, extended to ARM64EC. No opt-in, see MAINTENANCE.md. ABI-sensitive module (ntdll); no structure, export, unix-call or protocol change.",
+      "testStrategy": "tests/seh-dispatch-stack-bounds-check.py --collided compiles the x86_64 function of the patched source; scripts/integration-check.sh requires it. A standalone check, run by the maintainer and not carried here, raises an exception below a frame whose unwind data leaves Rsp at StackBase-8, -4, +8 and +256: x64 programs on both builds end with the exception that was raised. Without the patch both loop on access violations inside the unwinder at -4, +8 and +256. A collided unwind was not run on ARM64EC.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/signal_x86_64.c",
+          "contains": "static inline BOOL is_valid_unwind_rsp( ULONG64 rsp )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "static inline BOOL is_valid_unwind_rsp( const CONTEXT *context )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/signal_x86_64.c",
+          "contains": "static void dump_collided_exception( const EXCEPTION_RECORD *rec )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "static void dump_collided_exception( const EXCEPTION_RECORD *rec )",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
