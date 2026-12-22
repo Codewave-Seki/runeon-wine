@@ -66,3 +66,4 @@ patches/runeon/0372-complete-carried-upstream-fixes.patch
 patches/runeon/0373-dsound-sse-float-math.patch
 patches/runeon/0376-msync-server-registrations.patch
 patches/runeon/0377-msync-wait-and-wake.patch
+patches/runeon/0378-ntdll-msync-keep-alert-index-open.patch

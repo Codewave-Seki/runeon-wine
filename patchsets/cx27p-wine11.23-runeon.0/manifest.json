@@ -1833,6 +1833,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 69,
+      "path": "patches/runeon/0378-ntdll-msync-keep-alert-index-open.patch",
+      "sha256": "dde3780ad4d20e2b60617c440b10105c7d33f77d19b506220e1fb73fd6efe2cd",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/AsherJN/recall",
+        "commit": "a436e4cd4fac44693b4d699acc030d17eec6f36e",
+        "author": "AsherJN",
+        "note": "Adapted from the pthread_exit_wrapper hunk of patches/wine-ntdll-syscall-log.patch."
+      },
+      "summary": "ntdll Unix side: under msync thread exit no longer closes the thread's alert index as if it were a file descriptor, which closed an unrelated file, pipe or socket of the process. Port of 0150. Without WINEMSYNC nothing changes. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "tests/msync-alert-fd-probe.c with WINEMSYNC=1 on both builds, x64 and x86: no failed read of 6000 open files after 400 threads. Without the patch 398 reads fail on the arm64 build.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/thread.c",
+          "contains": "    if (!do_msync()) close( data->alert_fd );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

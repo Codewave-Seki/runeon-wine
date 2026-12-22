@@ -38,11 +38,15 @@ static BOOL read_one(HANDLE file)
 
 int main(void)
 {
-    static HANDLE files[FILES];
+    static HANDLE files[FILES], spare[THREADS];
     char dir[MAX_PATH], path[MAX_PATH + 32];
     DWORD written, failed = 0, opened = 0, i;
 
     never_event = CreateEventA(NULL, TRUE, FALSE, NULL);
+    /* Every open file has an entry in the shared table on a Wine 11.23 base, so
+     * free some entries below them: the threads' numbers have to be ones the
+     * files' descriptors use too. */
+    for (i = 0; i < THREADS; i++) spare[i] = CreateEventA(NULL, TRUE, FALSE, NULL);
     GetTempPathA(sizeof(dir), dir);
     for (i = 0; i < FILES; i++)
     {
@@ -54,6 +58,8 @@ int main(void)
         read_one(files[i]);
         opened++;
     }
+
+    for (i = THREADS; i--;) CloseHandle(spare[i]); /* the server continues from the last one */
 
     /* Without these pauses the failure did not show in local runs. */
     Sleep(8000);

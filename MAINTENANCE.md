@@ -194,6 +194,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0371` (`cx27-arm64`) | `0110` on this base: maps the characters Windows draws with Segoe UI Emoji to that family in the dwrite system fallback. | Fallback table entries, plus: when a mapping has no usable font, only the run sharing that mapping is reported. Without a Segoe UI Emoji font, every character resolves as before. |
 | `0372` (`cx27-arm64`) | The parts of `0079`, `0087`, `0145`, `0167` and `0187` that corrected upstream commits this base contains: a lock kept, memory freed twice or used after it was freed, an unchecked size, a NULL value and an audio stream that failed. Nothing identifies a process, so there is nothing to opt in to. | Error paths and invalid input of windowscodecs, ieframe, winhttp, ntdll, winecoreaudio, wbemprox and dbghelp. Valid input behaves as before; a stream whose channel mask does not describe every channel plays without the mixer. |
 | `0373` (`cx27-arm64`) | `0120` on this base: dsound does scalar floating point math with SSE, because Rosetta runs x87 code too slowly for the mixer. | The i386 dsound of the x86_64 build only; it mixes in single precision like the x64 build. The arm64 build is unchanged. |
+| `0378` (`cx27-arm64`) | `0150` on this base: under msync, thread exit closed the thread's alert index as if it were a file descriptor, closing an unrelated file, pipe or socket of the process. | Only with `WINEMSYNC`; without it thread exit is unchanged. |
 
 ## The cx27-arm64 branch
 
