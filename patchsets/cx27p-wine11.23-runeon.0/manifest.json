@@ -890,6 +890,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 33,
+      "path": "patches/runeon/0346-win32u-standard-display-mode.patch",
+      "sha256": "9eac2b5e4c63c84f43aa2a73d28b4ac4b0ae6839f4c06d78bfb4d9a5c76a9096",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "win32u (sysparams.c, class.c): with the opt-in policy StandardDisplayMode, by image path or under AppDefaults, a process that emulates mode changes switches at start to the largest 16:10 mode (else 16:9) that fits the host mode, for programs that fail on sizes such as 1512x982. Explorer restores the mode when the process exits. Port of 0149 and the win32u part of 0221, code unchanged. Off by default. No structure, export, unix-call or protocol change; no process matching in Wine.",
+      "testStrategy": "On both builds, a 1512x982 display, x64 programs with EmulateModeset: the policy by name and by path gives 1512x945, and the next program sees 1512x982 again; the policy without EmulateModeset changes nothing.",
+      "verification": [
+        {
+          "path": "dlls/win32u/class.c",
+          "contains": "    apply_standard_display_mode();",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/win32u/sysparams.c",
+          "contains": "    TRACE( RUNEON_APP_POLICY_PATHS_PROTOCOL \": StandardDisplayMode %d",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

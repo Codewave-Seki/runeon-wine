@@ -1,0 +1,203 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] win32u: Optionally start in a standard display mode (0149, 0221 port).
+
+Some programs look the desktop size up in a table of common PC resolutions
+and fail when it is missing. A scaled Mac display reports sizes no Windows
+display has, such as 1512x982.
+
+With the opt-in policy StandardDisplayMode the process switches the
+emulated display mode, once it has a desktop, to the largest 16:10 mode in
+the mode list that fits the host mode (16:9 when no 16:10 mode does), with
+CDS_FULLSCREEN and without CDS_UPDATEREGISTRY, as a fullscreen program does
+under EmulateModeset. Explorer puts the registry mode back when the process
+exits, however it ends. The image path table decides first, else
+HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon\StandardDisplayMode, a
+DWORD that is not zero.
+
+It runs only when this process emulates mode changes, outside a virtual
+desktop, and while the current mode is the host mode or the one this policy
+chose, so with EmulateModeset set for the whole prefix the host mode is
+left alone. A second opted-in process takes the restore over. While such a
+process runs, the whole session sees the emulated mode, as with any
+fullscreen program.
+
+Port to the CrossOver Preview 20261211 base: the code is unchanged, only
+the anchors moved; emulate_modeset is no longer static there. The string
+runeon-app-policy-paths-1 is in win32u from here on.
+
+Originals: 0149 and the win32u part of 0221, Runeon contributors,
+LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/win32u/class.c b/dlls/win32u/class.c
+index 3ebef66..3b6f58a 100644
+--- a/dlls/win32u/class.c
++++ b/dlls/win32u/class.c
+@@ -329,6 +329,7 @@ static void init_user(void)
+     sysparams_init();
+     winstation_init();
+     register_desktop_class();
++    apply_standard_display_mode();
+ }
+ 
+ /***********************************************************************
+diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
+index d3fb68c..1434a1e 100644
+--- a/dlls/win32u/sysparams.c
++++ b/dlls/win32u/sysparams.c
+@@ -35,6 +35,7 @@
+ #include "d3dkmdt.h"
+ #include "wine/wingdi16.h"
+ #include "wine/server.h"
++#include "wine/runeon_app_policy.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(system);
+ 
+@@ -166,6 +167,8 @@ static UINT64 monitor_update_serial;
+ static pthread_mutex_t display_lock = PTHREAD_MUTEX_INITIALIZER;
+ 
+ BOOL emulate_modeset = FALSE;
++/* Runeon: opt-in per program, see apply_standard_display_mode */
++static BOOL standard_display_mode;
+ BOOL decorated_mode = TRUE;
+ BOOL use_egl = TRUE;
+ UINT64 thunk_lock_callback = 0;
+@@ -4581,6 +4584,79 @@ LONG WINAPI NtUserChangeDisplaySettings( UNICODE_STRING *devname, DEVMODEW *devm
+     return ret;
+ }
+ 
++/* Runeon: some games look the desktop size up in a table of common PC resolutions and fail
++ * on a scaled Mac size such as 1512x982, which no Windows display reports. When the process
++ * opted in, switch the emulated mode to the largest 16:10 mode that fits the screen (16:9
++ * when none does), exactly as a fullscreen game would; explorer restores the previous mode
++ * when this process exits. It only runs when this process emulates mode changes, outside a
++ * virtual desktop, and while nobody else changed the mode, so with EmulateModeset set for
++ * the whole prefix the host mode is left alone.
++ */
++void apply_standard_display_mode(void)
++{
++    DEVMODEW current = {.dmSize = sizeof(DEVMODEW)}, target = {.dmSize = sizeof(DEVMODEW)};
++    const DEVMODEW *mode;
++    struct source *source;
++    BOOL found = FALSE, owned;
++    UINT pass;
++    LONG ret;
++
++    if (!standard_display_mode) return;
++    if (!emulate_modeset)
++    {
++        WARN( "StandardDisplayMode needs emulated mode changes, ignoring.\n" );
++        return;
++    }
++    if (!(source = find_source( NULL ))) return;
++    /* only reliable once find_source() has loaded the driver and started explorer */
++    if (is_virtual_desktop())
++    {
++        WARN( "StandardDisplayMode does not apply inside a virtual desktop, ignoring.\n" );
++        source_release( source );
++        return;
++    }
++    source_get_current_settings( source, &current );
++
++    for (pass = 0; pass < 2 && !found; pass++)
++    {
++        for (mode = source->modes; mode && mode->dmSize; mode = NEXT_DEVMODEW(mode))
++        {
++            UINT width = mode->dmPelsWidth, height = mode->dmPelsHeight;
++
++            if (width > source->physical.dmPelsWidth || height > source->physical.dmPelsHeight) continue;
++            if (mode->dmBitsPerPel != current.dmBitsPerPel) continue;
++            if (pass == 0 ? width * 10 != height * 16 : width * 9 != height * 16) continue;
++            if (found && width * height < target.dmPelsWidth * target.dmPelsHeight) continue;
++            if (found && width * height == target.dmPelsWidth * target.dmPelsHeight &&
++                mode->dmDisplayFrequency != current.dmDisplayFrequency) continue;
++            target = *mode;
++            found = TRUE;
++        }
++    }
++
++    /* Another opted-in process (a launcher stub of the same game) may have switched already;
++     * switching again hands the restore over to this process. */
++    owned = (current.dmPelsWidth == source->physical.dmPelsWidth &&
++             current.dmPelsHeight == source->physical.dmPelsHeight) ||
++            (found && current.dmPelsWidth == target.dmPelsWidth &&
++             current.dmPelsHeight == target.dmPelsHeight);
++    if (found && target.dmPelsWidth == source->physical.dmPelsWidth &&
++        target.dmPelsHeight == source->physical.dmPelsHeight)
++        found = FALSE; /* the screen already has a standard size */
++    source_release( source );
++
++    if (!found || !owned)
++    {
++        TRACE( "keeping %ux%u (found %d, owned %d)\n", current.dmPelsWidth, current.dmPelsHeight, found, owned );
++        return;
++    }
++
++    target.dmFields = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
++    ret = NtUserChangeDisplaySettings( NULL, &target, NULL, CDS_FULLSCREEN, NULL );
++    TRACE( "standard display mode %ux%u@%u for this process, result %d\n", target.dmPelsWidth,
++          target.dmPelsHeight, target.dmDisplayFrequency, ret );
++}
++
+ static BOOL source_enum_display_settings( const struct source *source, UINT index, DEVMODEW *devmode, UINT flags )
+ {
+     DEVMODEW current_mode = {.dmSize = sizeof(DEVMODEW)};
+@@ -6016,6 +6092,12 @@ void sysparams_init(void)
+ 
+     static const WCHAR oneW[] = {'1',0};
+     static const WCHAR x11driverW[] = {'\\','X','1','1',' ','D','r','i','v','e','r',0};
++    static const WCHAR runeonW[] = {'\\','R','u','n','e','o','n',0};
++    static const WCHAR standard_display_modeW[] =
++        {'S','t','a','n','d','a','r','d','D','i','s','p','l','a','y','M','o','d','e',0};
++    char runeon_buf[offsetof(KEY_VALUE_PARTIAL_INFORMATION, Data[sizeof(DWORD)])];
++    HKEY runeonkey;
++    int runeon_path = -1;
+ 
+     pthread_mutexattr_init( &attr );
+     pthread_mutexattr_settype( &attr, PTHREAD_MUTEX_RECURSIVE );
+@@ -6076,6 +6158,16 @@ void sysparams_init(void)
+ 
+     /* open the app-specific key */
+ 
++    /* Runeon: an entry in the image path table decides, see wine/runeon_app_policy.h */
++    if ((runeonkey = reg_open_hkcu_key( RUNEON_APP_POLICY_PATHS_KEY )))
++    {
++        runeon_path = runeon_app_policy_paths_query( runeonkey,
++                &RtlGetCurrentPeb()->ProcessParameters->ImagePathName, standard_display_modeW );
++        NtClose( runeonkey );
++    }
++    TRACE( RUNEON_APP_POLICY_PATHS_PROTOCOL ": StandardDisplayMode %d\n", runeon_path );
++    if (runeon_path >= 0) standard_display_mode = runeon_path;
++
+     appname = RtlGetCurrentPeb()->ProcessParameters->ImagePathName.Buffer;
+     if ((p = wcsrchr( appname, '/' ))) appname = p + 1;
+     if ((p = wcsrchr( appname, '\\' ))) appname = p + 1;
+@@ -6098,6 +6190,17 @@ void sysparams_init(void)
+         {
+             memcpy( appname + i, x11driverW, sizeof(x11driverW) );
+             appkey = reg_open_key( tmpkey, appname, lstrlenW( appname ) * sizeof(WCHAR) );
++
++            /* @@ Wine registry key: HKCU\Software\Wine\AppDefaults\app.exe\Runeon */
++            memcpy( appname + i, runeonW, sizeof(runeonW) );
++            if (runeon_path < 0 && (runeonkey = reg_open_key( tmpkey, appname, lstrlenW( appname ) * sizeof(WCHAR) )))
++            {
++                KEY_VALUE_PARTIAL_INFORMATION *info = (void *)runeon_buf;
++                if (query_reg_ascii_value( runeonkey, "StandardDisplayMode", info, sizeof(runeon_buf) ) &&
++                    info->Type == REG_DWORD && info->DataLength == sizeof(DWORD))
++                    standard_display_mode = !!*(DWORD *)info->Data;
++                NtClose( runeonkey );
++            }
+             NtClose( tmpkey );
+         }
+     }
+diff --git a/dlls/win32u/win32u_private.h b/dlls/win32u/win32u_private.h
+index c925af3..5057615 100644
+--- a/dlls/win32u/win32u_private.h
++++ b/dlls/win32u/win32u_private.h
+@@ -372,6 +372,7 @@ extern void shared_session_init(void);
+ extern void gdi_init(void);
+ extern void winstation_init(void);
+ extern void sysparams_init(void);
++extern void apply_standard_display_mode(void);
+ extern int muldiv( int a, int b, int c );
+ 
+ extern HKEY reg_create_key( HKEY root, const WCHAR *name, ULONG name_len,
