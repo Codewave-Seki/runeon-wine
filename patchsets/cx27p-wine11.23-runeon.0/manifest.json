@@ -929,6 +929,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 35,
+      "path": "patches/runeon/0347-ntdll-d3dmetal-adapter-identity.patch",
+      "sha256": "2230dfa29ba66b2594faf945b43cffe6c02ab5970d33d5998ce4eba1eb9e7e74",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll Unix side (unix/env.c, unix/loader.c): with the opt-in policy D3DMetalReportNVIDIA a process sets D3DM_VENDOR_ID, D3DM_DEVICE_ID and D3DM_DEVICE_DESCRIPTION to a fixed NVIDIA adapter before any Windows code runs, unless the caller set one of them, and logs one RUNEON_D3DMETAL_ADAPTER line. Every process drops variables a parent's policy set. Port of 0169, moved out of unix/signal_x86_64.c; the same condition on arm64 and x86_64. Needs 0340. No structure, export, unix-call or protocol change; no process matching in Wine.",
+      "testStrategy": "On both builds, x64 programs: one log line with the fixed values when the policy is on by name or by path, none when it is off, and the caller's own D3DM_VENDOR_ID is kept without mixing. That a child does not inherit the variables is reviewed, not measured. What D3DMetal reports with them on this base, above all on arm64, is not yet tested.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/env.c",
+          "contains": "    FIXME_(seh)( \"RUNEON_D3DMETAL_ADAPTER vendor=%s device=%s",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/loader.c",
+          "contains": "    d3dmetal_adapter_policy();",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
