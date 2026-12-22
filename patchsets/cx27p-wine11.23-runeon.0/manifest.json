@@ -1398,6 +1398,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 53,
+      "path": "patches/runeon/0335-ntdll-arm64ec-unwind-from-corrected-context.patch",
+      "sha256": "446f545d5b76b67fbe66fa48876e0c92a6d017a14275b16c6850432d5985e180",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "ARM64EC ntdll (signal_arm64ec.c): KiUserExceptionDispatcher() unwound an x64 exception from the ARM64 context of the fault. An emulator that corrects only the x64 context, Apple's CrossArchitecture, left the address in its translated code there: unwind info was not found and the caller's nonvolatile registers were lost after __except. When the two program counters differ, the ARM64 context is made from the x64 one. The first access to a guard page, which CrossArchitecture reports as an access violation, keeps its exception code. With FEX the contexts agree. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll).",
+      "testStrategy": "On native arm64, an x64 program that catches 1000 exceptions with __except in a caller that keeps values in nonvolatile registers, for a null store, ud2, int3, a division by zero, a guard page and RaiseException(), and 20000 vectored continuations. With CrossArchitecture and without this patch the registers are lost 1000 of 1000 times in the first five and the guard page has the wrong code; with it, and with FEX with and without it, everything is right.",
+      "provenance": {
+        "repository": "https://github.com/metalsharp/MetalSharp-Wine",
+        "commit": "5dbad4ca0b3ec3d80a1f044dca37af1423aa0fad",
+        "author": "Avery Felts",
+        "note": "dlls/ntdll/signal_arm64ec.c (LGPL-2.1-or-later), adapted to the context types of this base."
+      },
+      "verification": [
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "    if (arm_ctx->Pc != context->c.Pc)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "if (code == STATUS_GUARD_PAGE_VIOLATION && rec->ExceptionCode == STATUS_ACCESS_VIOLATION) rec->ExceptionCode = code;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

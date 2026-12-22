@@ -1,0 +1,51 @@
+From: Avery Felts <averyfelts@aol.com>
+Subject: [PATCH] ntdll: Unwind an x64 exception from the context the emulator corrected.
+
+KiUserExceptionDispatcher() hands the unwinder the ARM64 context of the
+fault, through .seh_context, and lets the emulator correct the x64
+context made from it. FEX corrects both. Apple's CrossArchitecture
+corrects only the x64 one, so unwinding started at an address inside
+its translated code: the function's unwind info was not found, and
+after __except the nonvolatile registers of the caller had wrong
+values. When the two disagree about the program counter, make the ARM64
+context from the x64 one.
+
+CrossArchitecture also turns the first access to a guard page, which
+the kernel has made an ordinary page by then, into an access violation.
+Keep the exception code.
+
+From MetalSharp-Wine commit 5dbad4ca0b (Avery Felts, LGPL-2.1-or-later),
+adapted to this base.
+
+ARM64EC only (signal_arm64ec.c). With FEX the contexts agree and nothing
+changes. No structure, export, unix-call or wineserver protocol change;
+no process is matched.
+
+---
+--- a/dlls/ntdll/signal_arm64ec.c
++++ b/dlls/ntdll/signal_arm64ec.c
+@@ -1442,9 +1442,23 @@
+ 
+ static void * __attribute__((used)) prepare_exception_arm64ec( EXCEPTION_RECORD *rec, struct xcontext *context, ARM64_NT_CONTEXT *arm_ctx )
+ {
+-    if (rec->ExceptionCode == STATUS_EMULATION_SYSCALL) dispatch_syscall( arm_ctx );
++    NTSTATUS code = rec->ExceptionCode;
++
++    if (code == STATUS_EMULATION_SYSCALL) dispatch_syscall( arm_ctx );
+     init_xcontext( context, arm_ctx );
+     if (pResetToConsistentState) pResetToConsistentState( rec, &context->c.AMD64_Context, arm_ctx );
++    /* CrossArchitecture makes an access violation of the first access to a guard page, which is no guard page anymore */
++    if (code == STATUS_GUARD_PAGE_VIOLATION && rec->ExceptionCode == STATUS_ACCESS_VIOLATION) rec->ExceptionCode = code;
++    /* The unwinder goes on from arm_ctx, through .seh_context. An emulator that only puts the x64 context right
++     * (Apple's CrossArchitecture) leaves it with the address in its translated code, where unwinding gets lost: the
++     * function's unwind info was not found and its caller's nonvolatile registers not restored. */
++    if (arm_ctx->Pc != context->c.Pc)
++    {
++        ULONG flags = arm_ctx->ContextFlags;
++
++        context_x64_to_arm( arm_ctx, &context->c );
++        arm_ctx->ContextFlags = flags;
++    }
+     /* call x64 dispatcher if the thunk or the function pointer was modified */
+     if (pWow64PrepareForException || memcmp( KiUserExceptionDispatcher_thunk, KiUserExceptionDispatcher_orig,
+                                              sizeof(KiUserExceptionDispatcher_orig) ))
