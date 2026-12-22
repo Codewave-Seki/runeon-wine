@@ -2184,6 +2184,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 82,
+      "path": "patches/runeon/0124-ntdll-macos-commit-charge-footprint.patch",
+      "sha256": "0ef4c961b5bf16326b1eb55018205d5f499a6cbc5cfd985d204a131294e315bb",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/gauthierpiarrette/highball-engine",
+        "commit": "500a0a7f1846900dfc576aebba3aa609420de846",
+        "author": "Gauthier Piarrette",
+        "note": "Adapted downstream fix (patch 0018), code unchanged; not a WineHQ release backport."
+      },
+      "summary": "On macOS, fill_vm_counters() reports the task's phys_footprint as PagefileUsage (and so PrivateUsage) instead of the Mach virtual_size, which is address space: a 9 MB program under Rosetta read about 42 GB. PeakPagefileUsage is the kernel's footprint high-water mark (ledger_phys_footprint_peak, TASK_VM_INFO rev3) and at least the current value, or the current value with an older answer. This matches the private commit charge Windows reports and the RssAnon + VmSwap sum of the Linux branch; the footprint approximates it. VirtualSize and the working set are unchanged; without TASK_VM_INFO, on failure or with an answer older than rev1 the old values stay. Not opt-in: it corrects a counter Windows defines, and nothing else changes.",
+      "testStrategy": "tests/commit-charge-probe.c on both builds: a program that touches 256 MB reports 7 MB before, 263 MB with it and 7 MB after freeing it; without the patch it reports about 505,000 MB of address space.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/process.c",
+          "contains": "pvmi->PagefileUsage = vm_info.phys_footprint;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/process.c",
+          "contains": "pvmi->PeakPagefileUsage = vm_info.ledger_phys_footprint_peak;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
