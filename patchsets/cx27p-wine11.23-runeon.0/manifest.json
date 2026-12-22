@@ -609,13 +609,35 @@
     },
     {
       "order": 24,
-      "path": "patches/runeon/0330-ntdll-write-caller-buffers-outside-virtual-lock.patch",
-      "sha256": "536e12afdd8767e0176175963ea60d86f69a0d561b5d1e2971be3d48dd67d65b",
+      "path": "patches/runeon/0332-ntdll-keep-other-threads-signal-masks-after-fault.patch",
+      "sha256": "b72326de015c1a4ac9c77b14a2e1b3ec956c838503fa8c564d4e6ea460da28dd",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
-      "summary": "ntdll Unix side (unix/virtual.c, unix/signal_arm64.c, unix/signal_x86_64.c), all architectures: NtQueryVirtualMemory() (basic, region and working set information), NtMapViewOfSection(), NtMapViewOfSectionEx() and NtFlushVirtualMemory() stored results in the caller's memory while they held virtual_mutex with signals blocked. A fault on that store ends the system call, and the lock and the signal mask were not given back: other threads hung, and on arm64 the caller crashed. The results are now stored after the lock is released; NtGetWriteWatch() catches the fault. A fault under __TRY now leaves through _longjmp(): on macOS longjmp() restores the signal mask with sigprocmask(), which sets it for every thread, so other threads could no longer be suspended, and on arm64 one lost its TEB register. This applies to every __TRY in the Unix libraries. A program's own read-only page is enough to get there, no emulator is needed. On a native arm64 host the calls still return STATUS_ACCESS_VIOLATION for a page an emulator keeps read-only, where Windows succeeds; that needs work in Wine and the emulator together and is not part of this patch. Status values, returned lengths and written fields are unchanged, except that the padding of MEMORY_BASIC_INFORMATION is zero, a short MemoryRegionInformation buffer is no longer written past its end for a reserved area, and the order in which NtFlushVirtualMemory() and NtGetWriteWatch() read and write their arguments. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll).",
-      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on native arm64 and on x86_64 under Rosetta, Developer ID signed, fresh prefixes, x64 and x86 programs. Output on a normal page, a PAGE_EXECUTE_READWRITE page whose code just ran, the same while another thread keeps running it for 3 seconds, and pages made PAGE_READONLY and PAGE_EXECUTE_READ. After the calls another thread suspends the caller, suspends a thread that only waits, allocates memory and ends, the code on the page still runs and the program exits by returning from main(). Without this patch x64 programs hang after the calls with a read-only page, and on arm64 crash after those with a page that ran code. With longjmp() the waiting thread can't be suspended after NtGetWriteWatch() with a read-only page; a native program shows longjmp() changing the mask of another thread. The write watch part for hosts with kernel write watches and the working set part for FreeBSD are only reviewed.",
+      "summary": "ntdll Unix side (unix/signal_arm64.c, unix/signal_x86_64.c): a fault caught by __TRY in a system call continued at longjmp(). On macOS that restores the saved signal mask with sigprocmask(), which sets it for every thread of the process. After a fault with signals blocked, other threads could not be suspended any more and the process ignored SIGALRM; after one with signals unblocked, threads that had blocked them were open to them; on arm64 another thread also lost its TEB register and crashed. ReadFile() into a page that can't be written is enough. The handler now continues at _longjmp(), which leaves the mask alone, as longjmp() does on Linux; the return from the handler has set the mask of the faulting thread already. Applies to every __TRY in the Unix libraries. Two lines, no opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll).",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. A native program, arm64 and x86_64 under Rosetta, reads another thread's mask after a jump out of a SIGSEGV handler: longjmp() sets or clears it, _longjmp() does not, and a second fault still finds the signal stack. On both builds, x64 and x86 programs: after a fault caught in GetWriteWatch() or a registry read, a thread that only waits can be suspended; with longjmp() it can't. On arm64 a program that reads from a pipe into a page whose code another thread runs crashed or hung without the patch and ends by itself with it. Not tested on Linux, where longjmp() and _longjmp() are the same for this.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/signal_arm64.c",
+          "contains": "(ULONG_PTR)_longjmp;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/signal_x86_64.c",
+          "contains": "(ULONG_PTR)_longjmp;",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 25,
+      "path": "patches/runeon/0330-ntdll-write-caller-buffers-outside-virtual-lock.patch",
+      "sha256": "fb5b6b4f82433833f0fda17fad51e591eadc08a45f90ab7177ffb3aa3e4a8d84",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll Unix side (unix/virtual.c), all architectures: NtQueryVirtualMemory() (basic, region and working set information), NtMapViewOfSection(), NtMapViewOfSectionEx() and NtFlushVirtualMemory() stored results in the caller's memory while they held virtual_mutex with signals blocked. A fault on that store ends the system call, and the lock and the signal mask were not given back: other threads hung, and on arm64 the caller crashed. The results are now stored after the lock is released; NtGetWriteWatch() catches the fault. A program's own read-only page is enough to get there, no emulator is needed. On a native arm64 host the calls still return STATUS_ACCESS_VIOLATION for a page an emulator keeps read-only, where Windows succeeds; that needs work in Wine and the emulator together and is not part of this patch. Status values, returned lengths and written fields are unchanged, except that the padding of MEMORY_BASIC_INFORMATION is zero, a short MemoryRegionInformation buffer is no longer written past its end for a reserved area, and the order in which NtFlushVirtualMemory() and NtGetWriteWatch() read and write their arguments. Needs 0332. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll).",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on native arm64 and on x86_64 under Rosetta, Developer ID signed, fresh prefixes, x64 and x86 programs. Output on a normal page, a PAGE_EXECUTE_READWRITE page whose code just ran, the same while another thread keeps running it for 3 seconds, and pages made PAGE_READONLY and PAGE_EXECUTE_READ. After the calls another thread suspends the caller, suspends a thread that only waits, allocates memory and ends, the code on the page still runs and the program exits by returning from main(). Without this patch x64 programs hang after the calls with a read-only page, and on arm64 crash after those with a page that ran code. The write watch part for hosts with kernel write watches and the working set part for FreeBSD are only reviewed.",
       "verification": [
         {
           "path": "dlls/ntdll/unix/virtual.c",
@@ -641,27 +663,17 @@
           "path": "dlls/ntdll/unix/virtual.c",
           "contains": "        __TRY  /* a fault on the caller's buffers must not end the system call with the lock held */",
           "occurrences": 1
-        },
-        {
-          "path": "dlls/ntdll/unix/signal_arm64.c",
-          "contains": "(ULONG_PTR)_longjmp;",
-          "occurrences": 1
-        },
-        {
-          "path": "dlls/ntdll/unix/signal_x86_64.c",
-          "contains": "(ULONG_PTR)_longjmp;",
-          "occurrences": 1
         }
       ]
     },
     {
-      "order": 25,
+      "order": 26,
       "path": "patches/runeon/0331-ntdll-server-reply-into-unwritable-buffer.patch",
-      "sha256": "3fee470f1abd96403ebfe6b0f67c4071295699de12be6459f83a71e0b789bd52",
+      "sha256": "d2008cc47a75c6f34d246a43ac233ee53f8f1b0c1dc97d144770dda3afec0319",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
-      "summary": "ntdll Unix side (unix/server.c), all architectures: the data of a wineserver reply was read from the pipe straight into the caller's buffer, and a page that is read-only on the host ended the thread (\"wine client error: read: Bad address\"), at the end of an asynchronous pipe read with virtual_mutex held. This happened for memory with write watch, for pages the program made read-only and for pages whose code ran under Rosetta or an emulator. The data is now read into a local buffer and copied; when the copy faults, the rest of the reply is read and dropped, so the next reply starts where it should, and the call returns STATUS_ACCESS_VIOLATION. read() is not tried again, because on a pipe it can take data out before it fails. The number of reads depends only on the size of the reply. Write watch and pages that ran code under Rosetta now work; on a native arm64 host a page an emulator keeps read-only gives STATUS_ACCESS_VIOLATION, where Windows succeeds, which is not part of this patch. What the request did in the server stays done, as before. Needs the _longjmp() change of 0330. No opt-in, see MAINTENANCE.md. No wineserver protocol, structure, export or unix-call change; no process matching. ABI-sensitive module (ntdll).",
+      "summary": "ntdll Unix side (unix/server.c), all architectures: the data of a wineserver reply was read from the pipe straight into the caller's buffer, and a page that is read-only on the host ended the thread (\"wine client error: read: Bad address\"), at the end of an asynchronous pipe read with virtual_mutex held. This happened for memory with write watch, for pages the program made read-only and for pages whose code ran under Rosetta or an emulator. The data is now read into a local buffer and copied; when the copy faults, the rest of the reply is read and dropped, so the next reply starts where it should, and the call returns STATUS_ACCESS_VIOLATION. read() is not tried again, because on a pipe it can take data out before it fails. The number of reads depends only on the size of the reply. Write watch and pages that ran code under Rosetta now work; on a native arm64 host a page an emulator keeps read-only gives STATUS_ACCESS_VIOLATION, where Windows succeeds, which is not part of this patch. What the request did in the server stays done, as before. Needs 0332. No opt-in, see MAINTENANCE.md. No wineserver protocol, structure, export or unix-call change; no process matching. ABI-sensitive module (ntdll).",
       "testStrategy": "Standalone checks, run by the maintainer and not carried here, on native arm64 and on x86_64 under Rosetta, Developer ID signed, fresh prefixes, x64 and x86 programs, on the pages of 0330's checks: registry values, token information, asynchronous pipe reads. Without this patch the thread ends in each case with a page that is read-only on the host. Three threads read a 60000 byte registry value into a buffer with a read-only page, or a page that ran code, in the middle, 300 times each, and check the answers of the calls that follow. A value read into memory with write watch arrives and GetWriteWatch() reports the page. A native program shows that read() on a pipe can fail with EFAULT and leave less data in the pipe. Server calls with small replies take as long as before, a reply of 1 MB about 10% longer.",
       "verification": [
         {

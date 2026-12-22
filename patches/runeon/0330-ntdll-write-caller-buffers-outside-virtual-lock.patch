@@ -36,14 +36,7 @@ size and write the granularity before the work instead of after it.
 
 A view stays mapped when its address can't be stored, as before.
 
-A fault under __TRY left through longjmp(). On macOS that restores the
-signal mask with sigprocmask(), which sets it for every thread of the
-process. The mask of NtGetWriteWatch(), signals blocked, would reach
-threads that only wait, which then can't be suspended; on arm64 another
-thread also lost its x18 (TEB) and crashed. Use _longjmp(), which leaves
-the mask alone as longjmp() does on Linux: returning from the signal
-handler has set the right one already. This applies to every __TRY in
-the Unix libraries.
+NtGetWriteWatch() faults with signals blocked, so this needs 0332.
 
 Tested with a standalone check on native arm64 and on x86_64 under
 Rosetta, x64 and x86 programs: VirtualQuery(), MemoryRegionInformation,
@@ -56,28 +49,6 @@ after those with a page that ran code; with it other threads go on and
 the program exits by itself. x86 programs were not affected, because
 wow64 passes buffers of its own.
 ---
---- a/dlls/ntdll/unix/signal_arm64.c
-+++ b/dlls/ntdll/unix/signal_arm64.c
-@@ -1201,7 +1201,7 @@
-         TRACE( "returning to handler\n" );
-         REGn_sig(0, context) = (ULONG_PTR)data->jmp_buf;
-         REGn_sig(1, context) = 1;
--        PC_sig(context)      = (ULONG_PTR)longjmp;
-+        PC_sig(context)      = (ULONG_PTR)_longjmp;  /* on macOS longjmp() sets the signal mask of every thread */
-         data->jmp_buf = NULL;
-         return TRUE;
-     }
---- a/dlls/ntdll/unix/signal_x86_64.c
-+++ b/dlls/ntdll/unix/signal_x86_64.c
-@@ -2186,7 +2186,7 @@
-         TRACE_(seh)( "returning to handler\n" );
-         RDI_sig(sigcontext) = (ULONG_PTR)data->jmp_buf;
-         RSI_sig(sigcontext) = 1;
--        RIP_sig(sigcontext) = (ULONG_PTR)longjmp;
-+        RIP_sig(sigcontext) = (ULONG_PTR)_longjmp;  /* on macOS longjmp() sets the signal mask of every thread */
-         data->jmp_buf = NULL;
-         return TRUE;
-     }
 --- a/dlls/ntdll/unix/virtual.c
 +++ b/dlls/ntdll/unix/virtual.c
 @@ -3453,6 +3453,7 @@

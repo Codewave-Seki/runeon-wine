@@ -21,5 +21,6 @@ patches/upstream/0326-wine-12.0-rc3-c-specific-handler-target-except.patch
 patches/upstream/0327-wine-12.0-rc3-thread-stack-bounds.patch
 patches/runeon/0328-ntdll-wow64-store-query-time-results-from-pe-side.patch
 patches/runeon/0329-server-ntdll-large-writes-to-executed-pages-under-rosetta.patch
+patches/runeon/0332-ntdll-keep-other-threads-signal-masks-after-fault.patch
 patches/runeon/0330-ntdll-write-caller-buffers-outside-virtual-lock.patch
 patches/runeon/0331-ntdll-server-reply-into-unwritable-buffer.patch

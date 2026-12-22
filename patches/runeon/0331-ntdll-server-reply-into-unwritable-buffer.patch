@@ -38,8 +38,7 @@ this is also the result for a page that an emulator keeps read-only,
 where Windows writes it: Wine and the emulator have to work together for
 that, which this patch does not touch.
 
-The fault is caught with signals blocked, so this needs the _longjmp()
-change of 0330.
+The fault is caught with signals blocked, so this needs 0332.
 
 The fixed part of a reply is still read directly, into the request
 structure on the caller's stack.

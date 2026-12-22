@@ -1,0 +1,55 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Don't change other threads' signal masks after a caught fault.
+
+When a system call faults under __TRY, the signal handler continues at
+longjmp(). On macOS longjmp() also restores the signal mask that setjmp()
+saved, with sigprocmask(), and the kernel applies that to every thread of
+the process, not only to the one that jumps:
+
+- After a fault with signals blocked, all other threads have them blocked
+  too. A thread that only waits can no longer be suspended, and neither
+  SIGALRM nor SIGINT ends the process.
+- After a fault with signals unblocked, threads that had blocked them, for
+  example while they hold a lock, are open to them.
+
+On arm64 a thread that ran translated code meanwhile also lost x18, its
+TEB, and crashed.
+
+The Unix side had this with virtual_check_buffer_for_read() and
+virtual_check_buffer_for_write(), which ReadFile() and others use: one
+ReadFile() into a page that can't be written is enough.
+
+Continue at _longjmp(), which leaves the mask alone, as longjmp() does on
+Linux. Nothing is lost by that: the return from the signal handler has
+already set the mask of the faulting thread. The change is in the
+handler, so it applies to every __TRY in the Unix libraries. The signal
+stack stays usable for the next fault.
+
+Tested with a native program for both architectures, which reads the mask
+of another thread after a jump with signals blocked and unblocked, and
+with a program that reads from a pipe into a page while another thread
+runs code on it: without this patch it crashed or hung on arm64, now it
+ends by itself.
+---
+--- a/dlls/ntdll/unix/signal_arm64.c
++++ b/dlls/ntdll/unix/signal_arm64.c
+@@ -1201,7 +1201,7 @@
+         TRACE( "returning to handler\n" );
+         REGn_sig(0, context) = (ULONG_PTR)data->jmp_buf;
+         REGn_sig(1, context) = 1;
+-        PC_sig(context)      = (ULONG_PTR)longjmp;
++        PC_sig(context)      = (ULONG_PTR)_longjmp;  /* on macOS longjmp() sets the signal mask of every thread */
+         data->jmp_buf = NULL;
+         return TRUE;
+     }
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -2186,7 +2186,7 @@
+         TRACE_(seh)( "returning to handler\n" );
+         RDI_sig(sigcontext) = (ULONG_PTR)data->jmp_buf;
+         RSI_sig(sigcontext) = 1;
+-        RIP_sig(sigcontext) = (ULONG_PTR)longjmp;
++        RIP_sig(sigcontext) = (ULONG_PTR)_longjmp;  /* on macOS longjmp() sets the signal mask of every thread */
+         data->jmp_buf = NULL;
+         return TRUE;
+     }
