@@ -2277,6 +2277,33 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 85,
+      "path": "patches/runeon/0408-keep-trailing-dots-in-unix-paths.patch",
+      "sha256": "db9e579e04799b47fc45aa1cd603ab0aa559d39c1763eab089e3069e1d978167",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll Unix side (collapse_path() callers for Unix paths) and setupapi (SetupOpenInfFileW()): a runtime or prefix under a directory whose name ends in a dot or a space starts. Port of 0171 and 0172 in one patch. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (ntdll); no structure, export, unix-call or protocol change.",
+      "testStrategy": "tests/unix-path-trailing-dot-check.py compiles collapse_path() and get_full_path() from the patched source; scripts/integration-check.sh requires it. On both builds, a copy of the runtime and a prefix under directories that end in a dot: wineboot and cmd run. Without the patch the first process exits with status 53.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/file.c",
+          "contains": "static WCHAR *collapse_path( WCHAR *path, BOOL keep_dots )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/file.c",
+          "contains": "*nt_name = collapse_path( buffer, TRUE );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/setupapi/parser.c",
+          "contains": "Retry the name as given.",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

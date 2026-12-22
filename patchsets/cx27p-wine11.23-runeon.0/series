@@ -82,3 +82,4 @@ patches/runeon/0374-winecoreaudio-io-buffer-under-half-period.patch
 patches/runeon/0124-ntdll-macos-commit-charge-footprint.patch
 patches/runeon/0131-ntdll-macos-thread-times.patch
 patches/runeon/0213-ntdll-split-large-file-transfers.patch
+patches/runeon/0408-keep-trailing-dots-in-unix-paths.patch
