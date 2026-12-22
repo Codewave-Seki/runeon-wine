@@ -2156,6 +2156,34 @@
           "occurrences": 7
         }
       ]
+    },
+    {
+      "order": 81,
+      "path": "patches/runeon/0374-winecoreaudio-io-buffer-under-half-period.patch",
+      "sha256": "e18628b2f035078701c4f58d7f07969b31ba974984f4991246937fb7a9016b2d",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/gauthierpiarrette/highball-engine",
+        "commit": "c9b8b9735643603e9b10d8fbee069cc35ca552cd",
+        "author": "Gauthier Piarrette",
+        "note": "Patch 0015 by way of 0129; rewritten for this base, which sets the buffer itself."
+      },
+      "summary": "winecoreaudio: the device I/O buffer is lowered to half the period of a stream instead of set to the whole period, and the default period is 10 ms, as on Windows, instead of the current buffer. A client that keeps between one and two periods queued no longer has part of its sound replaced by silence. Port of 0129. No opt-in, see MAINTENANCE.md. No structure, unix-call or protocol change; no architecture-specific code.",
+      "testStrategy": "On both builds, x64 and x86, three render streams one after the other keep one and a half periods queued for three seconds: at most 0.5% silence and a period of 10 ms each. Without the patch up to 17% silence. A client that keeps exactly one period still has gaps, about half as many. A game's own sound has to be tested on the built runtime.",
+      "verification": [
+        {
+          "path": "dlls/winecoreaudio.drv/coreaudio.c",
+          "contains": "static void limit_device_io_buffer(",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winecoreaudio.drv/coreaudio.c",
+          "contains": "/* 10 ms, as on Windows; not the I/O buffer, which streams make smaller */",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

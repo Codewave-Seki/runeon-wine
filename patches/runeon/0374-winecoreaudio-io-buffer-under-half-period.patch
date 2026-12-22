@@ -1,0 +1,143 @@
+From: Gauthier Piarrette <gauthierpiarrette@gmail.com>
+Subject: [PATCH] winecoreaudio: Keep the device I/O buffer under half a period.
+
+Port of 0129 to the CrossOver Preview 20261211 base.
+
+Core Audio asks for its whole I/O buffer at once. The base sets that
+buffer to the stream's period, so a client that keeps between one and two
+periods queued has too little whenever its wake-up falls behind a pull,
+and the rest of the pull is played as silence. With one and a half
+periods queued, up to 17% of the output was silence at 48 kHz;
+with half a period per pull, at most 0.5%.
+
+Lower the buffer to half the stream's period, and never raise it: streams
+of one process share the buffer of a device. Failing to read or set it
+leaves it as it was.
+
+The base also reports the current buffer as the default period, which
+would now halve with every stream. Report 10 ms, as Windows and 0129's
+base do, within what the device allows.
+
+The buffer is per process, so other applications keep theirs. The device
+callback runs about twice as often.
+
+Original: 0129, adapted from gauthierpiarrette/highball-engine commit
+c9b8b9735643603e9b10d8fbee069cc35ca552cd. LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/winecoreaudio.drv/coreaudio.c b/dlls/winecoreaudio.drv/coreaudio.c
+index 5042c69..a0f85a0 100644
+--- a/dlls/winecoreaudio.drv/coreaudio.c
++++ b/dlls/winecoreaudio.drv/coreaudio.c
+@@ -1288,8 +1288,8 @@ static HRESULT get_device_period_frame_range(AudioDeviceID dev_id, EDataFlow flo
+     return S_OK;
+ }
+ 
+-static HRESULT get_device_period_frame_size(AudioDeviceID dev_id, EDataFlow flow,
+-                                            unsigned int *period_frames)
++static HRESULT get_device_io_buffer_size(AudioDeviceID dev_id, EDataFlow flow,
++                                         unsigned int *frames)
+ {
+     AudioObjectPropertyAddress addr;
+     UInt32 size;
+@@ -1298,8 +1298,8 @@ static HRESULT get_device_period_frame_size(AudioDeviceID dev_id, EDataFlow flow
+     addr.mSelector = kAudioDevicePropertyBufferFrameSize;
+     addr.mScope = get_scope(flow);
+     addr.mElement = kAudioObjectPropertyElementMain;
+-    size = sizeof(*period_frames);
+-    sc = AudioObjectGetPropertyData(dev_id, &addr, 0, NULL, &size, period_frames);
++    size = sizeof(*frames);
++    sc = AudioObjectGetPropertyData(dev_id, &addr, 0, NULL, &size, frames);
+     if (sc != noErr)
+     {
+         WARN("Failed to get device buffer frame size: %x\n", (int)sc);
+@@ -1309,27 +1309,6 @@ static HRESULT get_device_period_frame_size(AudioDeviceID dev_id, EDataFlow flow
+     return S_OK;
+ }
+ 
+-static HRESULT set_device_period_frame_size(AudioDeviceID dev_id, EDataFlow flow,
+-                                            unsigned int period_frames)
+-{
+-    AudioObjectPropertyAddress addr;
+-    UInt32 size;
+-    OSStatus sc;
+-
+-    addr.mSelector = kAudioDevicePropertyBufferFrameSize;
+-    addr.mScope = get_scope(flow);
+-    addr.mElement = kAudioObjectPropertyElementMain;
+-    size = sizeof(period_frames);
+-    sc = AudioObjectSetPropertyData(dev_id, &addr, 0, NULL, size, &period_frames);
+-    if (sc != noErr)
+-    {
+-        WARN("Failed to set device buffer frame size: %x\n", (int)sc);
+-        return osstatus_to_hresult(sc);
+-    }
+-
+-    return S_OK;
+-}
+-
+ static HRESULT get_device_sample_rate(AudioDeviceID dev_id, EDataFlow flow,
+                                       unsigned int *n_samples_per_sec)
+ {
+@@ -1353,6 +1332,33 @@ static HRESULT get_device_sample_rate(AudioDeviceID dev_id, EDataFlow flow,
+     return S_OK;
+ }
+ 
++/* Keep each pull from the device under half a period. The device asks for its whole
++ * I/O buffer at once. When that is a whole period, a client that keeps about one
++ * period queued has nothing left whenever its wake-up falls behind a pull, and the
++ * pull is played as silence. The buffer size is per process, so other apps keep theirs. */
++static void limit_device_io_buffer(AudioDeviceID dev_id, EDataFlow flow, REFERENCE_TIME period)
++{
++    unsigned int rate, cur, min_frames, max_frames;
++    AudioObjectPropertyAddress addr;
++    UInt32 size, frames;
++    OSStatus sc;
++
++    if (FAILED(get_device_sample_rate(dev_id, flow, &rate)) ||
++        FAILED(get_device_io_buffer_size(dev_id, flow, &cur)) ||
++        FAILED(get_device_period_frame_range(dev_id, flow, &min_frames, &max_frames)))
++        return;
++    frames = max(min_frames, muldiv(period / 2, rate, 10000000));
++    if (cur <= frames) return;
++
++    addr.mSelector = kAudioDevicePropertyBufferFrameSize;
++    addr.mScope = get_scope(flow);
++    addr.mElement = kAudioObjectPropertyElementMain;
++    size = sizeof(frames);
++    sc = AudioObjectSetPropertyData(dev_id, &addr, 0, NULL, size, &frames);
++    if (sc != noErr) WARN("Couldn't set the I/O buffer to %u frames: %x\n", (unsigned int)frames, (int)sc);
++    else TRACE("I/O buffer %u -> %u frames at %u Hz\n", cur, (unsigned int)frames, rate);
++}
++
+ static NTSTATUS unix_create_stream(void *args)
+ {
+     struct create_stream_params *params = args;
+@@ -1395,8 +1401,7 @@ static NTSTATUS unix_create_stream(void *args)
+ 
+     stream->period_frames = max(min_period_frames, min(stream->period_frames, max_period_frames));
+     stream->period = muldiv(stream->period_frames, 10000000, stream->fmt->nSamplesPerSec);
+-    if (FAILED(params->result = set_device_period_frame_size(stream->dev_id, stream->flow, stream->period_frames)))
+-        goto end;
++    limit_device_io_buffer(stream->dev_id, stream->flow, stream->period);
+ 
+     stream->bufsize_frames = muldiv(params->duration, stream->fmt->nSamplesPerSec, 10000000);
+     if(params->share == AUDCLNT_SHAREMODE_EXCLUSIVE)
+@@ -1589,12 +1594,15 @@ static NTSTATUS unix_get_device_period(void *args)
+ 
+     if (params->def_period)
+     {
+-        unsigned int period_frames;
++        unsigned int min_period_frames, max_period_frames;
+ 
+-        if (FAILED(params->result = get_device_period_frame_size(dev_id, params->flow, &period_frames)))
++        if (FAILED(params->result = get_device_period_frame_range(dev_id, params->flow,
++                                                                  &min_period_frames, &max_period_frames)))
+             return STATUS_SUCCESS;
+ 
+-        *params->def_period = muldiv(period_frames, 10000000, n_samples_per_sec);
++        /* 10 ms, as on Windows; not the I/O buffer, which streams make smaller */
++        *params->def_period = muldiv(max(min_period_frames, min(n_samples_per_sec / 100, max_period_frames)),
++                                     10000000, n_samples_per_sec);
+     }
+ 
+     if (params->min_period)
