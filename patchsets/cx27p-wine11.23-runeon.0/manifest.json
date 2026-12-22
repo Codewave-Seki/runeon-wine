@@ -2548,6 +2548,38 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 95,
+      "path": "patches/runeon/0410-ntdll-mirror-last-error-to-gs.patch",
+      "sha256": "7f99cb732ea677c18c05517a81a2b08548984257f31ed207c11423f7cd48548f",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "ntdll (PE and Unix side) and include/winbase.h, macOS x86_64 only: every last error Wine sets is also stored at gs:[0x68], where x64 code may read it; gmtime() no longer uses that slot. Port of 0184, left out of ARM64EC code. The inline setter is compiled into every x86_64 PE module. No opt-in, see MAINTENANCE.md. ABI-sensitive module (ntdll); no structure, export or protocol change.",
+      "testStrategy": "tests/lasterror-gs-probe.c on the x86_64 build: no failing case, in ntdll, user32, 16 threads and thread ends of three kinds; 46 without the patch. A Mono program was not run.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/error.c",
+          "contains": "*(ULONG_PTR *)&((TEB *)teb->Instrumentation[0])->LastErrorValue = err;",
+          "occurrences": 1
+        },
+        {
+          "path": "include/winbase.h",
+          "contains": "if (gs_base) gs_base[13] = (void *)(ULONG_PTR)err;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/loader.c",
+          "contains": "hook(gmtime, my_gmtime);",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/thread.c",
+          "contains": "/* Likewise for the last error mirrored into the gmtime() field. */",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
