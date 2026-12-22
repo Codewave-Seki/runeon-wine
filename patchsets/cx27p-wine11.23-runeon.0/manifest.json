@@ -1604,6 +1604,28 @@
           "occurrences": 2
         }
       ]
+    },
+    {
+      "order": 61,
+      "path": "patches/runeon/0230-server-refresh-connected-socket-name.patch",
+      "sha256": "18e4a6abd988e9ceca5780b1719f235154cd3809dd9b117df483b48beef6cd03",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "wineserver stored a socket's local name once, with getsockname() right after connect(). With some network filter extensions installed (such as LuLu), macOS 27 leaves the local port of a non-blocking TCP connect at 0 until the handshake completes (WineHQ bug 60704), so a connect that returned EINPROGRESS kept port 0: getsockname(), which ws2_32 answers from that stored name, and the TCP table (GetExtendedTcpTable()) reported local port 0 for an established connection, and a program matching an accepted loopback client against the TCP table rejected it. While an IPv4 or IPv6 socket's stored local port is 0, the name is read again when its connect completes in sock_poll_event() and when enum_tcp_connections() lists it as established by the kernel's state, and stored if it now has a port; the second point covers a port assigned after the completion is handled and a table read by another process first. A stored non-zero port (from bind() or the first read) is never replaced; a failed read or one still giving port 0 keeps the stored name. Synchronous connects, accepted sockets, IOCTL_AFD_GETSOCKNAME, other families and types, the UDP table and the protocol are unchanged. Applies to every process without an opt-in: Windows reports the assigned port once the connection exists, and the change identifies no process. server is ABI-sensitive. WineHQ master (checked at 26df2000ed) has the same code.",
+      "testStrategy": "tests/connected-socket-name-check.py checks both places in the patched source; scripts/integration-check.sh requires it. On both builds, x64 and x86, 20 non-blocking loopback connects report a local port. The missing port itself needs a network filter extension and was not reproduced on this base.",
+      "verification": [
+        {
+          "path": "server/sock.c",
+          "contains": "static void refresh_connected_name( struct sock *sock )",
+          "occurrences": 1
+        },
+        {
+          "path": "server/sock.c",
+          "contains": "if (socket_state == MIB_TCP_STATE_ESTAB) refresh_connected_name( sock );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

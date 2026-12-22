@@ -1,0 +1,79 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] server: Store the real local name of a connected TCP socket.
+
+wineserver stores a socket's local name once, with getsockname() right
+after connect(). With some network filter extensions installed (such
+as LuLu), macOS 27 leaves the local port of a non-blocking TCP connect
+at 0 until the handshake completes, so a connect that returned
+EINPROGRESS stored port 0 and kept it for the life of the connection.
+getsockname() and the TCP table (GetExtendedTcpTable()) then reported
+local port 0 for an established connection. A program that identifies
+a loopback client by matching the port it accepted from against the
+TCP table rejects it.
+
+Windows reports the port the system assigned once the connection
+exists. When an IPv4 or IPv6 socket's stored local port is 0, read the
+name again with getsockname() when its connect completes, and when the
+TCP table lists it as established; the table is often read by another
+process before wineserver has handled the client's completion. Store
+the name only if it now has a port. A stored non-zero port, from
+bind() or from the first read, is never replaced; a failed read, or
+one that still gives port 0, keeps the stored name. Synchronous
+connects, which read the name after the connection exists, and other
+socket types are unchanged. No protocol change.
+
+Wine-Bug: https://bugs.winehq.org/show_bug.cgi?id=60704
+
+diff --git a/server/sock.c b/server/sock.c
+--- a/server/sock.c
++++ b/server/sock.c
+@@ -1405,6 +1405,32 @@
+     post_sock_messages( sock );
+ }
+ 
++static int name_lacks_port( const union win_sockaddr *addr )
++{
++    return (addr->addr.sa_family == WS_AF_INET && !addr->in.sin_port) ||
++           (addr->addr.sa_family == WS_AF_INET6 && !addr->in6.sin6_port);
++}
++
++/* Some macOS network filters leave the local port of a non-blocking connect
++ * unassigned until the handshake completes, so the name stored when the
++ * connect started can have port 0. Windows reports the real port once the
++ * connection exists, in getsockname() and in the TCP table, so read it again
++ * when the connect completes and when an established socket is listed. */
++static void refresh_connected_name( struct sock *sock )
++{
++    union unix_sockaddr unix_addr;
++    union win_sockaddr win_addr;
++    socklen_t unix_len = sizeof(unix_addr);
++    int win_len;
++
++    if (!name_lacks_port( &sock->addr )) return;
++    if (getsockname( get_unix_fd( sock->fd ), &unix_addr.addr, &unix_len ) < 0) return;
++    win_len = sockaddr_from_unix( &unix_addr, &win_addr.addr, sizeof(win_addr) );
++    if (win_len <= 0 || win_addr.addr.sa_family != sock->addr.addr.sa_family || name_lacks_port( &win_addr )) return;
++    sock->addr = win_addr;
++    sock->addr_len = win_len;
++}
++
+ static void sock_poll_event( struct fd *fd, int event )
+ {
+     struct sock *sock = get_fd_user( fd );
+@@ -1437,6 +1463,7 @@
+             sock->state = SOCK_CONNECTED;
+             sock->connect_time = current_time;
+             sock->errors[AFD_POLL_BIT_CONNECT_ERR] = 0;
++            refresh_connected_name( sock );
+         }
+         break;
+ 
+@@ -4351,6 +4378,8 @@
+     if (info->count++ >= info->max_count)
+         return 0;
+ 
++    if (socket_state == MIB_TCP_STATE_ESTAB) refresh_connected_name( sock );
++
+     conn = info->conn++;
+     memset( conn, 0, sizeof(*conn) );
+ 
