@@ -606,6 +606,53 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 24,
+      "path": "patches/runeon/0330-ntdll-write-caller-buffers-outside-virtual-lock.patch",
+      "sha256": "536e12afdd8767e0176175963ea60d86f69a0d561b5d1e2971be3d48dd67d65b",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll Unix side (unix/virtual.c, unix/signal_arm64.c, unix/signal_x86_64.c), all architectures: NtQueryVirtualMemory() (basic, region and working set information), NtMapViewOfSection(), NtMapViewOfSectionEx() and NtFlushVirtualMemory() stored results in the caller's memory while they held virtual_mutex with signals blocked. A fault on that store ends the system call, and the lock and the signal mask were not given back: other threads hung, and on arm64 the caller crashed. The results are now stored after the lock is released; NtGetWriteWatch() catches the fault. A fault under __TRY now leaves through _longjmp(): on macOS longjmp() restores the signal mask with sigprocmask(), which sets it for every thread, so other threads could no longer be suspended, and on arm64 one lost its TEB register. This applies to every __TRY in the Unix libraries. A program's own read-only page is enough to get there, no emulator is needed. On a native arm64 host the calls still return STATUS_ACCESS_VIOLATION for a page an emulator keeps read-only, where Windows succeeds; that needs work in Wine and the emulator together and is not part of this patch. Status values, returned lengths and written fields are unchanged, except that the padding of MEMORY_BASIC_INFORMATION is zero, a short MemoryRegionInformation buffer is no longer written past its end for a reserved area, and the order in which NtFlushVirtualMemory() and NtGetWriteWatch() read and write their arguments. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll).",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on native arm64 and on x86_64 under Rosetta, Developer ID signed, fresh prefixes, x64 and x86 programs. Output on a normal page, a PAGE_EXECUTE_READWRITE page whose code just ran, the same while another thread keeps running it for 3 seconds, and pages made PAGE_READONLY and PAGE_EXECUTE_READ. After the calls another thread suspends the caller, suspends a thread that only waits, allocates memory and ends, the code on the page still runs and the program exits by returning from main(). Without this patch x64 programs hang after the calls with a read-only page, and on arm64 crash after those with a page that ran code. With longjmp() the waiting thread can't be suspended after NtGetWriteWatch() with a read-only page; a native program shows longjmp() changing the mask of another thread. The write watch part for hosts with kernel write watches and the working set part for FreeBSD are only reviewed.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "    *ret_info = basic_info;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "    memcpy( ret_info, info, len >= FIELD_OFFSET(MEMORY_REGION_INFORMATION, PartitionId) ?",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "    for (i = 0; i < count; ++i) info[ref[i].orig_index].VirtualAttributes = ref[i].info.VirtualAttributes;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "    if (NT_SUCCESS(res))  /* not with the lock held, see fill_basic_memory_info() */",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "        __TRY  /* a fault on the caller's buffers must not end the system call with the lock held */",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/signal_arm64.c",
+          "contains": "(ULONG_PTR)_longjmp;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/signal_x86_64.c",
+          "contains": "(ULONG_PTR)_longjmp;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

@@ -1,0 +1,360 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Don't write to the caller's buffers with virtual_mutex held.
+
+NtQueryVirtualMemory(MemoryBasicInformation), the call behind
+VirtualQuery(), filled in the caller's structure while it held
+virtual_mutex with signals blocked. When that store faults, the system
+call ends on the spot with STATUS_ACCESS_VIOLATION, and neither the lock
+nor the signal mask is given back: the next thread that needs memory
+hangs, new threads can't start, and on a native arm64 build the calling
+thread crashes.
+
+No emulator is needed for that. A program that passes a page it made
+read-only itself gets there, on x86_64 and arm64 alike. Under an x86
+emulator it also happens for a page that is writable for the program,
+because the emulator keeps pages it translated code from read-only.
+
+Collect the result in local variables and store it after the lock is
+released. The same is done for the other functions in this file that
+stored with the lock held: MemoryRegionInformation,
+MemoryWorkingSetExInformation, NtMapViewOfSection(),
+NtMapViewOfSectionEx() and NtFlushVirtualMemory(). NtGetWriteWatch() has
+an array of any size to fill, so it catches the fault instead, and
+leaves the watches as they were.
+
+This does not make the call succeed on a page an emulator keeps
+read-only on a native arm64 host: it returns STATUS_ACCESS_VIOLATION
+there, where Windows returns the information. Wine and the emulator have
+to work together for that, which this patch does not touch.
+
+Return values, returned lengths and the fields written are unchanged,
+with these exceptions. The padding of MEMORY_BASIC_INFORMATION is zero,
+it was left as it was. A MemoryRegionInformation buffer without room for
+CommitSize no longer gets that field written past its end for an address
+in a reserved area. NtFlushVirtualMemory() and NtGetWriteWatch() read the
+size and write the granularity before the work instead of after it.
+
+A view stays mapped when its address can't be stored, as before.
+
+A fault under __TRY left through longjmp(). On macOS that restores the
+signal mask with sigprocmask(), which sets it for every thread of the
+process. The mask of NtGetWriteWatch(), signals blocked, would reach
+threads that only wait, which then can't be suspended; on arm64 another
+thread also lost its x18 (TEB) and crashed. Use _longjmp(), which leaves
+the mask alone as longjmp() does on Linux: returning from the signal
+handler has set the right one already. This applies to every __TRY in
+the Unix libraries.
+
+Tested with a standalone check on native arm64 and on x86_64 under
+Rosetta, x64 and x86 programs: VirtualQuery(), MemoryRegionInformation,
+QueryWorkingSetEx(), NtMapViewOfSection(), NtFlushVirtualMemory() and
+GetWriteWatch() with the output on a normal page, on a page whose code
+just ran, on such a page while another thread keeps running it, and on
+pages made PAGE_READONLY and PAGE_EXECUTE_READ. Without this patch x64
+programs hang after the calls with a read-only page, and on arm64 crash
+after those with a page that ran code; with it other threads go on and
+the program exits by itself. x86 programs were not affected, because
+wow64 passes buffers of its own.
+---
+--- a/dlls/ntdll/unix/signal_arm64.c
++++ b/dlls/ntdll/unix/signal_arm64.c
+@@ -1201,7 +1201,7 @@
+         TRACE( "returning to handler\n" );
+         REGn_sig(0, context) = (ULONG_PTR)data->jmp_buf;
+         REGn_sig(1, context) = 1;
+-        PC_sig(context)      = (ULONG_PTR)longjmp;
++        PC_sig(context)      = (ULONG_PTR)_longjmp;  /* on macOS longjmp() sets the signal mask of every thread */
+         data->jmp_buf = NULL;
+         return TRUE;
+     }
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -2186,7 +2186,7 @@
+         TRACE_(seh)( "returning to handler\n" );
+         RDI_sig(sigcontext) = (ULONG_PTR)data->jmp_buf;
+         RSI_sig(sigcontext) = 1;
+-        RIP_sig(sigcontext) = (ULONG_PTR)longjmp;
++        RIP_sig(sigcontext) = (ULONG_PTR)_longjmp;  /* on macOS longjmp() sets the signal mask of every thread */
+         data->jmp_buf = NULL;
+         return TRUE;
+     }
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -3453,6 +3453,7 @@
+     SIZE_T size = pe_mapping->image.map_size;
+     struct file_view *view;
+     unsigned int status;
++    void *base = NULL;
+     sigset_t sigset;
+ 
+     if (offset >= size)
+@@ -3512,8 +3513,7 @@
+     if (NT_SUCCESS(status))
+     {
+         if (is_builtin && !offset) add_builtin_module( view->base, NULL );
+-        *addr_ptr = view->base;
+-        *size_ptr = size;
++        base = view->base;
+         VIRTUAL_DEBUG_DUMP_VIEW( view );
+     }
+     else delete_view( view );
+@@ -3522,6 +3522,11 @@
+     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+     if (needs_close) close( unix_fd );
+     if (shared_needs_close) close( shared_fd );
++    if (NT_SUCCESS(status))  /* not with the lock held, see fill_basic_memory_info() */
++    {
++        *addr_ptr = base;
++        *size_ptr = size;
++    }
+     return status;
+ }
+ 
+@@ -3650,8 +3655,7 @@
+ 
+     if (NT_SUCCESS(res))
+     {
+-        *addr_ptr = view->base;
+-        *size_ptr = size;
++        base = view->base;
+         VIRTUAL_DEBUG_DUMP_VIEW( view );
+     }
+     else delete_view( view );
+@@ -3659,6 +3663,11 @@
+ done:
+     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+     if (needs_close) close( unix_handle );
++    if (NT_SUCCESS(res))  /* not with the lock held, see fill_basic_memory_info() */
++    {
++        *addr_ptr = base;
++        *size_ptr = size;
++    }
+     return res;
+ }
+ 
+@@ -5961,8 +5970,9 @@
+ }
+ 
+ 
+-static unsigned int fill_basic_memory_info( const void *addr, MEMORY_BASIC_INFORMATION *info )
++static unsigned int fill_basic_memory_info( const void *addr, MEMORY_BASIC_INFORMATION *ret_info )
+ {
++    MEMORY_BASIC_INFORMATION basic_info, *info = &basic_info;
+     char *base, *alloc_base, *alloc_end;
+     struct file_view *view;
+     BOOL fake_reserved;
+@@ -5971,6 +5981,8 @@
+     base = ROUND_ADDR( addr, page_mask );
+ 
+     if (is_beyond_limit( base, 1, working_set_limit )) return STATUS_INVALID_PARAMETER;
++
++    memset( &basic_info, 0, sizeof(basic_info) );  /* padding too */
+ 
+     /* Find the view containing the address */
+ 
+@@ -6016,6 +6028,8 @@
+     }
+     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+ 
++    /* a fault on the caller's buffer ends the system call, it must not happen with the lock held */
++    *ret_info = basic_info;
+     return STATUS_SUCCESS;
+ }
+ 
+@@ -6066,9 +6080,10 @@
+     return STATUS_SUCCESS;
+ }
+ 
+-static unsigned int get_memory_region_info( HANDLE process, LPCVOID addr, MEMORY_REGION_INFORMATION *info,
++static unsigned int get_memory_region_info( HANDLE process, LPCVOID addr, MEMORY_REGION_INFORMATION *ret_info,
+                                             SIZE_T len, SIZE_T *res_len )
+ {
++    MEMORY_REGION_INFORMATION region_info, *info = &region_info;
+     char *base, *region_start, *region_end;
+     struct file_view *view;
+     BYTE vprot, vprot_mask;
+@@ -6128,6 +6143,9 @@
+ 
+     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+ 
++    /* only the fields that are filled in and fit; not with the lock held, see fill_basic_memory_info() */
++    memcpy( ret_info, info, len >= FIELD_OFFSET(MEMORY_REGION_INFORMATION, PartitionId) ?
++            FIELD_OFFSET(MEMORY_REGION_INFORMATION, PartitionId) : FIELD_OFFSET(MEMORY_REGION_INFORMATION, CommitSize) );
+     if (res_len) *res_len = sizeof(*info);
+     return STATUS_SUCCESS;
+ }
+@@ -6136,6 +6154,7 @@
+ {
+     char *addr;
+     SIZE_T orig_index;
++    MEMORY_WORKING_SET_EX_INFORMATION info;
+ };
+ 
+ #if defined(HAVE_LIBPROCSTAT)
+@@ -6174,15 +6193,14 @@
+ }
+ 
+ static void fill_working_set_info( struct fill_working_set_info_data *d, struct file_view *view, BYTE vprot,
+-                                   struct working_set_info_ref *ref, SIZE_T count,
+-                                   MEMORY_WORKING_SET_EX_INFORMATION *info )
++                                   struct working_set_info_ref *ref, SIZE_T count )
+ {
+     SIZE_T i;
+     int j;
+ 
+     for (i = 0; i < count; ++i)
+     {
+-        MEMORY_WORKING_SET_EX_INFORMATION *p = &info[ref[i].orig_index];
++        MEMORY_WORKING_SET_EX_INFORMATION *p = &ref[i].info;
+         struct kinfo_vmentry *entry = NULL;
+ 
+         for (j = 0; j < d->vmentry_count; j++)
+@@ -6236,8 +6254,7 @@
+ }
+ 
+ static void fill_working_set_info( struct fill_working_set_info_data *d, struct file_view *view, BYTE vprot,
+-                                   struct working_set_info_ref *ref, SIZE_T count,
+-                                   MEMORY_WORKING_SET_EX_INFORMATION *info )
++                                   struct working_set_info_ref *ref, SIZE_T count )
+ {
+     MEMORY_WORKING_SET_EX_INFORMATION *p;
+     UINT64 pagemap;
+@@ -6247,7 +6264,7 @@
+     for (i = 0; i < count; ++i)
+     {
+         page = (UINT_PTR)ref[i].addr / host_page_size;
+-        p = &info[ref[i].orig_index];
++        p = &ref[i].info;
+ 
+         assert(page >= d->buffer_start);
+         if (page >= d->buffer_start + d->buffer_len)
+@@ -6311,8 +6328,9 @@
+     for (i = 0; i < count; ++i)
+     {
+         ref[i].orig_index = i;
+-        ref[i].addr = ROUND_ADDR( info[i].VirtualAddress, page_mask );
+-        info[i].VirtualAttributes.Flags = 0;
++        ref[i].info.VirtualAddress = info[i].VirtualAddress;
++        ref[i].info.VirtualAttributes.Flags = 0;
++        ref[i].addr = ROUND_ADDR( ref[i].info.VirtualAddress, page_mask );
+     }
+     qsort( ref, count, sizeof(*ref), compare_working_set_info_ref );
+     start = ref[0].addr;
+@@ -6340,7 +6358,7 @@
+             start += get_committed_size( view, start, end - start, &vprot, ~VPROT_WRITEWATCH );
+             i = 0;
+             while (r + i != ref + count && r[i].addr < start) ++i;
+-            if (vprot & VPROT_COMMITTED) fill_working_set_info( &data, view, vprot, r, i, info );
++            if (vprot & VPROT_COMMITTED) fill_working_set_info( &data, view, vprot, r, i );
+             r += i;
+         }
+         if (r == ref + count) break;
+@@ -6348,8 +6366,11 @@
+     }
+ 
+     free_fill_working_set_info_data( &data );
+-    if (ref != ref_buffer) free( ref );
+     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
++
++    /* not with the lock held, see fill_basic_memory_info() */
++    for (i = 0; i < count; ++i) info[ref[i].orig_index].VirtualAttributes = ref[i].info.VirtualAttributes;
++    if (ref != ref_buffer) free( ref );
+ 
+     if (res_len)
+         *res_len = len;
+@@ -6934,6 +6955,7 @@
+     unsigned int status = STATUS_SUCCESS;
+     sigset_t sigset;
+     void *addr = ROUND_ADDR( *addr_ptr, page_mask );
++    SIZE_T size = *size_ptr;
+ 
+     if (io)
+         FIXME("Currently output io values not set.\n");
+@@ -6947,7 +6969,7 @@
+ 
+         call.virtual_flush.type = APC_VIRTUAL_FLUSH;
+         call.virtual_flush.addr = wine_server_client_ptr( addr );
+-        call.virtual_flush.size = *size_ptr;
++        call.virtual_flush.size = size;
+         status = server_queue_process_apc( process, &call, &result );
+         if (status != STATUS_SUCCESS) return status;
+ 
+@@ -6960,17 +6982,21 @@
+     }
+ 
+     server_enter_uninterrupted_section( &virtual_mutex, &sigset );
+-    if (!(view = find_view( addr, *size_ptr ))) status = STATUS_INVALID_PARAMETER;
++    if (!(view = find_view( addr, size ))) status = STATUS_INVALID_PARAMETER;
+     else
+     {
+-        if (!*size_ptr) *size_ptr = view->size;
+-        *addr_ptr = addr;
++        if (!size) size = view->size;
+ #ifdef MS_ASYNC
+-        if (msync( ROUND_ADDR( addr, host_page_mask ), ROUND_SIZE( addr, *size_ptr, host_page_mask ), MS_ASYNC ))
++        if (msync( ROUND_ADDR( addr, host_page_mask ), ROUND_SIZE( addr, size, host_page_mask ), MS_ASYNC ))
+             status = STATUS_NOT_MAPPED_DATA;
+ #endif
+     }
+     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
++    if (status == STATUS_INVALID_PARAMETER) return status;
++
++    /* not with the lock held, see fill_basic_memory_info() */
++    *addr_ptr = addr;
++    *size_ptr = size;
+     return status;
+ }
+ 
+@@ -7005,19 +7031,29 @@
+         char *addr = base;
+         char *end = addr + size;
+ 
+-        if (use_kernel_writewatch)
+-            kernel_get_write_watches( base, size, addresses, count, flags & WRITE_WATCH_FLAG_RESET );
+-        else
++        __TRY  /* a fault on the caller's buffers must not end the system call with the lock held */
+         {
+-            while (pos < *count && addr < end)
+-            {
+-                BYTE vprot = get_page_vprot( addr );
+-                if (vprot && !(vprot & VPROT_WRITEWATCH)) addresses[pos++] = addr;
+-                addr += page_size;
+-            }
+-            size = addr - (char *)base;
+-            *count = pos;
++            *granularity = page_size;
++            if (use_kernel_writewatch)
++                kernel_get_write_watches( base, size, addresses, count, flags & WRITE_WATCH_FLAG_RESET );
++            else
++            {
++                while (pos < *count && addr < end)
++                {
++                    BYTE vprot = get_page_vprot( addr );
++                    if (vprot && !(vprot & VPROT_WRITEWATCH)) addresses[pos++] = addr;
++                    addr += page_size;
++                }
++                size = addr - (char *)base;
++                *count = pos;
++            }
+         }
++        __EXCEPT
++        {
++            status = STATUS_ACCESS_VIOLATION;
++            goto done;
++        }
++        __ENDTRY
+         if (flags & WRITE_WATCH_FLAG_RESET && (enable_write_exceptions || !use_kernel_writewatch))
+         {
+             if (use_kernel_writewatch)
+@@ -7026,10 +7062,10 @@
+                 set_page_vprot_bits( base, size, VPROT_WRITEWATCH, 0 );
+             mprotect_range( base, size, 0, 0 );
+         }
+-        *granularity = page_size;
+     }
+     else status = STATUS_INVALID_PARAMETER;
+ 
++done:
+     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+     return status;
+ }
