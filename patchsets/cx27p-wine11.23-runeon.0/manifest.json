@@ -2133,6 +2133,29 @@
           "occurrences": 3
         }
       ]
+    },
+    {
+      "order": 80,
+      "path": "patches/runeon/0379-winemac-resync-displays-only-after-resign.patch",
+      "sha256": "cedf9d2c8bf6850b26e838bc06618eef0b4e99ce270f8e2190506d1d569277fb",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/AsherJN/recall",
+        "commit": "a436e4cd4fac44693b4d699acc030d17eec6f36e",
+        "author": "AsherJN",
+        "note": "Adapted from the activation_resync_needed part of patches/wine-winemac-activation.patch."
+      },
+      "summary": "winemac.drv: the display list is read again on activation only the first time, after a real resign, after a change of the display configuration and after a permission dialog, not for repeated activation notifications. Port of 0153. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Both builds compile it. Repeated notifications in a full-screen game were not reproduced; the need for the patch on this base is to be decided there.",
+      "verification": [
+        {
+          "path": "dlls/winemac.drv/cocoa_app.m",
+          "contains": "activation_resync_needed",
+          "occurrences": 7
+        }
+      ]
     }
   ]
 }
