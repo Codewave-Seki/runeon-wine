@@ -995,6 +995,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 38,
+      "path": "patches/runeon/0103-flsgetvalue2.patch",
+      "sha256": "2b021ff111572f1f4b9391988e18afb94533490d6eb4a915907188bdc3738c13",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "Export FlsGetValue2 through kernelbase and kernel32 while preserving last error and native FLS storage.",
+      "testStrategy": "tests/flsgetvalue2-probe.c on both builds, x64 and x86: the kernelbase and kernel32 exports return the value of each thread and fiber and keep the last error. Without the patch the export is missing.",
+      "provenance": {
+        "repository": "https://github.com/dappermint/winecx",
+        "commit": "e0aa380780b73e20fabcfe78fd42713b94929a53",
+        "note": "Adapted downstream implementation, not a WineHQ release backport.",
+        "author": "millia ampora (dappermint)"
+      },
+      "verification": [
+        {
+          "path": "dlls/kernelbase/thread.c",
+          "contains": "PVOID WINAPI DECLSPEC_HOTPATCH FlsGetValue2( DWORD index )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernel32/kernel32.spec",
+          "contains": "@ stdcall -import FlsGetValue2(long)",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
