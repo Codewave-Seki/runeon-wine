@@ -15,8 +15,11 @@ name that x64 code gets. Any other entry, and any failure on the way,
 starts the thread where it was.
 
 From MetalSharp-Wine commit ee590cf78110e956fa32e94c5245186822b4432b
-(Avery Felts, LGPL-2.1-or-later), code unchanged apart from the call's
-argument, which has another name on this base, and the comment. The
+(Avery Felts, LGPL-2.1-or-later). Differences: the module is looked up
+with the loader lock held, as LdrFindEntryForAddress() requires, since
+other threads can load and unload modules meanwhile (found by review; no
+failure was seen); the call's argument has another name on this base;
+the comment is reworded. The
 commit reports a launcher's overlay crashing a game at its start this
 way, and winedbg's DbgUiRemoteBreakin thread; neither was run here.
 
@@ -32,7 +35,7 @@ unix-call or wineserver protocol change, and no process is matched.
 ---
 --- a/dlls/ntdll/signal_arm64ec.c
 +++ b/dlls/ntdll/signal_arm64ec.c
-@@ -2246,6 +2246,87 @@ void __attribute__((naked)) RtlUserThreadStart( PRTL_THREAD_START_ROUTINE entry,
+@@ -2247,6 +2247,92 @@
  }
  
  
@@ -57,13 +60,18 @@ unix-call or wineserver protocol change, and no process is matched.
 +    UNICODE_STRING nt_name;
 +    IO_STATUS_BLOCK io;
 +    HANDLE file, section;
++    NTSTATUS status;
++    ULONG_PTR magic;
 +    void *view = NULL, *ec_entry;
 +    SIZE_T view_size = 0;
 +    ULONG size, rva, i;
 +    ANSI_STRING name;
 +
 +    if (!entry || RtlIsEcCode( entry )) return entry;
-+    if (LdrFindEntryForAddress( (void *)entry, &mod )) return entry;
++    LdrLockLoaderLock( 0, NULL, &magic );
++    status = LdrFindEntryForAddress( (void *)entry, &mod );
++    LdrUnlockLoaderLock( 0, magic );
++    if (status) return entry;
 +    if (!(cfg = RtlImageDirectoryEntryToData( mod->DllBase, TRUE, IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG, &size )) ||
 +        size < offsetof( IMAGE_LOAD_CONFIG_DIRECTORY64, CHPEMetadataPointer ) + sizeof(cfg->CHPEMetadataPointer) ||
 +        !cfg->CHPEMetadataPointer)
@@ -120,7 +128,7 @@ unix-call or wineserver protocol change, and no process is matched.
  /******************************************************************
   *		LdrInitializeThunk (NTDLL.@)
   */
-@@ -2264,6 +2345,7 @@ void WINAPI LdrInitializeThunk( CONTEXT *arm_context, ULONG_PTR unk2, ULONG_PTR
+@@ -2265,6 +2351,7 @@
  
      init_xcontext( &context, (ARM64_NT_CONTEXT *)arm_context );
      loader_init( &context.c.AMD64_Context, (void **)&context.c.X0 );

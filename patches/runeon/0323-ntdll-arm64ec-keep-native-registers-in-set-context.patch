@@ -25,7 +25,11 @@ still fail, so these registers are the cause. A standalone ARM64EC
 check with known values in the registers finds all five cleared
 without this patch and kept with it, and YMM high halves passed with
 CONTEXT_XSTATE set as before; with the v16-v31 copy of the source
-commit those were lost. ARM64EC only (signal_arm64ec.c); no structure,
+commit those were lost.
+
+The registers can only be read through a handle with THREAD_GET_CONTEXT
+access: with THREAD_SET_CONTEXT alone they are cleared, and the thread
+can crash, as before. ARM64EC only (signal_arm64ec.c); no structure,
 export, unix-call or wineserver protocol change, and no process is
 matched.
 

@@ -11,14 +11,20 @@ failed with STATUS_ACCESS_DENIED where Windows writes. Under Rosetta
 the refusal is already skipped, so an x86_64 build on Apple silicon
 does not fail; a native arm64 server is not translated and did.
 
-Skip it on arm64 as well. x86_64 is unchanged, translated or not.
+Skip it on arm64 as well. Two more changes there make the rest of the
+function do its work: mach_vm_write() reports a read-only page in a
+range of more than 32 KB as KERN_PROTECTION_FAILURE, which was taken as
+final, and a page that is made writable but then cannot be written, such
+as one past the end of its file, gets its protection back. x86_64 is
+unchanged, translated or not; it still refuses the large ranges.
 
 From MetalSharp-Wine commit d7435e23020f67333ceabbbe0ed5366595a77204
 (Avery Felts, LGPL-2.1-or-later), which reports a game's hook engine
 failing to write its jump into ntdll this way; that game was not run
 here. Differences: the refusal is compiled out on arm64 instead of
-removed, so the x86_64 code stays as it is, and VM_PROT_COPY is not
-added for regions that can never be made writable. The only such case
+removed, so the x86_64 code stays as it is, the two changes above are
+added, and VM_PROT_COPY is not added for regions that can never be made
+writable. The only such case
 found is a view of a file opened read-only, where a write still fails.
 
 Tested on a native arm64 build with a standalone check that writes the
@@ -27,19 +33,23 @@ patch WriteProcessMemory() fails with ERROR_ACCESS_DENIED in an ARM64
 process for a PAGE_EXECUTE_READWRITE page whose code ran and for
 ntdll's NtProtectVirtualMemory export, and NtWriteVirtualMemory()
 returns STATUS_ACCESS_DENIED in x64 and x86 processes for a page whose
-code the emulator translated. With it all succeed.
+code the emulator translated. With it all succeed. Writes of 36 and
+128 KB that include such a page failed with the refusal alone removed
+and succeed now. Overwriting every section of a loaded DLL leaves its
+file unchanged: the pages are private copies.
 
 The server does not know a page's Windows protection, so
 NtWriteVirtualMemory() now also writes private pages that are
-read-only or inaccessible for Windows, and a read-only view of a file
-opened for writing, as it does on x86_64 under Rosetta.
+read-only or inaccessible for Windows, reserved memory included, and a
+read-only view of a file opened for writing, as it does on x86_64 under
+Rosetta.
 WriteProcessMemory() checks the protection first and still fails for
 these. No wineserver protocol change, and no process is matched.
 
 ---
 --- a/server/mach.c
 +++ b/server/mach.c
-@@ -73,6 +73,7 @@ static mach_port_t get_process_port( struct process *process )
+@@ -73,6 +73,7 @@
      return process->trace_data;
  }
  
@@ -47,7 +57,7 @@ these. No wineserver protocol change, and no process is matched.
  static int is_rosetta( void )
  {
      static int rosetta_status, did_check = 0;
-@@ -91,6 +92,7 @@ static int is_rosetta( void )
+@@ -91,6 +92,7 @@
  
      return rosetta_status;
  }
@@ -55,7 +65,18 @@ these. No wineserver protocol change, and no process is matched.
  
  extern kern_return_t bootstrap_register2( mach_port_t bp, name_t service_name, mach_port_t sp, uint64_t flags );
  
-@@ -475,12 +477,18 @@ int write_process_memory( struct process *process, client_ptr_t ptr, data_size_t
+@@ -444,6 +446,10 @@
+      * In that case mach_vm_write returns KERN_INVALID_ADDRESS.
+      */
+ 
++#ifdef __aarch64__
++    /* For more than 32 KB it returns KERN_PROTECTION_FAILURE instead. */
++    if (ret == KERN_PROTECTION_FAILURE) ret = KERN_INVALID_ADDRESS;
++#endif
+     if (ret == KERN_INVALID_ADDRESS)
+     {
+         mach_vm_address_t current_address = (mach_vm_address_t)ptr;
+@@ -475,12 +481,18 @@
           * FIXME: Rosetta can turn RWX pages into R-X pages during execution.
           * For now we will just have to ignore failures due to the wrong
           * protection here.
@@ -74,7 +95,7 @@ these. No wineserver protocol change, and no process is matched.
  
          /* The following operations should seem atomic from the perspective of the
           * target process. */
-@@ -503,12 +511,14 @@ int write_process_memory( struct process *process, client_ptr_t ptr, data_size_t
+@@ -503,12 +515,14 @@
                  break;
              }
  
@@ -89,3 +110,15 @@ these. No wineserver protocol change, and no process is matched.
  
              write_size = region_size - (current_address - region_address);
              if (write_size > remaining_size) write_size = remaining_size;
+@@ -519,6 +533,11 @@
+ 
+             ret = mach_vm_write( process_port, current_address,
+                     data + (current_address - (mach_vm_address_t)ptr), write_size );
++#ifdef __aarch64__
++            /* don't leave a page writable that couldn't be written, such as one past the end of its file */
++            if (ret != KERN_SUCCESS)
++                mach_vm_protect( process_port, current_address, write_size, 0, info.protection );
++#endif
+             if (ret != KERN_SUCCESS) break;
+ 
+             ret = mach_vm_protect( process_port, current_address, write_size, 0,

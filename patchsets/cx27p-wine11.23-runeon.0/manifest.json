@@ -366,17 +366,17 @@
     {
       "order": 15,
       "path": "patches/runeon/0321-server-arm64-write-to-host-read-only-pages.patch",
-      "sha256": "895fe3f9fabcb9251d27c7403a70a3b62979f77b3bb3811fab07d2a3200740d7",
+      "sha256": "4f1a45769a808203deec915dcbeaff48574dc9f65868b715a03b163e49873a67",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
-      "summary": "wineserver, native arm64 macOS only (server/mach.c): write_process_memory() no longer refuses a region that is read-only on the host. Copy-on-write image pages before their first write, pages macOS keeps unwritable while they are executable, and pages the emulator write-protected are read-only there although the process may write them, so WriteProcessMemory() and NtWriteVirtualMemory() failed with access denied where Windows writes. The code after the refusal, which makes the region writable for the write and restores it, is unchanged. Under Rosetta the refusal is skipped already; the x86_64 code is unchanged. The server does not know Windows page protections, so NtWriteVirtualMemory() now also writes private pages that are read-only or inaccessible for Windows and read-only views of a file opened for writing, as on x86_64 under Rosetta; WriteProcessMemory() still checks the protection first. Taken from MetalSharp-Wine d7435e23020f, compiled out on arm64 instead of removed and without its VM_PROT_COPY. No opt-in, see MAINTENANCE.md. No wineserver protocol change; no process matching. ABI-sensitive module (server).",
-      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: rewriting the bytes already there in the own process. Without this patch WriteProcessMemory() fails with ERROR_ACCESS_DENIED in an ARM64 process for a PAGE_EXECUTE_READWRITE page whose code ran and for ntdll's NtProtectVirtualMemory export, and NtWriteVirtualMemory() returns STATUS_ACCESS_DENIED in x64 and x86 processes for a page with translated code; with it all succeed. The same checks give the same results on an x86_64 build with and without this patch.",
+      "summary": "wineserver, native arm64 macOS only (server/mach.c): write_process_memory() no longer refuses a region that is read-only on the host. Copy-on-write image pages before their first write, pages macOS keeps unwritable while they are executable, and pages the emulator write-protected are read-only there although the process may write them, so WriteProcessMemory() and NtWriteVirtualMemory() failed with access denied where Windows writes. The code after the refusal, which makes the region writable for the write and restores it, now also runs for ranges of more than 32 KB, for which mach_vm_write() reports another error, and restores the protection when the write fails. Under Rosetta the refusal is skipped already; the x86_64 code is unchanged. The server does not know Windows page protections, so NtWriteVirtualMemory() now also writes private pages that are read-only or inaccessible for Windows, reserved memory included, and read-only views of a file opened for writing, as on x86_64 under Rosetta; WriteProcessMemory() still checks the protection first. Taken from MetalSharp-Wine d7435e23020f, compiled out on arm64 instead of removed and without its VM_PROT_COPY; the large ranges and the restored protection are added here. No opt-in, see MAINTENANCE.md. No wineserver protocol change; no process matching. ABI-sensitive module (server).",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: rewriting the bytes already there in the own process. Without this patch WriteProcessMemory() fails with ERROR_ACCESS_DENIED in an ARM64 process for a PAGE_EXECUTE_READWRITE page whose code ran and for ntdll's NtProtectVirtualMemory export, and NtWriteVirtualMemory() returns STATUS_ACCESS_DENIED in x64 and x86 processes for a page with translated code; with it all succeed, also for 36 and 128 KB that include such a page. Overwriting every section of a loaded DLL leaves its file unchanged. The function compiled into a native harness puts the protection back after a failed write and leaves MAP_JIT memory as it was. The first checks give the same results on an x86_64 build with and without this patch; there the large ranges still fail.",
       "provenance": {
         "repository": "https://github.com/metalsharp/MetalSharp-Wine",
         "commit": "d7435e23020f67333ceabbbe0ed5366595a77204",
         "author": "Avery Felts",
-        "note": "server/mach.c (LGPL-2.1-or-later): the refusal is compiled out on arm64 instead of removed, so x86_64 is unchanged, and VM_PROT_COPY is left out."
+        "note": "server/mach.c (LGPL-2.1-or-later): the refusal is compiled out on arm64 instead of removed, so x86_64 is unchanged, VM_PROT_COPY is left out, and large ranges and the protection after a failed write are handled."
       },
       "verification": [
         {
@@ -394,17 +394,17 @@
     {
       "order": 16,
       "path": "patches/runeon/0322-ntdll-wow64-notify-emulator-of-written-memory.patch",
-      "sha256": "3cf1a98e163bb57cc12ae8aaf622cfd0e9cb59bd25f50248c5178ff90f923a69",
+      "sha256": "b08cc205fffc633969f7a8b779d31e72a80836f22e6121507b496e5a2b5aa039",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
-      "summary": "ntdll PE side, ARM64EC (signal_arm64ec.c), and wow64: after a successful NtWriteVirtualMemory() the emulator of the written process is told to drop its translations of code there, through its memory dirty callback for the own process and a CrossProcessMemoryWrite notification for another one. The write goes through the server and the emulator does not see it, so a program that rewrote code it had run with this call alone kept running the old translation. WriteProcessMemory() flushes and was not affected. The target of a cross-process write acts on the notification when its emulator next reads its pending work, as after WriteProcessMemory(). Reachable since 0321. From MetalSharp-Wine 1f4921b5a8de and e64bfacee138; the WoW64 write into the own process is added here. On x86_64 there is no emulator to tell; wow64.dll only looks up the target's notification list, as its other cross-process calls do. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive modules (ntdll, wow64).",
-      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: a function on a PAGE_EXECUTE_READWRITE page runs 1000 times, is rewritten with NtWriteVirtualMemory() and runs again, in the own process (x64, x86) and from an x64 or x86 parent into an x64 or x86 child that translates other new code first. With 0321 but without this patch the old code runs in every case; with it the new code runs. A child that only runs code translated before keeps the old translation until its emulator reads the notification, with this call and with WriteProcessMemory().",
+      "summary": "ntdll PE side, ARM64EC (signal_arm64ec.c), and wow64: after NtWriteVirtualMemory(), and after NtWow64WriteVirtualMemory64() in wow64, the emulator of the written process is told to drop its translations of code there, through its memory dirty callback for the own process and a CrossProcessMemoryWrite notification for another one. The write goes through the server and the emulator does not see it, so a program that rewrote code it had run with this call alone kept running the old translation. WriteProcessMemory() flushes and was not affected. A write that failed is reported too, as it can have changed the start of the range. The target of a cross-process write acts on the notification when its emulator next reads its pending work, as after WriteProcessMemory(). Reachable since 0321. From MetalSharp-Wine 1f4921b5a8de and e64bfacee138; the WoW64 write into the own process, NtWow64WriteVirtualMemory64() and the failed write are added here. On x86_64 there is no emulator to tell; wow64.dll only looks up the target's notification list, as its other cross-process calls do. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive modules (ntdll, wow64).",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: a function on a PAGE_EXECUTE_READWRITE page runs 1000 times, is rewritten with NtWriteVirtualMemory() and runs again, in the own process (x64, x86) and from an x64 or x86 parent into an x64 or x86 child that translates other new code first. With 0321 but without this patch the old code runs in every case; with it the new code runs, also after NtWow64WriteVirtualMemory64() and after a write whose end is unmapped. A child that only runs code translated before keeps the old translation until its emulator reads the notification, with this call and with WriteProcessMemory().",
       "provenance": {
         "repository": "https://github.com/metalsharp/MetalSharp-Wine",
         "commit": "e64bfacee138708059530e6e1613b1a5a78ddfbd",
         "author": "Avery Felts",
-        "note": "dlls/ntdll/signal_arm64ec.c and dlls/wow64/virtual.c (LGPL-2.1-or-later), together with 1f4921b5a8decd090fbe1ae4e1cb78fea743a6a1 by the same author; comments reworded, the WoW64 write into the own process added."
+        "note": "dlls/ntdll/signal_arm64ec.c and dlls/wow64/virtual.c (LGPL-2.1-or-later), together with 1f4921b5a8decd090fbe1ae4e1cb78fea743a6a1 by the same author; comments reworded; the WoW64 write into the own process, NtWow64WriteVirtualMemory64() and the failed write added."
       },
       "verification": [
         {
@@ -414,7 +414,7 @@
         },
         {
           "path": "dlls/wow64/virtual.c",
-          "contains": "            pBTCpuNotifyMemoryDirty( addr, size );",
+          "contains": "        pBTCpuNotifyMemoryDirty( addr, size );",
           "occurrences": 1
         }
       ]
@@ -422,11 +422,11 @@
     {
       "order": 17,
       "path": "patches/runeon/0323-ntdll-arm64ec-keep-native-registers-in-set-context.patch",
-      "sha256": "8a01e02a68c8887a4121643fc26da0ade4655abab05b3df0a89bcb6cb147f16b",
+      "sha256": "23410c5ecd9a7328083f4b83f43010d2546cef4052bcfe4f5f23eb2e45f3b8f0",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
-      "summary": "ntdll PE side, ARM64EC only (signal_arm64ec.c): NtSetContextThread() takes x13, x14, x23, x24 and x28, which an x64 context has no room for, from the thread's current context instead of clearing them, unless the new context moves the thread elsewhere or the thread is the caller. The emulator uses them on its way between x64 and native code, so a thread suspended there whose context was read and written back unchanged crashed or hung. From MetalSharp-Wine 2948d60eb241 without its copy of v16-v31, which on this base would overwrite the YMM high halves passed with CONTEXT_XSTATE; see 0325 for those registers. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll), single wrapper.",
+      "summary": "ntdll PE side, ARM64EC only (signal_arm64ec.c): NtSetContextThread() takes x13, x14, x23, x24 and x28, which an x64 context has no room for, from the thread's current context instead of clearing them, unless the new context moves the thread elsewhere, the thread is the caller or the handle gives no THREAD_GET_CONTEXT access. The emulator uses them on its way between x64 and native code, so a thread suspended there whose context was read and written back unchanged crashed or hung. From MetalSharp-Wine 2948d60eb241 without its copy of v16-v31, which on this base would overwrite the YMM high halves passed with CONTEXT_XSTATE; see 0325 for those registers. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll), single wrapper.",
       "testStrategy": "Standalone checks, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: 3000 rounds of suspend, read context, write it back, resume on an x64 thread that keeps calling ARM64EC code fail in three of three runs without this patch and with 0325 alone, and pass in three of three with this patch alone and with both. An ARM64EC thread with known values in the registers has all five cleared without this patch and kept with it; YMM high halves passed with CONTEXT_XSTATE are set as before.",
       "provenance": {
         "repository": "https://github.com/metalsharp/MetalSharp-Wine",
@@ -445,17 +445,17 @@
     {
       "order": 18,
       "path": "patches/runeon/0324-ntdll-arm64ec-start-native-export-on-x64-export.patch",
-      "sha256": "e344324d1f277406b05ccda046d0c48e10f958022820ffec4486aee92f065ac4",
+      "sha256": "6e984037d6ebb9774809ababb86f762a30b7238e20f5c52eb2d6090f958e4232",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
-      "summary": "ntdll PE side, ARM64EC only (signal_arm64ec.c): a new thread of an x64 process whose entry is a native ARM64 export of a hybrid ARM64X module is started on the export of the same name that x64 code gets. Such an entry comes from the export table in the module's file, as an injector may read it, and was run as x64 code. The native export table is read by mapping the file as an ARM64 image, only when the entry is not ARM64EC code and lies in a hybrid module; every other entry and every failure starts the thread where it was. From MetalSharp-Wine ee590cf78110. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll).",
+      "summary": "ntdll PE side, ARM64EC only (signal_arm64ec.c): a new thread of an x64 process whose entry is a native ARM64 export of a hybrid ARM64X module is started on the export of the same name that x64 code gets. Such an entry comes from the export table in the module's file, as an injector may read it, and was run as x64 code. The native export table is read by mapping the file as an ARM64 image, only when the entry is not ARM64EC code and lies in a hybrid module; every other entry and every failure starts the thread where it was. The module is looked up with the loader lock held. From MetalSharp-Wine ee590cf78110. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll).",
       "testStrategy": "Standalone checks, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: an x86_64 program reads kernel32's LoadLibraryW from the file's export table and starts a thread on it to load a DLL. Without this patch the process dies with an access violation at the entry address plus 2; with it the DLL is loaded. Windows was not checked.",
       "provenance": {
         "repository": "https://github.com/metalsharp/MetalSharp-Wine",
         "commit": "ee590cf78110e956fa32e94c5245186822b4432b",
         "author": "Avery Felts",
-        "note": "dlls/ntdll/signal_arm64ec.c (LGPL-2.1-or-later), code unchanged apart from the argument of the call; comment reworded."
+        "note": "dlls/ntdll/signal_arm64ec.c (LGPL-2.1-or-later), the module lookup takes the loader lock; the argument of the call and the comment differ."
       },
       "verification": [
         {
