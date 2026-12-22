@@ -54,3 +54,4 @@ patches/runeon/0335-ntdll-arm64ec-unwind-from-corrected-context.patch
 patches/runeon/0336-ntdll-arm64ec-crossarchitecture-changed-code.patch
 patches/runeon/0337-server-arm64-signal-unanswered-suspend-again.patch
 patches/runeon/0122-mmdevapi-log-failed-unix-call.patch
+patches/runeon/0128-mmdevapi-spatial-static-object-order.patch

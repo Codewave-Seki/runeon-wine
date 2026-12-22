@@ -1519,6 +1519,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 57,
+      "path": "patches/runeon/0128-mmdevapi-spatial-static-object-order.patch",
+      "sha256": "0bfc4243d0a911d6a48ca9566dbf93649bc64e187575085cecde13d4e4d4d877",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/gauthierpiarrette/highball-engine",
+        "commit": "74d393b73c15c8240d4ff4c75fcb182ecc9c217c",
+        "author": "Tx (TxCsOffc)",
+        "note": "Adapted downstream fix (patch 0022), code unchanged; WineHQ still has the old mapping as of wine-11.20."
+      },
+      "summary": "static_mask_to_channels() gives each spatial audio static object the channel WAVEFORMATEXTENSIBLE order gives its speaker, the number of mask bits below it, so back left/right and back centre come before side left/right, and stores it at the object's own AudioObjectType_to_index() entry, so back centre is found. Before, a 7.1 or 7.1.4 bed had its side and back channels swapped and back centre was dropped. Not opt-in: it corrects a mapping Windows defines and changes nothing else.",
+      "testStrategy": "tests/spatial-static-map-check.py extracts the mapping from the patched source and checks 5.1, 7.1, 7.1.4 and a bed with back centre; scripts/integration-check.sh requires it. The unpatched function fails.",
+      "verification": [
+        {
+          "path": "dlls/mmdevapi/spatialaudio.c",
+          "contains": "map[idx] = __builtin_popcount(*mask & (table[i].speaker - 1));",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
