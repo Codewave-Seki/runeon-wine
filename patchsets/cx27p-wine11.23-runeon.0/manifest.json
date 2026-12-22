@@ -771,6 +771,53 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 29,
+      "path": "patches/runeon/0342-runeondxgi-shim.patch",
+      "sha256": "ba9bd3d3561d3dd9d9ab82b46051e63913d4b01f5ffec16108718af64c843fb1",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "New module runeondxgi.dll, an optional DXGI shim in front of a provider named rxdg.dll: it replaces a successful driver version of -1 with the one win32u registers for the reported vendor (off with RUNEON_DXGI_DRIVER_VERSION_CORRECTION=0), and with the opt-in policy DXGIWideDisplayModes adds 16:9 modes to a display that has none. Not loaded unless a launcher installs it. The code of 0105, 0215, 0228 and the runeondxgi part of 0221; built as ARM64X on arm64. No change to existing modules, the unix-call table or the wineserver protocol; no process matching in the module.",
+      "testStrategy": "tests/dxgi-wide-display-modes-check.py compiles the mode filter from the patched file; scripts/integration-check.sh requires it. tests/dxgi-driver-version.c covers the version correction. On both builds, an x64 program with the shim in front of Wine's own dxgi: the provider is loaded, and 16:9 modes appear only with the policy, set by name or by path. The version correction needs a provider that returns -1; with D3DMetal it is not yet tested on this base.",
+      "verification": [
+        {
+          "path": "configure.ac",
+          "contains": "WINE_CONFIG_MAKEFILE(dlls/runeondxgi)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/runeondxgi/driver.c",
+          "contains": "static const char version_marker[] = \"RUNEON_DXGI_DRIVER_VERSION_V1\";",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/runeondxgi/driver.c",
+          "contains": "    if (wide_modes) OutputDebugStringA(\"runeon-dxgi-wide-display-modes-1\");",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/runeondxgi/driver.c",
+          "contains": "static const char paths_marker[] __attribute__((used)) = RUNEON_APP_POLICY_PATHS_PROTOCOL;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/win32u/sysparams.c",
+          "contains": "case 0x8086: /* Intel */    return \"35.0.101.6314\";",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/win32u/sysparams.c",
+          "contains": "case 0x1002: /* AMD */      return \"35.0.21025.1024\";",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/win32u/sysparams.c",
+          "contains": "case 0x10de: /* Nvidia */   return \"35.0.15.6094\";",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
