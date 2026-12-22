@@ -1626,6 +1626,23 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 62,
+      "path": "patches/runeon/0231-winegstreamer-demuxer-queue-byte-limit.patch",
+      "sha256": "f1ac22dc4c64da4ec39bb5b2da8c79bac2b32744430ad763ae414fc1d01bda70",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "Wine's GStreamer media source keeps one decoded buffer per stream, so samples of a stream nobody is reading yet can only wait in decodebin's multiqueue between the demuxer and the decoders, whose only hard limit once playback starts is 8 MiB per stream (since GStreamer 1.20; the buffer-count limit grows while another queue is empty and time is not limited). A program that reads a synchronous Source Reader from one thread and keeps audio a few seconds ahead of video filled the video queue of a high bitrate file; the demuxer blocked on it, the audio queue ran empty and the audio read never returned (a 1024x576 WMV3/WMA2 ASF cutscene). Windows media sources buffer the samples that accumulate between RequestSample() calls. decodebin's max-size-bytes is set to 64 MiB, so each compressed queue may hold up to 64 MiB while its stream is not being read; a stream left further behind still blocks the demuxer, as before. Readers that keep every selected stream in step use no more memory than before; a stream read alone (others deselected or ended) may now be read ahead up to 64 MiB instead of 8 MiB. The buffer-count and time limits, buffering (network) streams and the prerolling limits are unchanged. Applies to every wg_parser user (media source, WM reader, DirectShow parser) without an opt-in: it is a deadlock fix and identifies no process.",
+      "testStrategy": "Both builds compile it, and media sources and media engine probes pass on both. The stall with a high bitrate file was not repeated on this base.",
+      "verification": [
+        {
+          "path": "dlls/winegstreamer/wg_parser.c",
+          "contains": "g_object_set(element, \"max-size-bytes\", 64 << 20, NULL);",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
