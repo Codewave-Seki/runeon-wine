@@ -40,6 +40,14 @@ current protection instead of the one at allocation, so code in memory
 that was allocated without execute permission and made executable later
 is translated again as well; the old code ran on before.
 
+The step also made the pages PAGE_NOACCESS for a moment, so a thread of
+the process that ran or read them just then crashed. Make them writable
+for that moment instead: Rosetta takes notice of that too, and no access
+is taken away. A page with write watch can stay read-only on the host
+through this, so set_vprot() takes execute access away and puts it back
+there, under the lock that the fault handler waits for before it lets
+the thread go on.
+
 Tested with standalone checks on an x86_64 build under Rosetta, x64 and
 x86 programs, own process and x64/x86 parent and child: 0x8000, 0x8001,
 0x9000 and 0x20000 bytes, with the page that ran code first, in the
@@ -47,7 +55,12 @@ middle and last. Without this patch everything above 0x8000 fails; with
 it all are written, the new code runs and no protection changes.
 Ranges over RW, R, RX, RWX and inaccessible pages: what was refused for
 a page that is not writable still is, and small writes give the same
-results except that the protections stay. A view of a file opened
+results except that the protections stay. The new code also runs, and
+the protection stays, in image pages, views of file and pagefile
+sections, memory with write watch and with PAGE_NOCACHE. While one
+thread runs a function on the page and another reads it, seven cases of
+2 seconds each see no fault, own process and child, x64 and x86; with
+PAGE_NOACCESS there were up to thousands. A view of a file opened
 read-only still refuses the write, and overwriting every section of a
 loaded DLL leaves its file unchanged. The server function compiled
 into a native program gives the same output with and without this patch
@@ -147,7 +160,30 @@ No wineserver protocol change, and no process is matched.
              ret = mach_vm_protect( process_port, current_address, write_size, 0,
 --- a/dlls/ntdll/unix/virtual.c
 +++ b/dlls/ntdll/unix/virtual.c
-@@ -7128,23 +7128,49 @@
+@@ -1910,6 +1910,10 @@
+     }
+     return TRUE;
+ }
++#endif
++
++#ifdef __APPLE__
++static int is_apple_silicon(void);
+ #endif
+ 
+ /***********************************************************************
+@@ -1927,6 +1931,11 @@
+         set_page_vprot_default( base, size, vprot | VPROT_WRITEWATCH );
+         /* each page may need different protections depending on write watch flag */
+         set_page_vprot_bits( base, size, vprot & ~VPROT_WRITEWATCH, ~vprot & ~VPROT_WRITEWATCH );
++#ifdef __APPLE__
++        /* a watched page may stay read-only on the host, Rosetta has to see a change for
++         * toggle_executable_pages_for_rosetta() */
++        if ((vprot & VPROT_EXEC) && is_apple_silicon()) mprotect_range( base, size, 0, VPROT_EXEC );
++#endif
+     }
+     else
+     {
+@@ -7128,24 +7137,53 @@
  static void toggle_executable_pages_for_rosetta( HANDLE process, void *addr, SIZE_T size )
  {
      MEMORY_BASIC_INFORMATION info;
@@ -174,15 +210,18 @@ No wineserver protocol change, and no process is matched.
 -        NtProtectVirtualMemory( process, &addr, &size, origprot, &noexec );
 +        if (info.Protect & 0xf0)
 +        {
-+            DWORD origprot, noexec;
++            DWORD origprot, prot;
 +
 +            addr = ptr;
 +            size = min( next, end ) - ptr;
-+            if (!NtProtectVirtualMemory( process, &addr, &size, PAGE_NOACCESS, &origprot ))
-+                NtProtectVirtualMemory( process, &addr, &size, origprot, &noexec );
++            /* write access works as well as removing execute access, and doesn't make other
++             * threads fault that run or read the pages meanwhile */
++            prot = info.Type == MEM_PRIVATE ? PAGE_EXECUTE_READWRITE : PAGE_EXECUTE_WRITECOPY;
++            if (!NtProtectVirtualMemory( process, &addr, &size, prot, &origprot ))
++                NtProtectVirtualMemory( process, &addr, &size, origprot, &prot );
 +        }
-+    }
-+}
+     }
+ }
 +
 +/* Rosetta makes a page the process may write read-only on the host when it runs code from it, and
 + * wineserver, which doesn't know the page's protection here, then can't tell it from a page that is
@@ -201,12 +240,13 @@ No wineserver protocol change, and no process is matched.
 +    {
 +        if (NtQueryVirtualMemory( process, ptr, MemoryBasicInformation, &info, sizeof(info), &ret )) break;
 +        if (info.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ)) return TRUE;
-     }
++    }
 +    return FALSE;
- }
++}
  #endif
  
-@@ -7157,6 +7183,14 @@
+ /***********************************************************************
+@@ -7157,6 +7195,14 @@
  {
      unsigned int status;
  
