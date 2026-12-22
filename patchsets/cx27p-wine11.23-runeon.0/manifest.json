@@ -2509,6 +2509,28 @@
           "occurrences": 3
         }
       ]
+    },
+    {
+      "order": 93,
+      "path": "patches/runeon/0411-ntdll-log-builtin-code-faults.patch",
+      "sha256": "9ae86625fd79aa429a514c7aa2d4a0f65935c3b570f350d0e7974cadb64503b9",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "ntdll, PE and Unix side, all architectures: ERR lines on the codepage channel for the first four execute faults or illegal instructions inside builtin code and the first sixteen protection changes of builtin code. Port of 0208. Logging only; dispatch, handlers and protection are unchanged. No opt-in, see MAINTENANCE.md.",
+      "testStrategy": "A standalone check, run by the maintainer and not carried here, makes a function of kernelbase not executable and runs it, replaces its start with an illegal instruction, changes its protection twenty times, and raises 20,000 illegal instructions in its own code: x64, x86 and ARM64 on both builds: four and two fault lines, sixteen lines for the changes, none for its own code, which raises them as fast as before. A new prefix is made without any line.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/exception.c",
+          "contains": "static void log_builtin_code_fault( const EXCEPTION_RECORD *rec )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "static void log_builtin_code_protect( const struct file_view *view, char *base, size_t size,",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
