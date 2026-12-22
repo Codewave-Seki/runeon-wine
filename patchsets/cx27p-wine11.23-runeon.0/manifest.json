@@ -1218,6 +1218,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 46,
+      "path": "patches/runeon/0354-kernelbase-app-packages-from-registry.patch",
+      "sha256": "96bdd8fc90800b88cba684c0faf5a10b0174e5662dc48eb52a2bf909c241ee55",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "kernelbase GetPackagesByPackageFamily() lists the app packages registered in the AppModel package repository instead of answering zero, the new GetPackagePath() reads their path, and wine.inf registers the Microsoft.VCLibs.140.00 framework package for each architecture, on arm64 for x64 programs too (Wine bug 55397). Port of 0132, whose PackageFullNameFromId() the base has from WineHQ; there two defects are fixed, a buffer overflow and a missing separator in the name. Always on, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "tests/app-packages-probe.c on both builds, x64 and x86, in a prefix made by the patched wine.inf: the VCLibs package of its architecture is listed, its full name goes through PackageIdFromFullName() and PackageFullNameFromId() unchanged, a short buffer is refused, and GetPackagePath() gives the system directory. Without the patch no package is listed.",
+      "provenance": {
+        "repository": "https://github.com/gauthierpiarrette/highball-engine",
+        "commit": "e13247c012c6d71fb705406d31b714bfea714cfc",
+        "author": "Paul Gofman (Proton)",
+        "note": "Downstream port of Proton's implementations (ValveSoftware/wine, Paul Gofman: GetPackagesByPackageFamily 7b4037421ea8c407837548f0f9a1b5ca5e2b1226, GetPackagePath 8089c27dae7b4f47893cf2b29d6e8bbf7b1555db, PackageFullNameFromId c18ebc392d1eb3f18f8b44034d088678841112b8, wine.inf 09fbb2c010216c304c2e8cf2b145d43002c4b082) as carried by highball-engine patch 0024; PackageFullNameFromId accepts a NULL resource id as WineHQ's ef6c413c68 (wine-11.18) does, which still stubs the other two."
+      },
+      "verification": [
+        {
+          "path": "dlls/kernelbase/version.c",
+          "contains": "LONG WINAPI GetPackagePath(const PACKAGE_ID *package_id, const UINT32 reserved, UINT32 *length, WCHAR *path)",
+          "occurrences": 1
+        },
+        {
+          "path": "loader/wine.inf.in",
+          "contains": "[Packages.ntarm64]",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

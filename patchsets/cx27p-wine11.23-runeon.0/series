@@ -43,3 +43,4 @@ patches/runeon/0350-kernelbase-middleware-cef-arguments.patch
 patches/runeon/0351-kernelbase-vuplex-accelerated-paint-policy.patch
 patches/runeon/0352-kernelbase-steam-launch-preparation.patch
 patches/runeon/0353-kernelbase-gb18030-codepage.patch
+patches/runeon/0354-kernelbase-app-packages-from-registry.patch
