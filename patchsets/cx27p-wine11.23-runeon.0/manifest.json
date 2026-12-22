@@ -1879,6 +1879,55 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 71,
+      "path": "patches/upstream/0388-wine-12.0-rc2-targeted-fixes.patch",
+      "sha256": "ae75d762488d3d7ec3186f05c59a601f52a2ce3ff45d983217ab77d7ec61037e",
+      "kind": "upstream-backport",
+      "status": "active",
+      "risk": "medium",
+      "firstWineRelease": "wine-12.0-rc2",
+      "upstreamCommits": [
+        "be88abe3b814d15db254ac6f3aea8886ffc4525d",
+        "bba498b42be96d9223c0b2b1fc795670cba88453",
+        "1a091257072817e41b176117e365b88aee4eec5d",
+        "43cd1bd76273d9b08acb34dd7a2c415a5218c958",
+        "581ecf5f41806a2c07fd160aaca6cdbf51905a57",
+        "b81d6cd02d62b2fb52b0e1bbbcc533df5b10ac67",
+        "1118873428e42051eab363efb6d161ae19f9dc0e",
+        "11bc45e8206c939e6da1c9fe50d2cda39ca85fa3"
+      ],
+      "adaptation": "All eight commits have upstream's production code, at the places upstream has them. Test-only hunks are omitted.",
+      "summary": "Eight fixes of wine-12.0-rc1 and rc2, the commits of 0226: setupapi no longer asks forever for a missing source file; xmllite reads documents longer than one chunk with multibyte characters or UTF-16 correctly; wined3d updates the fragment settings when colour keying changes and has the right size for two packed formats, as d3dx9 now has; d3d11 checks the array size of 1D array views. No architecture-specific code.",
+      "testStrategy": "Both builds compile every module without a new warning. Each defect was confirmed in the base source. Not run: Wine's tests of these modules.",
+      "verification": [
+        {
+          "path": "dlls/setupapi/devinst.c",
+          "contains": "static UINT CALLBACK driver_store_queue_callback(",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/xmllite/reader.c",
+          "contains": "/* Third byte of 4 byte sequence, skip three. */",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/wined3d/stateblock.c",
+          "contains": "&& (texture->color_key_flags & WINED3D_CKEY_SRC_BLT) != (prev->color_key_flags & WINED3D_CKEY_SRC_BLT))",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/wined3d/utils.c",
+          "contains": "{WINED3DFMT_R8G8_B8G8,          2, 1, 4,  WINED3D_FORMAT_ATTR_BLOCKS_NO_VERIFY},",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/d3dx9_36/d3dx_helpers.c",
+          "contains": "{D3DX_PIXEL_FORMAT_R8G8_B8G8_UNORM,          { 0,  0,  0,  0}, { 0,  0,  0,  0},  2, 2, 1,  4,",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
