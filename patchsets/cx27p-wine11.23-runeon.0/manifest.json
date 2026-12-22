@@ -1464,6 +1464,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 55,
+      "path": "patches/runeon/0337-server-arm64-signal-unanswered-suspend-again.patch",
+      "sha256": "e87a1b023ec32697170be66ae33887df11cb2f4be1910f004a65fe9c9da2bd60",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "server/thread.c, arm64 server only: Apple's CrossArchitecture can keep the suspend signal to itself when it interrupts it on the way into or out of translated code, and a thread that stays in translated code then ran on while GetThreadContext() waited forever. The server signals a thread again every 20 ms until it waits for the cooperative suspend, has sent its context or has ended. An additional signal can't suspend twice, since the suspend count does not change. FEX and native code answer the first signal. No opt-in, see MAINTENANCE.md. No wineserver protocol change; no process matching.",
+      "testStrategy": "On native arm64, x64 program: a thread that rewrites and calls code and makes system calls is suspended, read, optionally set, and resumed in a loop. With CrossArchitecture and without this patch it hangs in most runs, waiting for a context; with it no run hangs, and the slowest answer in ten runs of about 15000 suspends was 389 ms. With a growing delay as in the source commit it was 6139 ms. What it does not fix: at about 1 of 1000 suspends in that loop, a system call of the suspended thread returns a wrong status with CrossArchitecture. FEX answers within 1 ms with and without it, and has no wrong results.",
+      "provenance": {
+        "repository": "https://github.com/metalsharp/MetalSharp-Wine",
+        "commit": "30566321bc411be61c57e7387eaf47e580a0e76f",
+        "author": "Avery Felts",
+        "note": "server/thread.c (LGPL-2.1-or-later): a fixed delay instead of a growing one, arm64 only."
+      },
+      "verification": [
+        {
+          "path": "server/thread.c",
+          "contains": "static void signal_thread_context( struct context *context, struct thread *thread )",
+          "occurrences": 1
+        },
+        {
+          "path": "server/thread.c",
+          "contains": "if (native_machine != IMAGE_FILE_MACHINE_ARM64) return;  /* there is no emulator */",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
