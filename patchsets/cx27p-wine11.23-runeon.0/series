@@ -15,3 +15,4 @@ patches/runeon/0320-ntdll-arm64ec-retry-query-into-emulator-protected-buffer.pat
 patches/runeon/0321-server-arm64-write-to-host-read-only-pages.patch
 patches/runeon/0322-ntdll-wow64-notify-emulator-of-written-memory.patch
 patches/runeon/0323-ntdll-arm64ec-keep-native-registers-in-set-context.patch
+patches/runeon/0324-ntdll-arm64ec-start-native-export-on-x64-export.patch

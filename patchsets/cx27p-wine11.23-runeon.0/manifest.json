@@ -441,6 +441,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 18,
+      "path": "patches/runeon/0324-ntdll-arm64ec-start-native-export-on-x64-export.patch",
+      "sha256": "e344324d1f277406b05ccda046d0c48e10f958022820ffec4486aee92f065ac4",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll PE side, ARM64EC only (signal_arm64ec.c): a new thread of an x64 process whose entry is a native ARM64 export of a hybrid ARM64X module is started on the export of the same name that x64 code gets. Such an entry comes from the export table in the module's file, as an injector may read it, and was run as x64 code. The native export table is read by mapping the file as an ARM64 image, only when the entry is not ARM64EC code and lies in a hybrid module; every other entry and every failure starts the thread where it was. From MetalSharp-Wine ee590cf78110. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll).",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: an x86_64 program reads kernel32's LoadLibraryW from the file's export table and starts a thread on it to load a DLL. Without this patch the process dies with an access violation at the entry address plus 2; with it the DLL is loaded. Windows was not checked.",
+      "provenance": {
+        "repository": "https://github.com/metalsharp/MetalSharp-Wine",
+        "commit": "ee590cf78110e956fa32e94c5245186822b4432b",
+        "author": "Avery Felts",
+        "note": "dlls/ntdll/signal_arm64ec.c (LGPL-2.1-or-later), code unchanged apart from the argument of the call; comment reworded."
+      },
+      "verification": [
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "    context.c.X0 = fixup_native_thread_entry( context.c.X0 );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
