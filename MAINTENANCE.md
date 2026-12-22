@@ -180,6 +180,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0350` (`cx27-arm64`) | `0100` and `0212` on this base, in one patch: the CEF hosts of Steam, the Rockstar Social Club and the EA app need their GPU work in process, or their pages never reach the window on the macOS graphics translation layers. | Matched by middleware process name, never a game, as in `0100` and `0212`. `--in-process-gpu` for the main process only; the SwiftShader switches for every SocialClubHelper process. Options already present are not repeated. |
 | `0353` (`cx27-arm64`) | `0115` and `0116` on this base, unchanged, in one patch: code page 54936 (GB18030), which Windows implements in code and Wine lacks. | Code page 54936 only; msvcrt keeps refusing it in `setlocale()` and `_setmbcp()` as before. |
 | `0354` (`cx27-arm64`) | `0132` on this base: answers app package lookups from the registry and registers the VCLibs framework package in `wine.inf`, as Windows has it. The base's `PackageFullNameFromId()` wrote past a short buffer and gave names that cannot be parsed. | The three lookup functions and the VCLibs entries, which do not replace existing values. |
+| `0355` (`cx27-arm64`) | `0160` on this base: gives builtin `vcruntime140` and `msvcp140_1` the file version every Windows VC14 runtime DLL has. | Version resources of those two DLLs only (14.50.35719); no code changes. |
 
 ## The cx27-arm64 branch
 

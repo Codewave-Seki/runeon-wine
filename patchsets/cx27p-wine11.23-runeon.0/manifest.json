@@ -1246,6 +1246,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 47,
+      "path": "patches/runeon/0355-vc14-builtin-versions.patch",
+      "sha256": "480ac4b36456d7205738b459b6f40ae353b728dac8fe7169150cea38e9433c0e",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "Builtin vcruntime140 and msvcp140_1 get the 14.50.35719 file version that msvcp140_2 and vcruntime140_1 have, as every Windows VC14 runtime DLL has one; a program that reads the version of each loaded VC14 DLL otherwise fails its check. Port of 0160, set in Makefile.in as this base does. Data only. Always on, see MAINTENANCE.md. ",
+      "testStrategy": "tests/vc14-version-probe.c on both builds, x64 and x86, in a fresh prefix without a native VC++ runtime: every VC14 builtin reports 14.x. Without the patch these two report none.",
+      "verification": [
+        {
+          "path": "dlls/vcruntime140/Makefile.in",
+          "contains": "VER_PRODUCTVERSION      = 14,50,35719,0",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/msvcp140_1/Makefile.in",
+          "contains": "VER_PRODUCTVERSION      = 14,50,35719,0",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
