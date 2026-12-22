@@ -33,3 +33,4 @@ patches/runeon/0345-opengl32-es2-compat-calls-in-legacy-contexts.patch
 patches/runeon/0346-win32u-standard-display-mode.patch
 patches/runeon/0162-wined3d-clear-active-lights-on-stateblock-cleanup.patch
 patches/runeon/0347-ntdll-d3dmetal-adapter-identity.patch
+patches/runeon/0348-ntdll-moltenvk-vertex-attributes-from-buffer.patch

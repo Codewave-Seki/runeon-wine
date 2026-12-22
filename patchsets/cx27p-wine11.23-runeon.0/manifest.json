@@ -951,6 +951,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 36,
+      "path": "patches/runeon/0348-ntdll-moltenvk-vertex-attributes-from-buffer.patch",
+      "sha256": "de87e253aaf2fd096f581b08c9dd540496af138a9894da3e16a787e15fa4ed67",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "ntdll Unix side (unix/env.c, unix/loader.c): with the opt-in policy MoltenVKVertexAttributesFromBuffer a process sets MVK_MISSING_VERTEX_ATTRIBUTES_FROM_BUFFER=1 before any Windows code runs, unless the caller set it, and logs one RUNEON_MOLTENVK_VERTEX_ATTRIBUTES line. Every process drops a value a parent's policy set. Port of 0223, moved out of unix/signal_x86_64.c; the same condition on arm64 and x86_64. Needs 0340. No structure, export, unix-call or protocol change; no process matching in Wine.",
+      "testStrategy": "On both builds, x64 programs: one log line with the value 1 when the policy is on, the caller's own value kept, none when the policy is off. What a MoltenVK build draws with it is not covered here.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/env.c",
+          "contains": "\"RUNEON_MOLTENVK_VERTEX_ATTRIBUTES runeon-moltenvk-vertex-attributes-from-buffer-1 value=%s",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/loader.c",
+          "contains": "    moltenvk_vertex_attributes_policy();",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
