@@ -111,7 +111,7 @@ else skip_check dxgi-wide-display-modes; fi
 
 if listed runeon/0221-runeon-app-policy-paths.patch || feature include/wine/runeon_app_policy.h RUNEON_APP_POLICY_PATHS_PROTOCOL; then
   run_check app-policy-paths app-policy-paths-check.py "$candidate_root"
-else skip_check; fi
+else skip_check app-policy-paths; fi
 
 # Checks a CrossOver 27 patch set has to run; add one with the patch it tests.
 if [[ "$patch_set_id" == cx27p-* ]]; then
