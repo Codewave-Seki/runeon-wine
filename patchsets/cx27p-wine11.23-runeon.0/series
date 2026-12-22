@@ -70,3 +70,4 @@ patches/runeon/0378-ntdll-msync-keep-alert-index-open.patch
 patches/runeon/0386-ntdll-dual-stack-ipv4-options-policy.patch
 patches/upstream/0388-wine-12.0-rc2-targeted-fixes.patch
 patches/runeon/0387-winegstreamer-media-source-2d-buffers-policy.patch
+patches/runeon/0384-mf-source-resolver-async-results.patch

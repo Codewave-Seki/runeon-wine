@@ -1956,6 +1956,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 73,
+      "path": "patches/runeon/0384-mf-source-resolver-async-results.patch",
+      "sha256": "c90c28218dcd2a614f6165bf270b244df64c5f1bf24dcac8c2f95886e1c56633",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "mfplat and mf: End*() of an asynchronous source resolver request returns the handler's own error and removes the request, and the scheme handlers create media sources asynchronously, so concurrent opens no longer block each other on the I/O queue. One patch for 0189 and 0190. No opt-in, see MAINTENANCE.md. No structure shared between modules, no architecture-specific code.",
+      "testStrategy": "test_source_resolver_async() in dlls/mfplat/tests/mfplat.c, built from the patched source and run on both builds, x64 and x86: errors and handler states of failing requests, and concurrent opens that complete. No failure in the mfplat and mf tests but four in an existing Direct3D texture test.",
+      "verification": [
+        {
+          "path": "dlls/mf/scheme_handler.c",
+          "contains": "resolver_callback_iface.lpVtbl",
+          "occurrences": 4
+        },
+        {
+          "path": "dlls/mfplat/tests/mfplat.c",
+          "contains": "static void test_source_resolver_async(void)",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
