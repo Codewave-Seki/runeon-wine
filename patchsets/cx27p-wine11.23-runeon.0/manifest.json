@@ -1978,6 +1978,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 74,
+      "path": "patches/runeon/0385-mf-sar-clock-calls-outside-lock.patch",
+      "sha256": "fb9008fb11e2539d538f30dfaf683378713ff0d6ae00730ee03fc7a34f28bc18",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "mf streaming audio renderer: SetPresentationClock() and Shutdown() call the presentation clock after the renderer lock is released, which removes a deadlock between a thread that reads the time and one that shuts the renderer down. Port of 0200 with its tests. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "test_sar_clock_calls_unlocked() and test_sar_end_of_segment_clock() in dlls/mf/tests/mf.c, built from the patched source and run on both builds, x64 and x86, with the module's other tests: no failure.",
+      "verification": [
+        {
+          "path": "dlls/mf/tests/mf.c",
+          "contains": "static void test_sar_clock_calls_unlocked(void)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/mf/sar.c",
+          "contains": "    CRITICAL_SECTION bind_cs;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

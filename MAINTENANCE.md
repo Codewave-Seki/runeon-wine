@@ -196,6 +196,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0373` (`cx27-arm64`) | `0120` on this base: dsound does scalar floating point math with SSE, because Rosetta runs x87 code too slowly for the mixer. | The i386 dsound of the x86_64 build only; it mixes in single precision like the x64 build. The arm64 build is unchanged. |
 | `0378` (`cx27-arm64`) | `0150` on this base: under msync, thread exit closed the thread's alert index as if it were a file descriptor, closing an unrelated file, pipe or socket of the process. | Only with `WINEMSYNC`; without it thread exit is unchanged. |
 | `0384` (`cx27-arm64`) | `0189` and `0190` on this base: a failed asynchronous source resolver request lost its error and stayed queued, and four concurrent opens of files or URLs blocked the I/O queue for good. Nothing identifies a process, so there is nothing to opt in to. | `End*()` of asynchronous requests, and `MF_RESOLUTION_MEDIASOURCE` in the file, http, https and urlmon scheme handlers. Successful requests return the same objects. |
+| `0385` (`cx27-arm64`) | `0200` on this base: the clock calls the audio renderer with the clock lock held while the renderer called the clock with its own lock held, so reading the time while the renderer shut down or changed clocks could deadlock. Nothing to opt in to. | `audio_renderer_sink_SetPresentationClock()` and `Shutdown()` only: the same calls in the same order, after the renderer lock is released. |
 
 ## The cx27-arm64 branch
 
