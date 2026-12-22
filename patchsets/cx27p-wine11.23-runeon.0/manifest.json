@@ -1643,6 +1643,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 63,
+      "path": "patches/runeon/0370-winegstreamer-unfixed-caps-pool.patch",
+      "sha256": "9dfe914d568949141896a0601733128ffd429e348f3779e0be41f44b187b24c5",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/dappermint/winecx",
+        "commit": "9fcbfbe12bd9e3d03787909d9488009dcdba0a90",
+        "author": "millia ampora (dappermint)",
+        "note": "Adapted downstream implementation, not a WineHQ backport."
+      },
+      "summary": "winegstreamer.so (wg_transform.c): a video buffer pool whose allocation caps GStreamer cannot describe is declined instead of offered with buffers of size zero. Port of 0106. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Both builds compile it; decoding through the media source, the source reader and the media engine works on both. A decoder that sends unfixed caps was not tested.",
+      "verification": [
+        {
+          "path": "dlls/winegstreamer/wg_transform.c",
+          "contains": "if (!gst_video_info_from_caps(&pool->info, caps))",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
