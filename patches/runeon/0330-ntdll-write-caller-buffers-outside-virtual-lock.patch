@@ -18,9 +18,9 @@ Collect the result in local variables and store it after the lock is
 released. The same is done for the other functions in this file that
 stored with the lock held: MemoryRegionInformation,
 MemoryWorkingSetExInformation, NtMapViewOfSection(),
-NtMapViewOfSectionEx() and NtFlushVirtualMemory(). NtGetWriteWatch() has
-an array of any size to fill, so it catches the fault instead, and
-leaves the watches as they were.
+NtMapViewOfSectionEx(), NtFreeVirtualMemory() and NtFlushVirtualMemory().
+NtGetWriteWatch() has an array of any size to fill, so it catches the
+fault instead, and leaves the watches as they were.
 
 This does not make the call succeed on a page an emulator keeps
 read-only on a native arm64 host: it returns STATUS_ACCESS_VIOLATION
@@ -34,14 +34,15 @@ CommitSize no longer gets that field written past its end for an address
 in a reserved area. NtFlushVirtualMemory() and NtGetWriteWatch() read the
 size and write the granularity before the work instead of after it.
 
-A view stays mapped when its address can't be stored, as before.
+A view stays mapped, and memory stays freed, when the address can't be
+stored, as before.
 
 NtGetWriteWatch() faults with signals blocked, so this needs 0332.
 
 Tested with a standalone check on native arm64 and on x86_64 under
 Rosetta, x64 and x86 programs: VirtualQuery(), MemoryRegionInformation,
-QueryWorkingSetEx(), NtMapViewOfSection(), NtFlushVirtualMemory() and
-GetWriteWatch() with the output on a normal page, on a page whose code
+QueryWorkingSetEx(), NtMapViewOfSection(), NtFreeVirtualMemory(),
+NtFlushVirtualMemory() and GetWriteWatch() with the output on a normal page, on a page whose code
 just ran, on such a page while another thread keeps running it, and on
 pages made PAGE_READONLY and PAGE_EXECUTE_READ. Without this patch x64
 programs hang after the calls with a read-only page, and on arm64 crash
@@ -103,6 +104,21 @@ wow64 passes buffers of its own.
      return res;
  }
  
+@@ -5676,12 +5685,12 @@
+         break;
+     }
+ 
+-    if (status == STATUS_SUCCESS)
++    server_leave_uninterrupted_section( &virtual_mutex, &sigset );
++    if (status == STATUS_SUCCESS)  /* not with the lock held, see fill_basic_memory_info() */
+     {
+         *addr_ptr = base;
+         *size_ptr = size;
+     }
+-    server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+     return status;
+ }
+ 
 @@ -5961,8 +5970,9 @@
  }
  
@@ -114,15 +130,15 @@ wow64 passes buffers of its own.
      char *base, *alloc_base, *alloc_end;
      struct file_view *view;
      BOOL fake_reserved;
-@@ -5971,6 +5981,8 @@
-     base = ROUND_ADDR( addr, page_mask );
+@@ -5972,6 +5982,8 @@
  
      if (is_beyond_limit( base, 1, working_set_limit )) return STATUS_INVALID_PARAMETER;
-+
-+    memset( &basic_info, 0, sizeof(basic_info) );  /* padding too */
  
++    memset( &basic_info, 0, sizeof(basic_info) );  /* padding too */
++
      /* Find the view containing the address */
  
+     server_enter_uninterrupted_section( &virtual_mutex, &sigset );
 @@ -6016,6 +6028,8 @@
      }
      server_leave_uninterrupted_section( &virtual_mutex, &sigset );
