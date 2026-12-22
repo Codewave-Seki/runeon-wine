@@ -1,0 +1,43 @@
+From: Alexandre Julliard <julliard@winehq.org>
+Subject: [PATCH] ntdll: Fix boundary conditions in is_inside_thread_stack().
+
+Fixes de89ce1bfedeb386baddd047884dc73dfe6f70bf.
+
+Wine-Bug: https://bugs.winehq.org/show_bug.cgi?id=60892
+
+Backport of WineHQ commit 45d4eab6918b221e639767c68928ae9141435e62
+(wine-12.0-rc3), production code unchanged; upstream's test hunk is
+left out. No later commit up to wine-12.0-rc3 names it.
+
+The address of a page directly above a thread's stack counted as part
+of the stack, and the lowest address of the stack did not. A guard
+page a program allocated right above a stack was then handled as the
+stack's own guard page: it was opened without telling the program.
+
+Tested on arm64 and x86_64 builds with a standalone check that
+allocates a PAGE_GUARD page at its StackBase and writes to it, in x64,
+x86 and ARM64 processes: without this patch no exception is raised,
+with it the program gets STATUS_GUARD_PAGE_VIOLATION. The lowest
+address was not checked separately.
+
+---
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -4686,7 +4686,7 @@ static BOOL is_inside_thread_stack( struct thread_data *data, void *ptr, struct
+     stack->end   = teb->Tib.StackBase;
+     stack->guaranteed = max( teb->GuaranteedStackBytes, min_guaranteed );
+     stack->is_wow = FALSE;
+-    if ((char *)ptr > stack->start && (char *)ptr <= stack->end) return TRUE;
++    if ((char *)ptr >= stack->start && (char *)ptr < stack->end) return TRUE;
+ 
+     if (!(wow_teb = get_wow_teb( teb ))) return FALSE;
+     stack->start = ULongToPtr( wow_teb->DeallocationStack );
+@@ -4694,7 +4694,7 @@ static BOOL is_inside_thread_stack( struct thread_data *data, void *ptr, struct
+     stack->end   = ULongToPtr( wow_teb->Tib.StackBase );
+     stack->guaranteed = max( wow_teb->GuaranteedStackBytes, min_guaranteed );
+     stack->is_wow = TRUE;
+-    return ((char *)ptr > stack->start && (char *)ptr <= stack->end);
++    return ((char *)ptr >= stack->start && (char *)ptr < stack->end);
+ }
+ 
+ 

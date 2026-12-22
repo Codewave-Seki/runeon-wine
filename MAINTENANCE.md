@@ -70,6 +70,7 @@ Release status lives in the [README](README.md) table, the GitHub Releases and `
 | [DXGI-DRIVER-VERSION-CORRECTION-OFF-SWITCH](docs/upstream-reviews.md#dxgi-driver-version-correction-off-switch) | `RUNEON_DXGI_DRIVER_VERSION_CORRECTION=0` leaves `CheckInterfaceSupport()` of the `0105` DXGI shim untouched (`0228`) | `.51` |
 | [STEAM-LAUNCH-PREPARATION-TARGET](docs/upstream-reviews.md#steam-launch-preparation-target) | Opt-in `RUNEON_LAUNCH_TARGET_V1=1`: the route preparation helper may name another EXE in the requested program's directory to create instead (`0229`) in `kernelbase` | `.52` |
 | [ICU-COMPONENT](docs/upstream-reviews.md#icu-component) | `icu.dll`, `icuuc.dll`, `icuin.dll` and `icudtl.dat` built from unmodified upstream Wine 12.0-rc2 (`base/wine-12.0-rc2-icu.json`, `scripts/build-icu-component.sh`); a feature carried as an individual exception, not a patch | `.51` |
+| [BACKPORTS-12.0-RC3-CX27P](docs/upstream-reviews.md#backports-12.0-rc3-cx27p) | Four `ntdll` commits of wine-12.0-rc1 to rc3 for the CrossOver Preview base: three taken (`0325`, `0326`, `0327`), one not | `cx27p-wine11.23-runeon.0` |
 
 The complete audit boundary is `wine-11.15`; later releases were reviewed with the filtered sweep rules. An audit is a point-in-time decision record, not a permanent allowlist: a deferred commit may enter a later patch set once its dependency chain, tests, probe and Runeon impact are established, and inclusion in an audit does not authorize publishing a runtime.
 

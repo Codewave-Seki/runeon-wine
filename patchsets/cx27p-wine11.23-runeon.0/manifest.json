@@ -511,6 +511,27 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 21,
+      "path": "patches/upstream/0327-wine-12.0-rc3-thread-stack-bounds.patch",
+      "sha256": "d0ebba2a8c17c4ec5662c9a646ccb03e1b7329ffec2870f814139fd5b4aeccc5",
+      "kind": "upstream-backport",
+      "status": "active",
+      "risk": "low",
+      "firstWineRelease": "wine-12.0-rc3",
+      "upstreamCommits": [
+        "45d4eab6918b221e639767c68928ae9141435e62"
+      ],
+      "summary": "ntdll Unix side, all architectures: is_inside_thread_stack() no longer counts the address directly above a thread's stack as part of it, and counts the lowest one. A guard page a program allocated right above a stack was opened as the stack's own guard page, without the exception the program waits for. Fixes de89ce1bfe, which the base contains. Takes effect on x86_64 and arm64 builds. ABI-sensitive module (ntdll), two comparisons.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on arm64 and x86_64 builds, Developer ID signed, fresh prefixes: a thread allocates a PAGE_GUARD page at its StackBase and writes to it, in x64, x86 and (arm64 build) ARM64 processes. Without this patch no exception is raised; with it the program gets STATUS_GUARD_PAGE_VIOLATION. The lowest stack address was not checked separately.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "if ((char *)ptr >= stack->start && (char *)ptr < stack->end) return TRUE;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
