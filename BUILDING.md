@@ -99,6 +99,8 @@ A complete build of `cx27p-wine11.23-runeon.0` was verified on macOS 27.0.1 with
 - Apple components (D3DMetal, CrossArchitecture and their libraries) are never part of the build or its output.
 - Patch `0101` is compiled out unless the build defines `RUNEON_MANAGED_LAUNCH_VALIDATION`: add `-DRUNEON_MANAGED_LAUNCH_VALIDATION=1` to `CPPFLAGS` when running configure for a managed build, on arm64 and x86_64 alike. The string `RUNEON_LAUNCH_GATE_GRANT` is in `bin/wineserver` of a managed build and must not be in any other.
 - Patch `0342` adds the module `runeondxgi.dll`. It is built and installed like the other modules, for arm64 as ARM64X, but no program loads it unless a launcher puts it in front of another DXGI provider.
+- Patch `0225` adds the module `webauthn.dll` for every PE architecture and changes `configure`; run configure again in a build tree made before it.
+- Both `kernelbase.dll` files, for i386 and for the 64-bit architecture, contain the UTF-16 strings `RUNEON_LAUNCH_PREPARE_V1`, `RUNEON_LAUNCH_PREPARE_CANCEL_V1`, `RUNEON_LAUNCH_TARGET_V1`, `RUNEON_D3D12ON7_GUARD_V1` and `RUNEON_NWJS_AUTO_V1` (`0352`) and the ASCII string `runeon-app-policy-paths-1` (`0351`); `win32u.so` contains `RUNEON_FOREIGN_WINDOW_SURFACE` (`0357`). A launcher looks for them before it uses the features.
 
 ## 3c. x86_64 build on the CrossOver Preview base
 
@@ -132,6 +134,7 @@ The same `cx27p-*` patch set and patched source also build for x86_64 (Intel, an
 - `0332`, `0330` and `0331`, in the order of the series, are compiled everywhere and take effect on x86_64
   as on arm64. `0330` and `0331` need `0332`.
 - `0101`, `0162` and `0340` to `0349` have no architecture-specific code and behave the same on x86_64 as on arm64.
+- `0103`, `0125`, `0136`, `0183`, `0225` and `0350` to `0358` have none either. `0354` registers the x64 app package on arm64 too.
 - `0311` names the loader Runeon here too, but the x86_64 loader keeps the identifier `com.codeweavers.CrossOver.wineloader`, after which Metal names its shader cache, as in the `cx26.3-*` builds (`0177`). Only the arm64 bundle carries `app.runeon.macos.wine`.
 
 ## 4. Build the corresponding-source bundle
