@@ -28,21 +28,26 @@
     {
       "order": 2,
       "path": "patches/runeon/0311-loader-runeon-bundle-identity.patch",
-      "sha256": "11782a283aeb64a28c668093f9e83ffeace4840dad99a36ba4ab80544cf1c480",
+      "sha256": "feed66a490a035d3b5392d3e0c03164fa7e5baae667f693c78a08a713e56b8e6",
       "kind": "runeon-product",
       "status": "active",
       "risk": "low",
-      "summary": "Product identity of the arm64 loader bundle, the counterpart of 0177: the Info.plist embedded in the loader's __TEXT,__info_plist section and installed as wine.app/Contents/Info.plist gets CFBundleIdentifier app.runeon.macos.wine, the identifier the runtime is signed and provisioned for, and CFBundleName Runeon instead of the CrossOver values. The loader's in-place rewrite of the bundle name (CrossOver Hack 13438), which with 4 KB pages makes a signed __TEXT page writable and copies WINEPRELOADERAPPNAME or argv[1] into it, is removed. Not opt-in: it is the product's identity for every program. The loader is ABI-sensitive.",
-      "testStrategy": "Native arm64 build: the loader's __TEXT,__info_plist section and wine.app/Contents/Info.plist both carry app.runeon.macos.wine and Runeon, and the loader has no vm_protect import; the Developer ID signed bundle starts wineboot.",
+      "summary": "Product identity of the loader, the counterpart of 0177. Both architectures: CFBundleName in the Info.plist embedded in the loader's __TEXT,__info_plist section becomes Runeon, and the loader's in-place rewrite of the bundle name (CrossOver Hack 13438), which makes a signed __TEXT page writable and copies WINEPRELOADERAPPNAME or argv[1] into it, is removed. arm64 only: the loader bundle embeds, and installs as wine.app/Contents/Info.plist, its own wine_app_info.plist with CFBundleIdentifier app.runeon.macos.wine, the identifier the runtime is signed and provisioned for. The x86_64 loader keeps com.codeweavers.CrossOver.wineloader, after which Metal names its shader cache. Not opt-in: it is the product's identity for every program. The loader is ABI-sensitive.",
+      "testStrategy": "arm64 build: the loader's __TEXT,__info_plist section and wine.app/Contents/Info.plist both carry app.runeon.macos.wine and Runeon, and the Developer ID signed bundle starts wineboot. x86_64 build: the loader's __TEXT,__info_plist section carries com.codeweavers.CrossOver.wineloader and Runeon.",
       "verification": [
         {
-          "path": "loader/wine_info.plist.in",
+          "path": "loader/wine_app_info.plist.in",
           "contains": "<string>app.runeon.macos.wine</string>",
           "occurrences": 1
         },
         {
           "path": "loader/wine_info.plist.in",
           "contains": "<string>Runeon</string>",
+          "occurrences": 1
+        },
+        {
+          "path": "configure",
+          "contains": "__info_plist,loader/wine_app_info.plist\"",
           "occurrences": 1
         }
       ]
