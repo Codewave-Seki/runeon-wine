@@ -2403,7 +2403,7 @@ Ten WineHQ commits first released in wine-12.0-rc1 and wine-12.0-rc2, taken for 
 | The eight commits of `0226` (setupapi, xmllite, wined3d, d3dx9, d3d11) | Taken as `0388`, for the reasons of the [12.0-rc2 sweep](#backports-12.0-rc2-sweep). Upstream's code at upstream's places; the two adaptations of `0226` are not needed on this base. |
 | `97ef6847c6` Send mouse input directly, `cb34d5d2d9` Add GCMouse raw input support | Taken as `0381`, a macOS fix: `WM_INPUT` carried the accelerated deltas of Cocoa events. Only the makefile's context is adapted. |
 
-`0381` does not replace `0156`. It changes the raw motion of `WM_INPUT` only: `SetCursorPos()` still warps the Mac pointer on the main thread for every call, and `WM_MOUSEMOVE` still carries pointer acceleration, which is what games that re-centre the cursor suffer from. `0382` keeps that part of `0156` and takes its motion from `0381`.
+`0381` does not replace `0156`. It changes the raw motion of `WM_INPUT` only: `SetCursorPos()` still warps the Mac pointer on the main thread for every call, and `WM_MOUSEMOVE` still carries pointer acceleration, which is what games that re-centre the cursor suffer from. `0382` keeps that part of `0156` and takes its motion from `0381`. `0381` also drops the raw motion of a device GCMouse does not report while any mouse is connected, and gives trackpads motion without acceleration; `0382` corrects both by using GCMouse only while a mouse other than a trackpad reports.
 
 ### Validation
 

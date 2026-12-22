@@ -2082,7 +2082,7 @@
     {
       "order": 78,
       "path": "patches/runeon/0382-winemac-relative-mouse-mode.patch",
-      "sha256": "aba5fc2bdeeac56740d94bd9f5a2f2a7a3a17912cbe653a533093f3064567b17",
+      "sha256": "62fbca3ca3991f2897d602489acedf566024e327c37463c22e21b882aada8f2d",
       "kind": "runeon-product",
       "status": "active",
       "risk": "high",
@@ -2092,7 +2092,7 @@
         "author": "AsherJN",
         "note": "Adapted from patches/wine-mouselook.patch by way of 0156; rewritten on the input path of 0381."
       },
-      "summary": "winemac.drv: while a client hides the cursor and confines or re-centres it, the Mac pointer is frozen and motion is delivered as relative movement, from GCMouse without pointer acceleration; SetCursorPos() and GetCursorPos() no longer wait for the main thread. Port of 0156 on top of 0381. On by default, as 0156; the Mac Driver option RelativeMouse=N turns it off, also per program. Never keyed on a program. No structure, unix-call or protocol change. No architecture-specific code.",
+      "summary": "winemac.drv: while a client hides the cursor and confines or re-centres it, the Mac pointer is frozen and motion is delivered as relative movement, from GCMouse without pointer acceleration; SetCursorPos() and GetCursorPos() no longer wait for the main thread. Port of 0156 on top of 0381. On by default, as 0156; the Mac Driver option RelativeMouse=N turns it and GCMouse off, also per program. Outside the mode WM_INPUT takes GCMouse motion only while a mouse other than a trackpad reports it. Never keyed on a program. No structure, unix-call or protocol change. No architecture-specific code.",
       "testStrategy": "Both builds compile it without a new warning. SetCursorPos() and GetCursorPos() agree on both builds, x64 and x86, for a window that hides and confines or re-centres the cursor. The mode itself, clicks, scrolls, switching applications and a real mouse have to be tested by hand on an unlocked screen; this was not done yet.",
       "verification": [
         {

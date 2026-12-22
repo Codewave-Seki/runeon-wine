@@ -20,10 +20,13 @@ It follows what the client does, never which program it is.
 
 Motion is the mouse counts of GCMouse, at most 1000 deliveries a second
 with nothing dropped. Trackpads, and a mouse GCMouse does not report,
-use the deltas of pointer events.
+use the deltas of pointer events. The raw motion of WM_INPUT follows the
+same rule outside the mode: 0381 alone takes it from GCMouse as soon as
+one mouse is connected, also while another device moves the pointer, and
+such motion then never reached WM_INPUT.
 
-The Mac Driver option RelativeMouse=N turns the mode off, also for one
-program in AppDefaults.
+The Mac Driver option RelativeMouse=N turns both the mode and GCMouse
+off, also for one program in AppDefaults.
 
 Changed from 0156: this base sends mouse input from the Cocoa thread, so
 the queue, the lock and the copies of Wine's cursor position and clip
@@ -33,7 +36,7 @@ Original: 0156, adapted from AsherJN/recall commit
 a436e4cd4fac44693b4d699acc030d17eec6f36e, LGPL-2.1-or-later, as Wine.
 
 diff --git a/dlls/winemac.drv/cocoa_app.h b/dlls/winemac.drv/cocoa_app.h
-index c63024f..7b2a5c5 100644
+index c63024f9a7..b35b096284 100644
 --- a/dlls/winemac.drv/cocoa_app.h
 +++ b/dlls/winemac.drv/cocoa_app.h
 @@ -89,6 +89,16 @@ @interface WineApplicationController : NSObject <NSApplicationDelegate>
@@ -48,7 +51,7 @@ index c63024f..7b2a5c5 100644
 +    BOOL relativeMotionScheduled;
 +    double relativeMotionX, relativeMotionY;    /* motion not delivered yet */
 +    CGPoint relativeWarpDelta;
-+    NSTimeInterval lastRawMotionTime, lastRelativeMotionTime;
++    NSTimeInterval lastRelativeMotionTime;
 +
      id<WineClipCursorHandler> clipCursorHandler;
  
@@ -57,13 +60,13 @@ index c63024f..7b2a5c5 100644
      - (BOOL) handleEvent:(NSEvent*)anEvent;
      - (void) didSendEvent:(NSEvent*)anEvent;
  
-+    - (BOOL) handleRawMouseMotion:(CGPoint)delta trackpad:(BOOL)trackpad;
++    - (BOOL) handleRawMouseMotion:(CGPoint)delta;
 +
      // CrossOver Hack 10912: Mac Edit menu
      - (BOOL) isEditMenuAction:(SEL)selector;
  
 diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
-index f8c0097..9b3052f 100644
+index f8c0097fba..bfb23aac98 100644
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
 @@ -41,6 +41,44 @@
@@ -221,7 +224,7 @@ index f8c0097..9b3052f 100644
          event = macdrv_create_event(eventType, window);
          if (eventType == WINDOW_DRAG_BEGIN)
              event->window_drag_begin.no_activate = [NSEvent wine_commandKeyDown];
-@@ -1401,11 +1470,208 @@ - (void) handleWindowDrag:(WineWindow*)window begin:(BOOL)begin
+@@ -1401,11 +1470,206 @@ - (void) handleWindowDrag:(WineWindow*)window begin:(BOOL)begin
          macdrv_release_event(event);
      }
  
@@ -371,7 +374,7 @@ index f8c0097..9b3052f 100644
 +
 +    /* A GCMouse report: whole mouse counts, without macOS's pointer acceleration,
 +       as Windows gives games.  Returns whether relative mouse mode takes it. */
-+    - (BOOL) handleRawMouseMotion:(CGPoint)delta trackpad:(BOOL)trackpad
++    - (BOOL) handleRawMouseMotion:(CGPoint)delta
 +    {
 +        // Each delivery costs a server call and gaming mice report up to 8,000
 +        // times a second; motion in between accumulates and is never dropped.
@@ -379,10 +382,8 @@ index f8c0097..9b3052f 100644
 +        NSTimeInterval now, wait;
 +
 +        if (!relativeMouseWindow) return NO;
-+        // Aiming with a trackpad relies on the acceleration of pointer events.
-+        if (trackpad) return YES;
 +
-+        now = lastRawMotionTime = [[NSProcessInfo processInfo] systemUptime];
++        now = [[NSProcessInfo processInfo] systemUptime];
 +        relativeMotionX += delta.x;
 +        relativeMotionY += delta.y;
 +        if (relativeMotionScheduled) return YES;
@@ -407,7 +408,7 @@ index f8c0097..9b3052f 100644
 +
 +        relativeWarpDelta = CGPointZero;
 +        // Raw motion this recent carries the movement.
-+        if ([[NSProcessInfo processInfo] systemUptime] - lastRawMotionTime < 0.25)
++        if (macdrv_gcmouse_input_active())
 +            return;
 +
 +        // deltaY is already top-down, like Windows.
@@ -430,7 +431,7 @@ index f8c0097..9b3052f 100644
          if ([windowsBeingDragged count])
              targetWindow = nil;
          else if (mouseCaptureWindow)
-@@ -1638,9 +1904,10 @@ - (void) handleMouseButton:(NSEvent*)theEvent
+@@ -1638,9 +1902,10 @@ - (void) handleMouseButton:(NSEvent*)theEvent
  
              if (process)
              {
@@ -443,7 +444,7 @@ index f8c0097..9b3052f 100644
  
                  if (pressed)
                  {
-@@ -1742,8 +2009,10 @@ - (void) handleScrollWheel:(NSEvent*)theEvent
+@@ -1742,8 +2007,10 @@ - (void) handleScrollWheel:(NSEvent*)theEvent
              {
                  double x, y;
                  BOOL continuous = FALSE;
@@ -455,7 +456,7 @@ index f8c0097..9b3052f 100644
  
                  if (CGEventGetIntegerValueField(cgevent, kCGScrollWheelEventIsContinuous))
                  {
-@@ -1847,11 +2116,11 @@ - (void) handleScrollWheel:(NSEvent*)theEvent
+@@ -1847,11 +2114,11 @@ - (void) handleScrollWheel:(NSEvent*)theEvent
  
                  if (y_scroll)
                      macdrv_send_mouse_input(macdrv_get_window_hwnd(window),
@@ -469,7 +470,7 @@ index f8c0097..9b3052f 100644
                                              floor(pt.x), floor(pt.y), x_scroll, time_ms, NULL);
  
                  // Since scroll wheel events deliver absolute cursor position, the
-@@ -1950,6 +2219,7 @@ - (void) setupObservations
+@@ -1950,6 +2217,7 @@ - (void) setupObservations
              [keyWindows insertObject:window atIndex:0];
              // CrossOver Hack 10912: Mac Edit menu
              [self changeEditMenuKeyEquivalentsForWindow:window];
@@ -477,7 +478,7 @@ index f8c0097..9b3052f 100644
          }];
  
          // CrossOver Hack 10912: Mac Edit menu
-@@ -1958,6 +2228,7 @@ - (void) setupObservations
+@@ -1958,6 +2226,7 @@ - (void) setupObservations
                           queue:nil
                      usingBlock:^(NSNotification *note){
              [self changeEditMenuKeyEquivalentsForWindow:nil];
@@ -485,7 +486,7 @@ index f8c0097..9b3052f 100644
          }];
  
          [nc addObserverForName:NSWindowWillCloseNotification
-@@ -1972,6 +2243,8 @@ - (void) setupObservations
+@@ -1972,6 +2241,8 @@ - (void) setupObservations
                  lastTargetWindow = nil;
              if (window == self.mouseCaptureWindow)
                  self.mouseCaptureWindow = nil;
@@ -494,7 +495,7 @@ index f8c0097..9b3052f 100644
              if ([window isKindOfClass:[WineWindow class]] && [(WineWindow*)window isFullscreen])
              {
                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0), dispatch_get_main_queue(), ^{
-@@ -2476,6 +2749,8 @@ - (void)applicationDidBecomeActive:(NSNotification *)notification
+@@ -2476,6 +2747,8 @@ - (void)applicationDidBecomeActive:(NSNotification *)notification
          // movement deltas are invalidated.  Make sure the next mouse move event
          // starts over from an absolute baseline.
          forceNextMouseMoveAbsolute = TRUE;
@@ -503,7 +504,7 @@ index f8c0097..9b3052f 100644
      }
  
      - (void)applicationDidResignActive:(NSNotification *)notification
-@@ -2483,6 +2758,10 @@ - (void)applicationDidResignActive:(NSNotification *)notification
+@@ -2483,6 +2756,10 @@ - (void)applicationDidResignActive:(NSNotification *)notification
          HWND foreground = NtUserGetForegroundWindow();
          WineWindow* window;
  
@@ -514,7 +515,7 @@ index f8c0097..9b3052f 100644
          NtUserClipCursor(NULL);
  
          for (window in [NSApp windows])
-@@ -2773,13 +3052,32 @@ int macdrv_set_cursor_position(CGPoint pos)
+@@ -2773,13 +3050,32 @@ int macdrv_set_cursor_position(CGPoint pos)
  {
      __block int ret;
  
@@ -549,7 +550,7 @@ index f8c0097..9b3052f 100644
   *              macdrv_clip_cursor
   *
 diff --git a/dlls/winemac.drv/cocoa_gcmouse.m b/dlls/winemac.drv/cocoa_gcmouse.m
-index 78e2ca4..edb148d 100644
+index 78e2ca4dd0..415d3bfde8 100644
 --- a/dlls/winemac.drv/cocoa_gcmouse.m
 +++ b/dlls/winemac.drv/cocoa_gcmouse.m
 @@ -20,6 +20,7 @@
@@ -560,32 +561,46 @@ index 78e2ca4..edb148d 100644
  
  #include <AvailabilityMacros.h>
  #ifdef MAC_OS_VERSION_11_0
-@@ -34,14 +35,23 @@ static void configure_mouse(GCMouse *mouse)
- {
-     __block float remainder_x = 0, remainder_y = 0;
-     GCMouseInput *input;
-+    BOOL trackpad;
+@@ -28,6 +29,7 @@
  
-     if (!mouse || [configured_mice containsObject:mouse]) return;
+ 
+ static NSMutableSet<GCMouse *> *configured_mice;
++static NSTimeInterval last_motion_time;
+ 
+ 
+ static void configure_mouse(GCMouse *mouse)
+@@ -39,9 +41,18 @@ static void configure_mouse(GCMouse *mouse)
  
      if (!(input = [mouse mouseInput])) return;
  
-+    /* GCMouse has no public way to tell trackpads apart except the name
++    /* Aiming with a trackpad relies on the acceleration of pointer events.
++       GCMouse has no public way to tell trackpads apart except the name
 +       ("Apple Internal Keyboard / Trackpad", "Magic Trackpad"). */
-+    trackpad = [[mouse vendorName] rangeOfString:@"Trackpad" options:NSCaseInsensitiveSearch].length != 0;
++    if ([[mouse vendorName] rangeOfString:@"Trackpad" options:NSCaseInsensitiveSearch].length) return;
 +
      [input setMouseMovedHandler:^(GCMouseInput *input, float delta_x, float delta_y) {
          struct raw_mouse raw;
  
-+        if ([[WineApplicationController sharedController] handleRawMouseMotion:CGPointMake(delta_x, -delta_y)
-+                                                                      trackpad:trackpad])
++        last_motion_time = [[NSProcessInfo processInfo] systemUptime];
++        if ([[WineApplicationController sharedController] handleRawMouseMotion:CGPointMake(delta_x, -delta_y)])
 +            return;
 +
          remainder_x += delta_x;
          remainder_y -= delta_y;
          raw.data[0].x = remainder_x;
+@@ -107,7 +118,9 @@ void macdrv_start_gcmouse_input(void)
+ bool macdrv_gcmouse_input_active(void)
+ {
+ #ifdef MAC_OS_VERSION_11_0
+-    return [configured_mice count] != 0;
++    /* Only while a mouse reports: otherwise pointer events have to carry the raw
++       motion of trackpads, of synthetic events and of mice GCMouse does not report. */
++    return last_motion_time && [[NSProcessInfo processInfo] systemUptime] - last_motion_time < 0.25;
+ #else
+     return false;
+ #endif
 diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
-index 3a4577b..1bfa248 100644
+index 3a4577b8f2..1bfa248b53 100644
 --- a/dlls/winemac.drv/macdrv_cocoa.h
 +++ b/dlls/winemac.drv/macdrv_cocoa.h
 @@ -131,6 +131,7 @@
@@ -605,7 +620,7 @@ index 3a4577b..1bfa248 100644
  
  
 diff --git a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
-index 0c4df23..3df6944 100644
+index 0c4df236ab..3add63f38d 100644
 --- a/dlls/winemac.drv/macdrv_main.c
 +++ b/dlls/winemac.drv/macdrv_main.c
 @@ -61,6 +61,7 @@ bool allow_immovable_windows = true;
@@ -626,8 +641,17 @@ index 0c4df23..3df6944 100644
      if (!get_config_key(hkey, appkey, "OpenGLSurfaceMode", buffer, sizeof(buffer)))
      {
          static const WCHAR transparentW[] = {'t','r','a','n','s','p','a','r','e','n','t',0};
+@@ -462,7 +466,7 @@ static NTSTATUS macdrv_init(void *arg)
+         return STATUS_UNSUCCESSFUL;
+     }
+ 
+-    macdrv_start_gcmouse_input();
++    if (relative_mouse) macdrv_start_gcmouse_input();
+     init_user_driver();
+     return STATUS_SUCCESS;
+ }
 diff --git a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
-index e35de0f..b93e0b6 100644
+index e35de0fbda..b93e0b6560 100644
 --- a/dlls/winemac.drv/mouse.c
 +++ b/dlls/winemac.drv/mouse.c
 @@ -669,6 +669,10 @@ BOOL macdrv_GetCursorPos(LPPOINT pos)
