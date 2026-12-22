@@ -1186,6 +1186,38 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 45,
+      "path": "patches/runeon/0353-kernelbase-gb18030-codepage.patch",
+      "sha256": "19402119e43c5ff28d42f049979d34abdcd50e525317dc01faa3bc1de1c63473",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "kernelbase accepts code page 54936 (GB18030), which Windows implements in code and Wine lacks (WineHQ bug 45339), and msvcrt keeps refusing it in setlocale() and _setmbcp(), whose tables hold at most two bytes per character. The code of 0115 and 0116, unchanged; they belong together, as 0115 alone changes what the CRT accepts. Other code pages are unchanged. Always on, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "tests/gb18030-codepage-check.py compares the patched conversion with a GB18030-2000 codec; scripts/integration-check.sh requires it. On both builds, x64 and x86: IsValidCodePage(), GetCPInfo(), known codes of one, two and four bytes, every code point there and back, invalid input, and setlocale() and _setmbcp() of msvcrt and ucrtbase refusing 54936 and accepting 936.",
+      "verification": [
+        {
+          "path": "dlls/kernelbase/locale.c",
+          "contains": "static int mbstowcs_gb18030( DWORD flags, const unsigned char *src, int srclen, WCHAR *dst",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/locale.c",
+          "contains": "{ 54936, L\"54936 (GB18030)\" },",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/msvcrt/locale.c",
+          "contains": "sequences, so it is refused as it was before kernelbase knew it.",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/msvcrt/mbcs.c",
+          "contains": "if (newcp == 54936 || !GetCPInfo(newcp, &cpi))",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
