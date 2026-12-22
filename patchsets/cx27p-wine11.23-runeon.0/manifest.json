@@ -532,6 +532,38 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 22,
+      "path": "patches/runeon/0328-ntdll-wow64-store-query-time-results-from-pe-side.patch",
+      "sha256": "0a1cb5fa2fdb03204ef61d05dc27055ebbb524a3a31fe08950e1be81ad2f62d6",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "ntdll PE side, ARM64EC (signal_arm64ec.c), and wow64: NtQueryPerformanceCounter() and NtQuerySystemTime() let the system call write into locals and store the results from the PE side. The emulator write-protects a page it translated code from and handles the fault of a store from the PE side, but not of one inside a system call, so a program that keeps the variable next to its code got STATUS_ACCESS_VIOLATION and no time; QueryPerformanceCounter() ignores the status and reported success with the value unchanged. Only these two calls. An invalid pointer gives the same status and the same partial writes as before; on ARM64EC a vectored handler of the program now sees that exception once. The wow64 part is compiled for every host, as the calls there that already use locals, and stores the same values on x86_64. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive modules (ntdll, wow64).",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, Developer ID signed, fresh prefix. On a native arm64 build, x64 and x86: the queries write next to a function on a PAGE_EXECUTE_READWRITE page that just ran, 2000 rounds. Without this patch every query fails with STATUS_ACCESS_VIOLATION and the value stays 0; with it all succeed, the counter does not go back and the time agrees with the time read elsewhere. The frequency NULL, valid and on the same page. NULL, read-only, inaccessible, unmapped, misaligned and guard pages for the counter, the frequency and the time: status and bytes written the same with and without this patch, and on an x86_64 build. The median time of a call is the same within the spread of the runs.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "DEFINE_WRAPPED_SYSCALL(NtQueryPerformanceCounter, (LARGE_INTEGER *counter, LARGE_INTEGER *frequency))",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "    NTSTATUS status = syscall_NtQuerySystemTime( &now );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/wow64/sync.c",
+          "contains": "    if ((status = NtQueryPerformanceCounter( &count, &freq ))) return status;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/wow64/system.c",
+          "contains": "    if ((status = NtQuerySystemTime( &now ))) return status;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

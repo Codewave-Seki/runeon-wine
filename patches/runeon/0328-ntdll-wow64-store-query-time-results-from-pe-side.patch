@@ -1,0 +1,152 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll, wow64: Store the results of the time queries from the PE side.
+
+The emulator write-protects a page it translated code from. It handles
+the fault of a store from the PE side, but not of one inside a system
+call: there handle_syscall_fault() ends the call with
+STATUS_ACCESS_VIOLATION. A program that keeps the variable for
+NtQueryPerformanceCounter() or NtQuerySystemTime() on a page that also
+holds code it ran got no time. QueryPerformanceCounter() and
+GetSystemTimeAsFileTime() ignore the status, so the former reported
+success with the variable unchanged and the latter returned the old
+value.
+
+Let the system call write into locals and store the results from the
+PE side, in the ARM64EC wrappers and in wow64. This is what wow64 does
+for most calls that return a structure. Only these two calls change.
+
+A store to an invalid pointer still ends the call with the status it
+had: wow64 turns an exception in a call into its status, the ARM64EC
+wrappers catch it themselves. The counter is still stored before the
+frequency. One difference remains on ARM64EC: a vectored handler of the
+program sees the exception, once, before the call returns the status.
+Checking the pointer first does not avoid it, as the page can be
+write-protected again at any time.
+
+Tested with a standalone check: a function runs on a
+PAGE_EXECUTE_READWRITE page 2000 times and each time the queries write
+next to it. On a native arm64 build without this patch every query fails
+with STATUS_ACCESS_VIOLATION and the value stays 0, in x64 and x86
+processes; with it they all succeed, the counter does not go back, and
+the time agrees with GetSystemTimePreciseAsFileTime(). With a NULL,
+read-only, unmapped or misaligned pointer, for the counter, the
+frequency or the time, the status and the bytes written are the same
+with and without this patch and the same as on an x86_64 build. The
+median of 41 runs of 50000 calls, three times each, is 162 to 165 ns
+without and 164 ns with this patch for an x64 process, 82 to 83 and 83 to
+84 ns for an x86 one.
+
+The wow64 part is compiled for every host, like the other calls there
+that use locals. On x86_64 it stores the same values. No structure,
+export, unix-call or wineserver protocol change, and no process is
+matched.
+
+---
+--- a/dlls/ntdll/signal_arm64ec.c
++++ b/dlls/ntdll/signal_arm64ec.c
+@@ -523,7 +523,7 @@
+ DEFINE_SYSCALL(NtQueryMultipleValueKey, (HANDLE key, KEY_MULTIPLE_VALUE_INFORMATION *info, ULONG count, void *buffer, ULONG length, ULONG *retlen))
+ DEFINE_SYSCALL(NtQueryMutant, (HANDLE handle, MUTANT_INFORMATION_CLASS class, void *info, ULONG len, ULONG *ret_len))
+ DEFINE_SYSCALL(NtQueryObject, (HANDLE handle, OBJECT_INFORMATION_CLASS info_class, void *ptr, ULONG len, ULONG *used_len))
+-DEFINE_SYSCALL(NtQueryPerformanceCounter, (LARGE_INTEGER *counter, LARGE_INTEGER *frequency))
++DEFINE_WRAPPED_SYSCALL(NtQueryPerformanceCounter, (LARGE_INTEGER *counter, LARGE_INTEGER *frequency))
+ DEFINE_SYSCALL(NtQuerySection, (HANDLE handle, SECTION_INFORMATION_CLASS class, void *ptr, SIZE_T size, SIZE_T *ret_size))
+ DEFINE_SYSCALL(NtQuerySecurityObject, (HANDLE handle, SECURITY_INFORMATION info, PSECURITY_DESCRIPTOR descr, ULONG length, ULONG *retlen))
+ DEFINE_SYSCALL(NtQuerySemaphore, (HANDLE handle, SEMAPHORE_INFORMATION_CLASS class, void *info, ULONG len, ULONG *ret_len))
+@@ -532,7 +532,7 @@
+ DEFINE_SYSCALL(NtQuerySystemEnvironmentValueEx, (UNICODE_STRING *name, GUID *vendor, void *buffer, ULONG *retlen, ULONG *attrib))
+ DEFINE_WRAPPED_SYSCALL(NtQuerySystemInformation, (SYSTEM_INFORMATION_CLASS class, void *info, ULONG size, ULONG *ret_size))
+ DEFINE_SYSCALL(NtQuerySystemInformationEx, (SYSTEM_INFORMATION_CLASS class, void *query, ULONG query_len, void *info, ULONG size, ULONG *ret_size))
+-DEFINE_SYSCALL(NtQuerySystemTime, (LARGE_INTEGER *time))
++DEFINE_WRAPPED_SYSCALL(NtQuerySystemTime, (LARGE_INTEGER *time))
+ DEFINE_SYSCALL(NtQueryTimer, (HANDLE handle, TIMER_INFORMATION_CLASS class, void *info, ULONG len, ULONG *ret_len))
+ DEFINE_SYSCALL(NtQueryTimerResolution, (ULONG *min_res, ULONG *max_res, ULONG *current_res))
+ DEFINE_SYSCALL(NtQueryValueKey, (HANDLE handle, const UNICODE_STRING *name, KEY_VALUE_INFORMATION_CLASS info_class, void *info, DWORD length, DWORD *result_len))
+@@ -826,6 +826,27 @@
+     return status;
+ }
+ 
++/* The emulator write-protects pages it translated code from, and a program can keep the result next to its
++ * code. The emulator handles the fault of a store from the PE side, but not one inside the system call. */
++NTSTATUS SYSCALL_API NtQueryPerformanceCounter( LARGE_INTEGER *counter, LARGE_INTEGER *frequency )
++{
++    LARGE_INTEGER count, freq;
++    NTSTATUS status = syscall_NtQueryPerformanceCounter( &count, &freq );
++
++    if (status) return status;
++    __TRY
++    {
++        *counter = count;
++        if (frequency) *frequency = freq;
++    }
++    __EXCEPT_ALL
++    {
++        status = GetExceptionCode();
++    }
++    __ENDTRY
++    return status;
++}
++
+ NTSTATUS SYSCALL_API NtQuerySystemInformation( SYSTEM_INFORMATION_CLASS class, void *info, ULONG size, ULONG *ret_size )
+ {
+     NTSTATUS status = syscall_NtQuerySystemInformation( class, info, size, ret_size );
+@@ -850,6 +871,24 @@
+     return status;
+ }
+ 
++NTSTATUS SYSCALL_API NtQuerySystemTime( LARGE_INTEGER *time )
++{
++    LARGE_INTEGER now;
++    NTSTATUS status = syscall_NtQuerySystemTime( &now );
++
++    if (status) return status;
++    __TRY
++    {
++        *time = now;  /* see NtQueryPerformanceCounter */
++    }
++    __EXCEPT_ALL
++    {
++        status = GetExceptionCode();
++    }
++    __ENDTRY
++    return status;
++}
++
+ NTSTATUS SYSCALL_API NtRaiseException( EXCEPTION_RECORD *rec, CONTEXT *context, BOOL first_chance )
+ {
+     ARM64_NT_CONTEXT arm_ctx;
+--- a/dlls/wow64/sync.c
++++ b/dlls/wow64/sync.c
+@@ -1122,8 +1122,15 @@
+ {
+     LARGE_INTEGER *counter = get_ptr( &args );
+     LARGE_INTEGER *frequency = get_ptr( &args );
++    LARGE_INTEGER count, freq;
++    NTSTATUS status;
+ 
+-    return NtQueryPerformanceCounter( counter, frequency );
++    /* store the results from here: the emulator handles the fault on a page it write-protected, but
++     * not one inside the system call */
++    if ((status = NtQueryPerformanceCounter( &count, &freq ))) return status;
++    *counter = count;
++    if (frequency) *frequency = freq;
++    return STATUS_SUCCESS;
+ }
+ 
+ 
+--- a/dlls/wow64/system.c
++++ b/dlls/wow64/system.c
+@@ -727,8 +727,12 @@
+ NTSTATUS WINAPI wow64_NtQuerySystemTime( UINT *args )
+ {
+     LARGE_INTEGER *time = get_ptr( &args );
++    LARGE_INTEGER now;
++    NTSTATUS status;
+ 
+-    return NtQuerySystemTime( time );
++    if ((status = NtQuerySystemTime( &now ))) return status;
++    *time = now;  /* see wow64_NtQueryPerformanceCounter */
++    return STATUS_SUCCESS;
+ }
+ 
+ 
