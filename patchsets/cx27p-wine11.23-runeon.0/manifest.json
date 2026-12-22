@@ -2000,6 +2000,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 75,
+      "path": "patches/runeon/0375-mfmediaengine-events-off-engine-lock.patch",
+      "sha256": "ab2eb19c330d782969b2899a4c96c11ab0e6ef40a479b14a8574eb0f3201d021",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "mfmediaengine: the application's callback runs outside the engine lock, on the thread that raised the event and before its call returns; a source load that completes after Shutdown() is ended and its source shut down. One patch for 0133 and 0191, with the events and the extension path this base added. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "On both builds, x64 and x86: tests/mfmediaengine-deadlock-probe.c returns, without the patch GetCurrentTime() waits for the callback for good; tests/mfmediaengine-event-order-probe.c passes with and without the patch. The module's tests, with test_shutdown_during_load() of this patch, were built from the patched source and run on both.",
+      "verification": [
+        {
+          "path": "dlls/mfmediaengine/main.c",
+          "contains": "static void media_engine_unlock(",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/mfmediaengine/tests/mfmediaengine.c",
+          "contains": "static void test_shutdown_during_load(void)",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
