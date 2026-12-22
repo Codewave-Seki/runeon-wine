@@ -109,7 +109,7 @@ else skip_check; fi
 
 # Checks a CrossOver 27 patch set has to run; add one with the patch it tests.
 if [[ "$patch_set_id" == cx27p-* ]]; then
-  for name in tcp-single-sample app-policy-paths; do
+  for name in tcp-single-sample app-policy-paths graphics-routes; do
     [[ "$ran" == *" $name "* ]] || die "the $name check did not run for $patch_set_id"
   done
 fi

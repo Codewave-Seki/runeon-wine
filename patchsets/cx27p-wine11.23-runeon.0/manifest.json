@@ -729,6 +729,48 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 28,
+      "path": "patches/runeon/0341-ntdll-graphics-backend-routes.patch",
+      "sha256": "018097d57d4be572191f54b1cf682614bfdf5dfe95ad6e36c0a16b39f84dfcb6",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll Unix side (unix/loadorder.c, unix/loader.c, unix/unix_private.h): one graphics backend directory per process, chosen from the REG_MULTI_SZ route table HKCU\\Software\\Runeon\\GraphicsRoutes\\Routes before any import is resolved: d3dmetal, dxmt, wine, d3dmetal-metalfx, dxmt-metalfx and d3dmetal-steam. Off unless the launcher sets a RUNEON_GFX_DIR_* or NGX path variable. A process outside the MetalFX routes drops their variables and does not load the launcher's NGX core files. Replaces 0313; the code of 0109, 0204, 0205, 0206 and 0224 without the mesagl route of 0113. No structure, export, unix-call or wineserver protocol change; matches installation directories only.",
+      "testStrategy": "tests/graphics-route-check.py compiles the patched functions and covers the table format, limits, overlaps, all routes and the variables they set and drop; scripts/integration-check.sh requires it. On both builds, x64 programs, WINEDEBUG=+module: backend and directory for each route, for a program in no route, in two routes and in a directory whose name only starts like a routed one, for a missing DXMT and a missing Steam directory, and with no variable set. Loading D3DMetal through the routes was tested with 0313 and has to be repeated on the built runtime; DXMT has no arm64 build.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/loader.c",
+          "contains": "    init_graphics_route( &peb->ProcessParameters->ImagePathName );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/loadorder.c",
+          "contains": "#define GRAPHICS_ROUTES_PROTOCOL \"runeon-graphics-routes-protocol-1\"",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/loadorder.c",
+          "contains": "#define GRAPHICS_ROUTES_METALFX \"runeon-graphics-routes-metalfx-1\"",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/loadorder.c",
+          "contains": "#define GRAPHICS_ROUTES_DXMT_METALFX \"runeon-graphics-routes-dxmt-metalfx-1\"",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/loadorder.c",
+          "contains": "#define GRAPHICS_ROUTES_D3DMETAL_STEAM \"runeon-graphics-routes-d3dmetal-steam-1\"",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/loadorder.c",
+          "contains": "static void disable_ngx_files( const char *ngx )",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
