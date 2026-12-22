@@ -92,38 +92,6 @@
     },
     {
       "order": 4,
-      "path": "patches/runeon/0100-steam-rockstar-cef-process-arguments.patch",
-      "sha256": "546b0b22679bb5bf877c76d62de64a2ebcc132d817c35d1dfa5e3047a2b2cd54",
-      "kind": "runeon-product",
-      "status": "active",
-      "risk": "high",
-      "summary": "Main-line 0100, applied unchanged (only line offsets differ). Appends verified CEF arguments only to the scoped Steam and Rockstar main processes: --in-process-gpu to the steamwebhelper main process (never to a command line with --type=), and the SocialClubHelper in-process GPU and SwiftShader switches. On this base without it, the native arm64 build shows the Steam login window black; with it the window draws and takes input. Matched by middleware process name only, no architecture-specific code.",
-      "testStrategy": "Native arm64 build, Developer ID signed, fresh prefix, Steam started with --no-sandbox -no-cef-sandbox -cef-disable-gpu: the steamwebhelper main process command line carries exactly one --in-process-gpu, no --type=gpu-process child starts, the login window draws and accepts input, and Steam shuts down cleanly. The SocialClubHelper (Rockstar) part is not yet tested on the arm64 build.",
-      "verification": [
-        {
-          "path": "dlls/kernelbase/process.c",
-          "contains": "static WCHAR *append_steamwebhelper_inprocess_gpu( WCHAR *cmd_line )",
-          "occurrences": 1
-        },
-        {
-          "path": "dlls/kernelbase/process.c",
-          "contains": "static WCHAR *append_socialclubhelper_inprocess_gpu( WCHAR *cmd_line )",
-          "occurrences": 1
-        },
-        {
-          "path": "dlls/kernelbase/process.c",
-          "contains": "static WCHAR *append_socialclubhelper_unsafe_swiftshader( WCHAR *cmd_line )",
-          "occurrences": 1
-        },
-        {
-          "path": "dlls/kernelbase/process.c",
-          "contains": "static WCHAR *append_socialclubhelper_use_angle_swiftshader( WCHAR *cmd_line )",
-          "occurrences": 1
-        }
-      ]
-    },
-    {
-      "order": 5,
       "path": "patches/runeon/0314-ntdll-unix-library-dyld-calls-outside-virtual-lock.patch",
       "sha256": "a98b20aedff3c16c63184d290a0fa21d3c787314459b4a8602d230a4bae17ace",
       "kind": "runeon-product",
@@ -156,7 +124,7 @@
       ]
     },
     {
-      "order": 6,
+      "order": 5,
       "path": "patches/runeon/0315-server-recheck-wait-after-cooperative-suspend.patch",
       "sha256": "865cdf3b4a393d756431bba2b90094c4f247df90a343f2496c362a15466f1a70",
       "kind": "runeon-product",
@@ -173,7 +141,7 @@
       ]
     },
     {
-      "order": 7,
+      "order": 6,
       "path": "patches/runeon/0210-server-sample-tcp-state-once.patch",
       "sha256": "392fc06c2ec06de9fd5dbeb200d6288d2332a5c160f076f1d038851804771eb6",
       "kind": "runeon-product",
@@ -190,7 +158,7 @@
       ]
     },
     {
-      "order": 8,
+      "order": 7,
       "path": "patches/runeon/0211-nsiproxy-return-server-errors.patch",
       "sha256": "732d744ce416693c01adfc2491e724d24b1669baa6335c64f0ee37253c29bc41",
       "kind": "runeon-product",
@@ -212,7 +180,7 @@
       ]
     },
     {
-      "order": 9,
+      "order": 8,
       "path": "patches/runeon/0316-ntdll-arm64ec-bound-rtliseccode-to-user-space.patch",
       "sha256": "52af3b20b897352d602d8ecf1f37d82c27c927cd4bbc405f796bd61fc101a703",
       "kind": "runeon-product",
@@ -240,7 +208,7 @@
       ]
     },
     {
-      "order": 10,
+      "order": 9,
       "path": "patches/runeon/0317-ntdll-arm64ec-end-frame-walk-at-non-user-return-address.patch",
       "sha256": "559d17e4938b88a5cffc65c28eb081ac3005a221c5300e501bcfaff326bc2f78",
       "kind": "runeon-product",
@@ -263,7 +231,7 @@
       ]
     },
     {
-      "order": 11,
+      "order": 10,
       "path": "patches/runeon/0318-ntdll-arm64-end-unwind-at-leaf-returning-to-itself.patch",
       "sha256": "cc60902513f68b4f75a78694457cba55b5bb263a5f246e75b57d7c1b1db7c68b",
       "kind": "runeon-product",
@@ -286,7 +254,7 @@
       ]
     },
     {
-      "order": 12,
+      "order": 11,
       "path": "patches/runeon/0319-ntdll-arm64-misaligned-async-io-status.patch",
       "sha256": "9ee330bb44a6aba27b1f478274bd56d6ff1f32264685b38d9895609d1be7f983",
       "kind": "runeon-product",
@@ -314,7 +282,7 @@
       ]
     },
     {
-      "order": 13,
+      "order": 12,
       "path": "patches/runeon/0320-ntdll-arm64ec-retry-query-into-emulator-protected-buffer.patch",
       "sha256": "8e5634eb8a6e5ef0e2b171f94d06c8e404f80d6ffed363b1a078a828ce09a535",
       "kind": "runeon-product",
@@ -337,7 +305,7 @@
       ]
     },
     {
-      "order": 14,
+      "order": 13,
       "path": "patches/runeon/0321-server-arm64-write-to-host-read-only-pages.patch",
       "sha256": "532c6ac1e043262018823b7895bf5804662a8532cb04d53a07e84956f0395082",
       "kind": "runeon-product",
@@ -365,7 +333,7 @@
       ]
     },
     {
-      "order": 15,
+      "order": 14,
       "path": "patches/runeon/0322-ntdll-wow64-notify-emulator-of-written-memory.patch",
       "sha256": "779abc4310617ba775fec2d4e05319a15b3397b192388dfe54ea599e6426a9e5",
       "kind": "runeon-product",
@@ -393,7 +361,7 @@
       ]
     },
     {
-      "order": 16,
+      "order": 15,
       "path": "patches/runeon/0323-ntdll-arm64ec-keep-native-registers-in-set-context.patch",
       "sha256": "23410c5ecd9a7328083f4b83f43010d2546cef4052bcfe4f5f23eb2e45f3b8f0",
       "kind": "runeon-product",
@@ -416,7 +384,7 @@
       ]
     },
     {
-      "order": 17,
+      "order": 16,
       "path": "patches/runeon/0324-ntdll-arm64ec-start-native-export-on-x64-export.patch",
       "sha256": "6e984037d6ebb9774809ababb86f762a30b7238e20f5c52eb2d6090f958e4232",
       "kind": "runeon-product",
@@ -439,7 +407,7 @@
       ]
     },
     {
-      "order": 18,
+      "order": 17,
       "path": "patches/upstream/0325-wine-12.0-rc3-arm64-context-high-fp-registers.patch",
       "sha256": "aac92a94722432f7bdcb6d089ebdd64d591778c0876b6abfc2e39cc8e8e3a947",
       "kind": "upstream-backport",
@@ -460,7 +428,7 @@
       ]
     },
     {
-      "order": 19,
+      "order": 18,
       "path": "patches/upstream/0326-wine-12.0-rc3-c-specific-handler-target-except.patch",
       "sha256": "4b39f1249d8bea3f86017af4fe1076d00fc868c548c52dcc4ba44ae826d5e8a7",
       "kind": "upstream-backport",
@@ -486,7 +454,7 @@
       ]
     },
     {
-      "order": 20,
+      "order": 19,
       "path": "patches/upstream/0327-wine-12.0-rc3-thread-stack-bounds.patch",
       "sha256": "d0ebba2a8c17c4ec5662c9a646ccb03e1b7329ffec2870f814139fd5b4aeccc5",
       "kind": "upstream-backport",
@@ -507,7 +475,7 @@
       ]
     },
     {
-      "order": 21,
+      "order": 20,
       "path": "patches/runeon/0328-ntdll-wow64-store-query-time-results-from-pe-side.patch",
       "sha256": "42afc46e2605ee5c7511a8d0113cd50fe4d3c770eea822dc9b2a8282d968a1f3",
       "kind": "runeon-product",
@@ -539,7 +507,7 @@
       ]
     },
     {
-      "order": 22,
+      "order": 21,
       "path": "patches/runeon/0329-server-ntdll-large-writes-to-executed-pages-under-rosetta.patch",
       "sha256": "96e19c456f4e73d105486f59f03a688819e2ab50da42ed7d581a7bfaee6e2087",
       "kind": "runeon-product",
@@ -581,7 +549,7 @@
       ]
     },
     {
-      "order": 23,
+      "order": 22,
       "path": "patches/runeon/0332-ntdll-keep-other-threads-signal-masks-after-fault.patch",
       "sha256": "b72326de015c1a4ac9c77b14a2e1b3ec956c838503fa8c564d4e6ea460da28dd",
       "kind": "runeon-product",
@@ -603,7 +571,7 @@
       ]
     },
     {
-      "order": 24,
+      "order": 23,
       "path": "patches/runeon/0330-ntdll-write-caller-buffers-outside-virtual-lock.patch",
       "sha256": "9c889967f6727f02aad20942fdeb374117c4919e5b353c76d99f9e9eab4634bf",
       "kind": "runeon-product",
@@ -645,7 +613,7 @@
       ]
     },
     {
-      "order": 25,
+      "order": 24,
       "path": "patches/runeon/0331-ntdll-server-reply-into-unwritable-buffer.patch",
       "sha256": "de047e8e8b2043e49d18d0071f13e7bba024a120bc35254a4a47cd90267d78dd",
       "kind": "runeon-product",
@@ -677,7 +645,7 @@
       ]
     },
     {
-      "order": 26,
+      "order": 25,
       "path": "patches/runeon/0340-ntdll-runeon-app-policy-reader.patch",
       "sha256": "47e910f76936cf746a268112553f8d46135738bbd2358ab5739954e9575fbe1c",
       "kind": "runeon-product",
@@ -704,7 +672,7 @@
       ]
     },
     {
-      "order": 27,
+      "order": 26,
       "path": "patches/runeon/0101-managed-steam-launch-validation.patch",
       "sha256": "7f834f867c8722ada4df3a8d5f68ecf7d3f265a1de21ee646c0a0cb8361ceeba",
       "kind": "runeon-product",
@@ -731,7 +699,7 @@
       ]
     },
     {
-      "order": 28,
+      "order": 27,
       "path": "patches/runeon/0341-ntdll-graphics-backend-routes.patch",
       "sha256": "018097d57d4be572191f54b1cf682614bfdf5dfe95ad6e36c0a16b39f84dfcb6",
       "kind": "runeon-product",
@@ -773,7 +741,7 @@
       ]
     },
     {
-      "order": 29,
+      "order": 28,
       "path": "patches/runeon/0342-runeondxgi-shim.patch",
       "sha256": "ba9bd3d3561d3dd9d9ab82b46051e63913d4b01f5ffec16108718af64c843fb1",
       "kind": "runeon-product",
@@ -820,7 +788,7 @@
       ]
     },
     {
-      "order": 30,
+      "order": 29,
       "path": "patches/runeon/0343-win32u-legacy-opengl-context-report.patch",
       "sha256": "7e82c9de8d9d8b816d03cdc8c166fed86b33dee522cb12916320c8af497e59fa",
       "kind": "runeon-product",
@@ -842,7 +810,7 @@
       ]
     },
     {
-      "order": 31,
+      "order": 30,
       "path": "patches/runeon/0344-winemac-bptc-2d-decode.patch",
       "sha256": "b45478c707cab1a8bfb78e7122555e1fc05a999763972377f61c151b79959077",
       "kind": "runeon-product",
@@ -864,7 +832,7 @@
       ]
     },
     {
-      "order": 32,
+      "order": 31,
       "path": "patches/runeon/0345-opengl32-es2-compat-calls-in-legacy-contexts.patch",
       "sha256": "97546f98be6601a88a1c894ca6da1862dc51542c7cfb1c4ed7d168f1afb4e5ac",
       "kind": "runeon-product",
@@ -892,7 +860,7 @@
       ]
     },
     {
-      "order": 33,
+      "order": 32,
       "path": "patches/runeon/0346-win32u-standard-display-mode.patch",
       "sha256": "9eac2b5e4c63c84f43aa2a73d28b4ac4b0ae6839f4c06d78bfb4d9a5c76a9096",
       "kind": "runeon-product",
@@ -914,7 +882,7 @@
       ]
     },
     {
-      "order": 34,
+      "order": 33,
       "path": "patches/runeon/0162-wined3d-clear-active-lights-on-stateblock-cleanup.patch",
       "sha256": "7580c434d5cadef233eea1bdb4784fd6afb5cbc7aa2f0f287f3662e385a3ae9a",
       "kind": "runeon-product",
@@ -931,7 +899,7 @@
       ]
     },
     {
-      "order": 35,
+      "order": 34,
       "path": "patches/runeon/0347-ntdll-d3dmetal-adapter-identity.patch",
       "sha256": "2230dfa29ba66b2594faf945b43cffe6c02ab5970d33d5998ce4eba1eb9e7e74",
       "kind": "runeon-product",
@@ -953,7 +921,7 @@
       ]
     },
     {
-      "order": 36,
+      "order": 35,
       "path": "patches/runeon/0348-ntdll-moltenvk-vertex-attributes-from-buffer.patch",
       "sha256": "de87e253aaf2fd096f581b08c9dd540496af138a9894da3e16a787e15fa4ed67",
       "kind": "runeon-product",
@@ -975,7 +943,7 @@
       ]
     },
     {
-      "order": 37,
+      "order": 36,
       "path": "patches/runeon/0349-winemac-refuse-unavailable-compatibility-versions.patch",
       "sha256": "8482cc6e6674cbf7178e7aba5416feaa46a63d572a56d64572f124a01ba112d7",
       "kind": "runeon-product",
@@ -997,7 +965,7 @@
       ]
     },
     {
-      "order": 38,
+      "order": 37,
       "path": "patches/runeon/0103-flsgetvalue2.patch",
       "sha256": "2b021ff111572f1f4b9391988e18afb94533490d6eb4a915907188bdc3738c13",
       "kind": "runeon-product",
@@ -1025,7 +993,7 @@
       ]
     },
     {
-      "order": 39,
+      "order": 38,
       "path": "patches/runeon/0125-advapi32-credenumerate-empty-host-store.patch",
       "sha256": "1b39412fa55d0ff50a1164fe67949c415a63e7507ece0677475153ae4a173651",
       "kind": "runeon-product",
@@ -1048,7 +1016,7 @@
       ]
     },
     {
-      "order": 40,
+      "order": 39,
       "path": "patches/runeon/0136-msvcp100-seekg-keep-failed-state.patch",
       "sha256": "d7f047558d773d4812bc3581c296170821547e3f6c2c892e161b0127d2365721",
       "kind": "runeon-product",
@@ -1065,7 +1033,7 @@
       ]
     },
     {
-      "order": 41,
+      "order": 40,
       "path": "patches/runeon/0183-registry-share-user-hive-software-between-views.patch",
       "sha256": "2ba7183e81de8ee36b3fd8747dd7d9a9d8d099d3979022ae9f332ee4a94fbd73",
       "kind": "runeon-product",
@@ -1092,7 +1060,7 @@
       ]
     },
     {
-      "order": 42,
+      "order": 41,
       "path": "patches/runeon/0225-webauthn-no-authenticator.patch",
       "sha256": "6f3a920c8ae7653ff49d1f5a15e8f2239122282e1e91042bf105b714f6b17105",
       "kind": "runeon-product",
@@ -1114,6 +1082,38 @@
         {
           "path": "dlls/webauthn/main.c",
           "contains": "WINE_DEFAULT_DEBUG_CHANNEL(webauthn);",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 42,
+      "path": "patches/runeon/0350-kernelbase-middleware-cef-arguments.patch",
+      "sha256": "d882b0246aa7d00f4bbcc630aff84b54247e6b1dd0bf3ae945fca1f8093b6274",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "kernelbase CreateProcessInternalW(): the middleware arguments of 0100 and 0212 in one patch. --in-process-gpu for the main process of steamwebhelper.exe, SocialClubHelper.exe and EADesktop.exe, never with --type=; --enable-unsafe-swiftshader and --use-angle=swiftshader for every SocialClubHelper.exe. Same matching and results as the two patches; one function in place of six. Matched by middleware process name, never a game. Always on, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "On both builds, programs with these names print the command line they get: main processes, --type= children, options already present, a name that only ends like EADesktop.exe, and other programs, each started with an application name and with a command line alone. Steam, the Social Club and the EA app have to be tested on the built runtime.",
+      "verification": [
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "static WCHAR *append_option( const WCHAR *app_name, WCHAR *cmd_line, const WCHAR *caller_cmd_line,",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "             || has_suffix( app_name, L\"",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "cmd_line, L\"--enable-unsafe-swiftshader\" );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "cmd_line, L\"--use-angle=swiftshader\" );",
           "occurrences": 1
         }
       ]

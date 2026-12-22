@@ -1,7 +1,6 @@
 patches/runeon/0310-wine-inf-fex-emulator-defaults.patch
 patches/runeon/0311-loader-runeon-bundle-identity.patch
 patches/runeon/0312-ntdll-map-jit-emulator-code-buffers.patch
-patches/runeon/0100-steam-rockstar-cef-process-arguments.patch
 patches/runeon/0314-ntdll-unix-library-dyld-calls-outside-virtual-lock.patch
 patches/runeon/0315-server-recheck-wait-after-cooperative-suspend.patch
 patches/runeon/0210-server-sample-tcp-state-once.patch
@@ -40,3 +39,4 @@ patches/runeon/0125-advapi32-credenumerate-empty-host-store.patch
 patches/runeon/0136-msvcp100-seekg-keep-failed-state.patch
 patches/runeon/0183-registry-share-user-hive-software-between-views.patch
 patches/runeon/0225-webauthn-no-authenticator.patch
+patches/runeon/0350-kernelbase-middleware-cef-arguments.patch
