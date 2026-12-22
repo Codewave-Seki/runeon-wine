@@ -40,6 +40,12 @@ that, which this patch does not touch.
 
 The fault is caught with signals blocked, so this needs 0332.
 
+NtQueryVolumeInformationFile() for a file that only the server knows, such
+as a pipe, would have hidden that status: the wait for the finished
+request replaced it with success. It now uses virtual_locked_server_call(),
+as reads and ioctls do, which checks the buffer before the request is
+sent, so a buffer that can't be written gives STATUS_INVALID_USER_BUFFER.
+
 The fixed part of a reply is still read directly, into the request
 structure on the caller's stack.
 
@@ -51,6 +57,17 @@ time followed by calls whose answers are checked. A registry value read
 into watched memory arrives, and the page counts as written. Calls with
 small replies take as long as before; 1 MB takes about 10% longer.
 ---
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -7301,7 +7301,7 @@
+             req->handle = wine_server_obj_handle( handle );
+             req->info_class = info_class;
+             wine_server_set_reply( req, buffer, length );
+-            status = wine_server_call( req );
++            status = virtual_locked_server_call( req );
+             if (status != STATUS_PENDING)
+             {
+                 io->Status = status;
 --- a/dlls/ntdll/unix/server.c
 +++ b/dlls/ntdll/unix/server.c
 @@ -266,16 +266,69 @@
