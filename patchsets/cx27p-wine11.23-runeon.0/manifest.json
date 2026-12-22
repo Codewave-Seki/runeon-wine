@@ -2078,6 +2078,39 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 78,
+      "path": "patches/runeon/0382-winemac-relative-mouse-mode.patch",
+      "sha256": "aba5fc2bdeeac56740d94bd9f5a2f2a7a3a17912cbe653a533093f3064567b17",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "provenance": {
+        "repository": "https://github.com/AsherJN/recall",
+        "commit": "a436e4cd4fac44693b4d699acc030d17eec6f36e",
+        "author": "AsherJN",
+        "note": "Adapted from patches/wine-mouselook.patch by way of 0156; rewritten on the input path of 0381."
+      },
+      "summary": "winemac.drv: while a client hides the cursor and confines or re-centres it, the Mac pointer is frozen and motion is delivered as relative movement, from GCMouse without pointer acceleration; SetCursorPos() and GetCursorPos() no longer wait for the main thread. Port of 0156 on top of 0381. On by default, as 0156; the Mac Driver option RelativeMouse=N turns it off, also per program. Never keyed on a program. No structure, unix-call or protocol change. No architecture-specific code.",
+      "testStrategy": "Both builds compile it without a new warning. SetCursorPos() and GetCursorPos() agree on both builds, x64 and x86, for a window that hides and confines or re-centres the cursor. The mode itself, clicks, scrolls, switching applications and a real mouse have to be tested by hand on an unlocked screen; this was not done yet.",
+      "verification": [
+        {
+          "path": "dlls/winemac.drv/cocoa_app.m",
+          "contains": "    - (WineWindow*) relativeMouseTarget",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winemac.drv/cocoa_app.m",
+          "contains": "bool macdrv_relative_mouse_active(void)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winemac.drv/macdrv_main.c",
+          "contains": "relative_mouse = IS_OPTION_TRUE(buffer[0]);",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
