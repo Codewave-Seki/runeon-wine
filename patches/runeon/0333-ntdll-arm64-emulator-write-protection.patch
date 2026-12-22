@@ -1,0 +1,144 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Keep the write protection of an x86 emulator apart from the program's.
+
+FEX write-protects the writable pages it translated code from, to see
+that the code changes, with NtProtectVirtualMemory(). Wine took that
+for the protection of the page: VirtualQuery() and the old protection
+of VirtualProtect() said PAGE_EXECUTE_READ for a page the program had
+made PAGE_EXECUTE_READWRITE, and one allocation came back as several
+regions.
+
+A program that changes the protection for a write and puts the old one
+back therefore made its own page read-only. WriteProcessMemory() does
+that, and so do programs that patch code. FEX has to take the restored
+PAGE_EXECUTE_READ for the program's wish, stops watching the page, and
+the next ordinary store to it was an access violation. The size of the
+write does not matter. With 16 KB host pages the other pages next to it
+mostly kept the memory writable, so it showed only in processes that
+have 4 KB ones.
+
+FEX now adds WINE_PAGE_EMULATOR_TRAP to the protection it asks for
+(patch 0002 of the FEX definition). With it only a bit next to the
+page's protection is set or cleared, on pages the program can write to;
+the host page loses write access as before, faults reach the emulator
+as before, and the program sees the protection it set. For a page the
+program can't write to, the call fails. Either side without the other
+gives the previous behaviour: Wine ignores unknown protection bits and
+FEX without the flag asks for a protection as any program does.
+
+The bit is the one of VPROT_COPIED, which is only used when
+WINE_SIMULATE_WRITECOPY is set; the flag is ignored then. arm64 only.
+No structure, export, unix-call or wineserver protocol change, and no
+process is matched.
+
+---
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -130,6 +130,7 @@
+ #define VPROT_COMMITTED  0x20
+ #define VPROT_WRITEWATCH 0x40
+ #define VPROT_COPIED     0x80
++#define VPROT_EMU_TRAP   0x80  /* same bit, see is_emulator_trap() */
+ /* per-mapping protection flags */
+ #define VPROT_ARM64EC          0x0100  /* view may contain ARM64EC code */
+ #define VPROT_SYSTEM           0x0200  /* system view (underlying mmap not under our control) */
+@@ -261,6 +262,10 @@
+  * of its own and write to it without a JIT write window. Windows defines no attribute bit above 0x80
+  * and the attribute is read as a ULONG, so the bit is the highest one; Wine ignores unknown bits. */
+ #define WINE_MEM_EXTENDED_PARAMETER_MAP_JIT 0x80000000
++
++/* Set by the emulator in the protection it passes to NtProtectVirtualMemory(): only add or remove its own
++ * write protection, which makes it see that code changes. The program's protection stays as it is. */
++#define WINE_PAGE_EMULATOR_TRAP 0x00100000
+ 
+ DECLSPEC_EXPORT BOOL __wine_virtual_enable_map_jit(void)
+ {
+@@ -304,6 +309,16 @@
+     return (addr >= limit || (const char *)addr + size > (const char *)limit);
+ }
+ 
++/* a page that the emulator write-protected, but not the program; VPROT_COPIED is used with simulate_writecopy only */
++static inline BOOL is_emulator_trap( BYTE vprot )
++{
++#ifdef __aarch64__
++    return (vprot & VPROT_EMU_TRAP) && !simulate_writecopy;
++#else
++    return FALSE;
++#endif
++}
++
+ static inline BOOL is_vprot_exec_write( BYTE vprot )
+ {
+     return (vprot & VPROT_EXEC) && (vprot & (VPROT_WRITE | VPROT_WRITECOPY));
+@@ -944,7 +959,8 @@
+ #else
+     vprot_ptr = pages_vprot + idx;
+ #endif
+-    for (i = 0; i < host_page_size / page_size; i++) vprot |= vprot_ptr[i];
++    for (i = 0; i < host_page_size / page_size; i++)
++        vprot |= is_emulator_trap( vprot_ptr[i] ) ? vprot_ptr[i] & ~(VPROT_WRITE | VPROT_WRITECOPY) : vprot_ptr[i];
+     return vprot;
+ }
+ 
+@@ -1751,7 +1767,7 @@
+ {
+     DWORD ret;
+ 
+-    if ((vprot & (VPROT_COPIED | VPROT_WRITECOPY)) == (VPROT_COPIED | VPROT_WRITECOPY))
++    if (!is_emulator_trap( vprot ) && (vprot & (VPROT_COPIED | VPROT_WRITECOPY)) == (VPROT_COPIED | VPROT_WRITECOPY))
+         vprot = (vprot & ~VPROT_WRITECOPY) | VPROT_WRITE;
+     ret = VIRTUAL_Win32Flags[vprot & 0x0f];
+     if (vprot & VPROT_GUARD) ret |= PAGE_GUARD;
+@@ -1974,7 +1990,30 @@
+ }
+ 
+ 
++#ifdef __aarch64__
+ /***********************************************************************
++ *           set_emulator_trap
++ *
++ * Let the emulator write-protect pages that the program can write to, or remove that again. This fails for
++ * other pages: the program may have changed their protection since the emulator looked.
++ */
++static NTSTATUS set_emulator_trap( char *base, size_t size, BOOL trap )
++{
++    NTSTATUS status = STATUS_SUCCESS;
++    char *page;
++
++    for (page = base; page < base + size; page += page_size)
++    {
++        if (!(get_page_vprot( page ) & (VPROT_WRITE | VPROT_WRITECOPY))) status = STATUS_ACCESS_DENIED;
++        else set_page_vprot_bits( page, page_size, trap ? VPROT_EMU_TRAP : 0, trap ? 0 : VPROT_EMU_TRAP );
++    }
++    if (mprotect_range( base, size, 0, 0 )) status = STATUS_ACCESS_DENIED;
++    return status;
++}
++#endif
++
++
++/***********************************************************************
+  *           commit_arm64ec_map
+  *
+  * Make sure that the pages corresponding to the address range of the view
+@@ -5801,6 +5840,11 @@
+                     if (t != thread_self) thread_suspend(t);
+                 }
+             }
++#endif
++#ifdef __aarch64__
++            if ((new_prot & WINE_PAGE_EMULATOR_TRAP) && !simulate_writecopy && !(view->protect & VPROT_MAPJIT))
++                status = set_emulator_trap( base, size, !(new_prot & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE)) );
++            else
+ #endif
+             status = set_protection( view, base, size, new_prot );
+ 
+@@ -6018,7 +6062,8 @@
+         BYTE vprot;
+ 
+         info->AllocationBase = alloc_base;
+-        info->RegionSize = get_committed_size( view, base, ~(size_t)0, &vprot, ~VPROT_WRITEWATCH );
++        info->RegionSize = get_committed_size( view, base, ~(size_t)0, &vprot,
++                                               ~(VPROT_WRITEWATCH | (simulate_writecopy ? 0 : VPROT_EMU_TRAP)) );
+         info->State = (vprot & VPROT_COMMITTED) ? MEM_COMMIT : MEM_RESERVE;
+         info->Protect = (vprot & VPROT_COMMITTED) ? get_win32_prot( vprot, view->protect ) : 0;
+         info->AllocationProtect = get_win32_prot( view->protect, view->protect );

@@ -1349,6 +1349,38 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 51,
+      "path": "patches/runeon/0333-ntdll-arm64-emulator-write-protection.patch",
+      "sha256": "253edf69a325fb020d449d9df8982963197dce9ec25b0ca08d0207c7d25a85be",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "ntdll Unix side (unix/virtual.c), arm64 only: FEX write-protects pages it translated code from with NtProtectVirtualMemory(), and Wine reported and restored that as the program's protection. WriteProcessMemory(), or a program that puts the old protection back after patching code, then made the page read-only for good, and the program's next store to it was an access violation in processes with 4 KB host pages. With WINE_PAGE_EMULATOR_TRAP (0x00100000) in the requested protection, set by FEX patch 0002, only a bit next to the page's protection changes: the host page loses write access and faults reach the emulator as before, while VirtualQuery(), old protections and region sizes show what the program set. The call fails for a page the program can't write to. The bit is shared with VPROT_COPIED, which only WINE_SIMULATE_WRITECOPY uses; the flag is ignored then. Either side without the other gives the previous behaviour. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll).",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on native arm64, x64 and x86 programs: code that ran on an RWX page, then WriteProcessMemory() of 4 bytes and 32 KB, VirtualProtect() to RWX and back, the same on an image section, VirtualQuery(), a page the program makes read-only or RX itself, two threads that change protections and code, and a parent that does each to a child; 4 KB and 16 KB host pages. Without this patch 7 of 11 cases fail with 4 KB pages and 4 with 16 KB, for x64 and for x86 programs; with it all pass. 24 writes of 32 KB and more, each followed by the program's own store: 24 of 24 where the 13th crashed before. With either half alone, Wine or FEX, the results are those from before.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "static NTSTATUS set_emulator_trap( char *base, size_t size, BOOL trap )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "static inline BOOL is_emulator_trap( BYTE vprot )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "#define WINE_PAGE_EMULATOR_TRAP 0x00100000",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "if ((new_prot & WINE_PAGE_EMULATOR_TRAP) && !simulate_writecopy && !(view->protect & VPROT_MAPJIT))",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

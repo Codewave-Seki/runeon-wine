@@ -48,3 +48,4 @@ patches/runeon/0355-vc14-builtin-versions.patch
 patches/runeon/0356-win32u-defer-shm-surface-flush-under-user-lock.patch
 patches/runeon/0357-win32u-foreign-window-surface-and-cursor.patch
 patches/runeon/0358-msvcrt-strerror-s.patch
+patches/runeon/0333-ntdll-arm64-emulator-write-protection.patch
