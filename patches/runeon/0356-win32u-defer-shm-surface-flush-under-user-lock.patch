@@ -1,0 +1,71 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] win32u: Defer a shared surface flush under the USER lock.
+
+Port of 0178 to the CrossOver Preview 20261211 base, same code.
+
+CrossOver Hack 23950 gives a window whose parent belongs to another
+process a shared-memory surface, flushed by sending
+WM_WINE_FLUSHSHMSURFACE to the parent. apply_window_pos() updates the
+surface region with the window pointer held, which is the USER lock,
+and a region change flushes the surface. Sending a message with that
+lock held reaches user_check_not_lock(), which logs "BUG: holding USER
+lock" and asserts, so the process dies. A WebView2 browser process
+hosting its window inside a parent window of the application process
+takes this path from NtUserSetParent() and aborts.
+
+When the calling thread holds the USER lock, shm_surface_flush() now
+returns FALSE without sending. window_surface_flush() keeps the dirty
+bounds when the flush callback fails, and flush_window_surfaces(),
+which the message loop calls without the lock, sends the update later.
+Unlocked flushes and every other surface type are unchanged.
+
+Original: 0178, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/win32u/dce.c b/dlls/win32u/dce.c
+index 0710854..fcd5bc2 100644
+--- a/dlls/win32u/dce.c
++++ b/dlls/win32u/dce.c
+@@ -766,6 +766,15 @@ static BOOL shm_surface_flush( struct window_surface *window_surface, const RECT
+ 
+     TRACE("%p\n", surface);
+ 
++    /* Runeon: sending to the parent's process with the USER lock held aborts the process, and
++     * set_window_pos() can flush while updating the surface region. Keep the dirty bounds;
++     * the message loop flushes the surface again without the lock. */
++    if (user_lock_held())
++    {
++        TRACE( "%p: USER lock held, deferring flush\n", surface );
++        return FALSE;
++    }
++
+     params.section = HandleToLong( surface->section );
+     params.hwnd = HandleToLong( surface->header.hwnd );
+     params.info = surface->info;
+diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
+index 1434a1e..2596060 100644
+--- a/dlls/win32u/sysparams.c
++++ b/dlls/win32u/sysparams.c
+@@ -353,6 +353,11 @@ void user_check_not_lock(void)
+     }
+ }
+ 
++BOOL user_lock_held(void)
++{
++    return user_lock_thread == GetCurrentThreadId();
++}
++
+ static HANDLE get_display_device_init_mutex( void )
+ {
+     WCHAR bufferW[256];
+diff --git a/dlls/win32u/win32u_private.h b/dlls/win32u/win32u_private.h
+index 5057615..036009e 100644
+--- a/dlls/win32u/win32u_private.h
++++ b/dlls/win32u/win32u_private.h
+@@ -208,6 +208,7 @@ extern void reset_monitor_update_serial(void);
+ extern void user_lock(void);
+ extern void user_unlock(void);
+ extern void user_check_not_lock(void);
++extern BOOL user_lock_held(void);
+ extern BOOL get_gpu_uuid_from_luid( const LUID *luid, GUID *uuid );
+ extern BOOL get_gpu_info_from_uuid( const GUID *uuid, LUID *luid, UINT32 *node_mask, char *name );
+ extern BOOL use_default_gamma_ramp(void);

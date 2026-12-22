@@ -1268,6 +1268,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 48,
+      "path": "patches/runeon/0356-win32u-defer-shm-surface-flush-under-user-lock.patch",
+      "sha256": "94b4b28acfbf480cc2d5e98c3dfab676d71f91eb3bb341347cde89553ed2ba55",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "win32u: a flush of a CrossOver Hack 23950 shared-memory surface while the calling thread holds the USER lock reports failure instead of sending a message, which hits the user_check_not_lock() assertion and kills the process, for example a WebView2 browser process whose window is put into the application's window. The dirty bounds stay and a later flush without the lock sends them. Port of 0178, same code. Always on, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "tests/shm-surface-lock-probe.c on both builds, x64 and x86: the child survives and the parent shows blue. Without the patch the child aborts.",
+      "verification": [
+        {
+          "path": "dlls/win32u/dce.c",
+          "contains": "USER lock held, deferring flush",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/win32u/sysparams.c",
+          "contains": "BOOL user_lock_held(void)",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
