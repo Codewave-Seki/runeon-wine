@@ -10,21 +10,29 @@ after __except the nonvolatile registers of the caller had wrong
 values. When the two disagree about the program counter, make the ARM64
 context from the x64 one.
 
+CrossArchitecture also leaves InSimulation set in the thread's CPU area,
+which FEX clears. When the program then went on in x64 code without
+having called any since the fault, as after __except with a constant
+filter, CrossArchitecture took the signal that NtContinue() uses to get
+there for one that interrupted its translated code. The thread ran the
+x64 code as ARM64 code and never got anywhere. Clear the flag: from here
+on the thread runs native code.
+
 CrossArchitecture also turns the first access to a guard page, which
 the kernel has made an ordinary page by then, into an access violation.
 Keep the exception code.
 
 From MetalSharp-Wine commit 5dbad4ca0b (Avery Felts, LGPL-2.1-or-later),
-adapted to this base.
+adapted to this base; clearing InSimulation is added.
 
-ARM64EC only (signal_arm64ec.c). With FEX the contexts agree and nothing
-changes. No structure, export, unix-call or wineserver protocol change;
-no process is matched.
+ARM64EC only (signal_arm64ec.c). With FEX the contexts agree, the flag is
+clear and nothing changes. No structure, export, unix-call or wineserver
+protocol change; no process is matched.
 
 ---
 --- a/dlls/ntdll/signal_arm64ec.c
 +++ b/dlls/ntdll/signal_arm64ec.c
-@@ -1442,9 +1442,23 @@
+@@ -1442,9 +1442,26 @@
  
  static void * __attribute__((used)) prepare_exception_arm64ec( EXCEPTION_RECORD *rec, struct xcontext *context, ARM64_NT_CONTEXT *arm_ctx )
  {
@@ -34,6 +42,9 @@ no process is matched.
 +    if (code == STATUS_EMULATION_SYSCALL) dispatch_syscall( arm_ctx );
      init_xcontext( context, arm_ctx );
      if (pResetToConsistentState) pResetToConsistentState( rec, &context->c.AMD64_Context, arm_ctx );
++    /* CrossArchitecture leaves this set, FEX clears it. It then takes the signal that NtContinue() needs to go back to
++     * x64 code for one in its translated code, and the thread runs the x64 code as ARM64 code. */
++    get_arm64ec_cpu_area()->InSimulation = 0;
 +    /* CrossArchitecture makes an access violation of the first access to a guard page, which is no guard page anymore */
 +    if (code == STATUS_GUARD_PAGE_VIOLATION && rec->ExceptionCode == STATUS_ACCESS_VIOLATION) rec->ExceptionCode = code;
 +    /* The unwinder goes on from arm_ctx, through .seh_context. An emulator that only puts the x64 context right
