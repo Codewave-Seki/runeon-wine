@@ -2022,6 +2022,39 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 76,
+      "path": "patches/runeon/0380-mmdevapi-follow-audio-device-changes.patch",
+      "sha256": "4c5cf2fa7cd0e2e44d90f7ab6933a8462db7242c83a9f8933f5cee9d10723b61",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "provenance": {
+        "repository": "https://github.com/AsherJN/recall",
+        "commit": "a436e4cd4fac44693b4d699acc030d17eec6f36e",
+        "author": "AsherJN",
+        "note": "Adapted from patches/wine-audio-devices.patch without its Bluetooth microphone policy; 0207 and the changes for this base are by Runeon contributors."
+      },
+      "summary": "mmdevapi and winecoreaudio: audio devices added, removed or made default while a program runs reach it through IMMNotificationClient, and streams of a removed device return AUDCLNT_E_DEVICE_INVALIDATED. One patch for 0154 and 0207. A new entry at the end of the audio drivers' unix call table; mmdevapi and the drivers have to come from one build, as before. Every process that loads mmdevapi has a thread waiting for changes and keeps mmdevapi loaded. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "On both builds, x64 and x86, an aggregate device is created and removed while a program runs: it is told about the device, plays to it, gets AUDCLNT_E_DEVICE_INVALIDATED when it goes and can open the default device again. Without the patch the program hears of nothing. A changed default device and real hardware have to be tested by hand.",
+      "verification": [
+        {
+          "path": "dlls/mmdevapi/unixlib.h",
+          "contains": "    wait_device_change,",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winecoreaudio.drv/coreaudio.c",
+          "contains": "static BOOL stream_device_gone(",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/mmdevapi/devenum.c",
+          "contains": "prepare_device_watch",
+          "occurrences": 3
+        }
+      ]
     }
   ]
 }

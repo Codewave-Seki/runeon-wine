@@ -73,3 +73,4 @@ patches/runeon/0387-winegstreamer-media-source-2d-buffers-policy.patch
 patches/runeon/0384-mf-source-resolver-async-results.patch
 patches/runeon/0385-mf-sar-clock-calls-outside-lock.patch
 patches/runeon/0375-mfmediaengine-events-off-engine-lock.patch
+patches/runeon/0380-mmdevapi-follow-audio-device-changes.patch
