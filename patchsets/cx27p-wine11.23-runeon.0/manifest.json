@@ -653,6 +653,33 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 25,
+      "path": "patches/runeon/0331-ntdll-server-reply-into-unwritable-buffer.patch",
+      "sha256": "3fee470f1abd96403ebfe6b0f67c4071295699de12be6459f83a71e0b789bd52",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll Unix side (unix/server.c), all architectures: the data of a wineserver reply was read from the pipe straight into the caller's buffer, and a page that is read-only on the host ended the thread (\"wine client error: read: Bad address\"), at the end of an asynchronous pipe read with virtual_mutex held. This happened for memory with write watch, for pages the program made read-only and for pages whose code ran under Rosetta or an emulator. The data is now read into a local buffer and copied; when the copy faults, the rest of the reply is read and dropped, so the next reply starts where it should, and the call returns STATUS_ACCESS_VIOLATION. read() is not tried again, because on a pipe it can take data out before it fails. The number of reads depends only on the size of the reply. Write watch and pages that ran code under Rosetta now work; on a native arm64 host a page an emulator keeps read-only gives STATUS_ACCESS_VIOLATION, where Windows succeeds, which is not part of this patch. What the request did in the server stays done, as before. Needs the _longjmp() change of 0330. No opt-in, see MAINTENANCE.md. No wineserver protocol, structure, export or unix-call change; no process matching. ABI-sensitive module (ntdll).",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on native arm64 and on x86_64 under Rosetta, Developer ID signed, fresh prefixes, x64 and x86 programs, on the pages of 0330's checks: registry values, token information, asynchronous pipe reads. Without this patch the thread ends in each case with a page that is read-only on the host. Three threads read a 60000 byte registry value into a buffer with a read-only page, or a page that ran code, in the middle, 300 times each, and check the answers of the calls that follow. A value read into memory with write watch arrives and GetWriteWatch() reports the page. A native program shows that read() on a pipe can fail with EFAULT and leave less data in the pipe. Server calls with small replies take as long as before, a reply of 1 MB about 10% longer.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/server.c",
+          "contains": "static unsigned int read_reply_buffer( struct thread_data *data, char *buffer, size_t size )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/server.c",
+          "contains": "        if (ok) ok = store_reply_data( data, buffer, tmp, len );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/server.c",
+          "contains": "        ret = read_reply_buffer( data, req->reply_data, req->u.reply.reply_header.reply_size );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
