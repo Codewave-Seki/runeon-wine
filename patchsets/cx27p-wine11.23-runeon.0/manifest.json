@@ -1023,6 +1023,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 39,
+      "path": "patches/runeon/0125-advapi32-credenumerate-empty-host-store.patch",
+      "sha256": "1b39412fa55d0ff50a1164fe67949c415a63e7507ece0677475153ae4a173651",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "CredEnumerateW() treats ERROR_NOT_FOUND from the host credential store like ERROR_NOT_SUPPORTED, so on macOS a filter that matches registry credentials but no Keychain item returns the registry matches instead of failing the whole call; ERROR_NOT_FOUND is still returned when nothing matches anywhere. Not opt-in: it restores the result Windows gives for stored credentials, and the host store path returns before touching the count, length or buffer.",
+      "testStrategy": "tests/cred-enumerate-probe.c on both builds, x64 and x86: a filtered CredEnumerateW() returns a registry credential the host store does not have, and a filter matching nothing fails with ERROR_NOT_FOUND. Without the patch the first call fails.",
+      "provenance": {
+        "repository": "https://github.com/gauthierpiarrette/highball-engine",
+        "commit": "a2b10db8b86f4ed5f02855a41fa7c6ad4d3cbfb6",
+        "author": "Gauthier Piarrette",
+        "note": "Adapted downstream fix (patch 0019), code unchanged; WineHQ still forgives only ERROR_NOT_SUPPORTED there as of wine-11.20."
+      },
+      "verification": [
+        {
+          "path": "dlls/advapi32/cred.c",
+          "contains": "/* nothing matching in the host's store is not a failure, the registry may hold the matches */",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
