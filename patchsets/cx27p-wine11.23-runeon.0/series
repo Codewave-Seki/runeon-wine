@@ -76,3 +76,4 @@ patches/runeon/0375-mfmediaengine-events-off-engine-lock.patch
 patches/runeon/0380-mmdevapi-follow-audio-device-changes.patch
 patches/upstream/0381-wine-12.0-rc1-winemac-gcmouse-raw-input.patch
 patches/runeon/0382-winemac-relative-mouse-mode.patch
+patches/runeon/0383-winemac-transparent-overlay-windows.patch

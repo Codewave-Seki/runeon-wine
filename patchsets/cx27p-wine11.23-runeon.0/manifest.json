@@ -2111,6 +2111,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 79,
+      "path": "patches/runeon/0383-winemac-transparent-overlay-windows.patch",
+      "sha256": "12c68a13c2df318b93c521e602b4b5520e79aab7f9002abf4d128696d510d7ff",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "dwmapi and winemac.drv: a window whose program called DwmExtendFrameIntoClientArea() with a negative margin is composited with its alpha channel, and a window with WS_EX_LAYERED and WS_EX_TRANSPARENT lets clicks through to what is below it, both as on Windows. One patch for 0185 and 0186. Other windows are unchanged. No opt-in, see MAINTENANCE.md. No unix-call or protocol change. No architecture-specific code.",
+      "testStrategy": "Both builds compile it without a new warning, and tests/dwm-sheet-of-glass-probe.c runs to its end on the x86_64 build. What the screen shows, and where a click goes, has to be checked with that probe on an unlocked screen; this was not done yet.",
+      "verification": [
+        {
+          "path": "dlls/dwmapi/dwmapi_main.c",
+          "contains": "__wine_dwm_sheet_of_glass",
+          "occurrences": 3
+        },
+        {
+          "path": "dlls/winemac.drv/cocoa_window.m",
+          "contains": "setSheetOfGlass:(",
+          "occurrences": 3
+        }
+      ]
     }
   ]
 }

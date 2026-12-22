@@ -1,0 +1,342 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] dwmapi, winemac.drv: Composite sheet-of-glass windows and let clicks pass.
+
+Port of 0185 and 0186 to the CrossOver Preview 20261211 base.
+
+On Windows DwmExtendFrameIntoClientArea() with a negative margin makes
+DWM composite the window's alpha channel onto the desktop; desktop
+overlays rely on it. Wine ignored the call and showed black. dwmapi now
+records the state in a window property and requests SWP_FRAMECHANGED, and
+the mac driver makes the window and its Metal layers non-opaque and uses
+the alpha of the window surface (0185).
+
+Windows skips a window with both WS_EX_LAYERED and WS_EX_TRANSPARENT when
+it looks for the one below the mouse. macOS still gave such a window the
+clicks, and Wine dropped them. Set ignoresMouseEvents to follow the two
+styles, only when they change: setting it to NO would also turn off
+AppKit's own pass-through for transparent pixels (0186).
+
+Setting an unchanged extended style no longer updates the Cocoa window.
+
+Changed from the originals: the base copies the window surface into a
+buffer it forces to be opaque; for a sheet-of-glass window it is copied
+with its alpha, and the surface is drawn again when the state changes.
+
+Originals: 0185, 0186, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/dwmapi/dwmapi_main.c b/dlls/dwmapi/dwmapi_main.c
+index 49e05cd..47ac9db 100644
+--- a/dlls/dwmapi/dwmapi_main.c
++++ b/dlls/dwmapi/dwmapi_main.c
+@@ -68,7 +68,22 @@ HRESULT WINAPI DwmEnableComposition(UINT uCompositionAction)
+  */
+ HRESULT WINAPI DwmExtendFrameIntoClientArea(HWND hwnd, const MARGINS* margins)
+ {
+-    FIXME("(%p, %p) stub\n", hwnd, margins);
++    BOOL sheet_of_glass;
++
++    FIXME("(%p, %p) semi-stub\n", hwnd, margins);
++
++    /* Only the sheet-of-glass case is passed on: the mac driver then composites
++     * the window's alpha channel onto the desktop. Any negative margin means the
++     * whole window, as in Microsoft's own example MARGINS margins = {-1}, which
++     * leaves the other three at 0. Other margins are ignored. */
++    sheet_of_glass = margins && (margins->cxLeftWidth < 0 || margins->cxRightWidth < 0 ||
++                                 margins->cyTopHeight < 0 || margins->cyBottomHeight < 0);
++    if (!GetPropW(hwnd, L"__wine_dwm_sheet_of_glass") == !sheet_of_glass) return S_OK;
++
++    if (sheet_of_glass) SetPropW(hwnd, L"__wine_dwm_sheet_of_glass", (HANDLE)1);
++    else RemovePropW(hwnd, L"__wine_dwm_sheet_of_glass");
++    SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
++                 SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+ 
+     return S_OK;
+ }
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+index 2e147db..f24b643 100644
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -240,6 +240,7 @@ @interface WineMetalView : WineBaseView
+ }
+ 
+     - (id) initWithFrame:(NSRect)frame device:(id<MTLDevice>)device;
++    - (void) setSheetOfGlass:(BOOL)sheetOfGlass;
+ 
+ @end
+ 
+@@ -301,6 +302,7 @@ @interface WineWindow ()
+ @property (readonly, nonatomic) BOOL needsTransparency;
+ 
+ @property (nonatomic) BOOL usePerPixelAlpha;
++@property (nonatomic) BOOL sheetOfGlass;
+ 
+ @property (assign, nonatomic) void* ime_update;
+ @property (nonatomic) BOOL commandDone;
+@@ -861,6 +863,34 @@ - (BOOL) isOpaque
+         return YES;
+     }
+ 
++    /* A view joins a window when it is created and again when SetParent moves its
++       client surface to another top-level window; either way it takes that
++       window's sheet-of-glass state. */
++    - (void) viewDidMoveToWindow
++    {
++        [super viewDidMoveToWindow];
++        if ([self.window isKindOfClass:[WineWindow class]])
++            [self setSheetOfGlass:((WineWindow*)self.window).sheetOfGlass];
++    }
++
++    /* Under a sheet of glass the presented alpha must reach the desktop, so the
++       layer may not be opaque or draw its black background. The layer is left
++       untouched otherwise. */
++    - (void) setSheetOfGlass:(BOOL)sheetOfGlass
++    {
++        CAMetalLayer *layer = (CAMetalLayer*)self.layer;
++        if (sheetOfGlass)
++        {
++            layer.opaque = NO;
++            layer.backgroundColor = NULL;
++        }
++        else if (!layer.opaque)
++        {
++            layer.opaque = YES;
++            layer.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
++        }
++    }
++
+ @end
+ 
+ 
+@@ -872,6 +902,7 @@ @implementation WineWindow
+     @synthesize drawnSinceShown;
+     @synthesize shapeChangedSinceLastDraw;
+     @synthesize usePerPixelAlpha;
++    @synthesize sheetOfGlass;
+     @synthesize ime_update, commandDone;
+     @synthesize contentViewMaskLayer;
+ 
+@@ -1160,6 +1191,11 @@ - (void) setMacDrvState:(const struct macdrv_window_state*)state
+         self.disabled = state->disabled;
+         self.noForeground = state->no_foreground;
+ 
++        /* Only call the setter on a change: explicitly setting NO also turns off
++         * AppKit's default pass-through of clicks on fully transparent pixels. */
++        if ([self ignoresMouseEvents] != state->ignores_mouse_events)
++            [self setIgnoresMouseEvents:state->ignores_mouse_events];
++
+         if (self.floating != state->floating)
+         {
+             self.floating = state->floating;
+@@ -1903,7 +1939,7 @@ - (void) setDisabled:(BOOL)newValue
+     - (BOOL) needsTransparency
+     {
+         WineContentView *view = self.contentView;
+-        return self.contentView.layer.mask || [view hasShape] || self.usePerPixelAlpha ||
++        return self.contentView.layer.mask || [view hasShape] || self.usePerPixelAlpha || self.sheetOfGlass ||
+                 (gl_surface_mode == GL_SURFACE_BEHIND && [view hasGLDescendant]);
+     }
+ 
+@@ -3414,6 +3450,31 @@ void macdrv_set_window_alpha(WineWindow *window, CGFloat alpha)
+ }
+ }
+ 
++/***********************************************************************
++ *              macdrv_window_set_sheet_of_glass
++ */
++void macdrv_window_set_sheet_of_glass(WineWindow *window, bool sheet_of_glass)
++{
++@autoreleasepool
++{
++    OnMainThread(^{
++        NSMutableArray* views = [NSMutableArray arrayWithObject:[window contentView]];
++
++        window.sheetOfGlass = sheet_of_glass;
++        [window checkTransparency];
++
++        while ([views count])
++        {
++            NSView* view = [views lastObject];
++            [views removeLastObject];
++            if ([view isKindOfClass:[WineMetalView class]])
++                [(WineMetalView*)view setSheetOfGlass:sheet_of_glass];
++            [views addObjectsFromArray:[view subviews]];
++        }
++    });
++}
++}
++
+ /***********************************************************************
+  *              macdrv_window_use_per_pixel_alpha
+  */
+diff --git a/dlls/winemac.drv/macdrv.h b/dlls/winemac.drv/macdrv.h
+index d35b84c..8ebc322 100644
+--- a/dlls/winemac.drv/macdrv.h
++++ b/dlls/winemac.drv/macdrv.h
+@@ -243,6 +243,7 @@ extern void macdrv_ime_set_text(HWND hwnd, CFStringRef text, bool complete,
+     unsigned int        per_pixel_alpha : 1;    /* is window using per-pixel alpha? */
+     unsigned int        minimized : 1;          /* is window minimized? */
+     unsigned int        fullscreen : 1;         /* is the window visible rect fullscreen? (unrelated to native AppKit/Cocoa fullscreen) */
++    unsigned int        sheet_of_glass : 1;     /* has DwmExtendFrameIntoClientArea() extended the frame over the whole window? */
+ 
+     /* CW HACK 22435 */
+     CFMutableArrayRef   d3dmetal_client_surfaces;
+diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+index 1bfa248..d2febdc 100644
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -462,6 +462,7 @@ extern int macdrv_register_hot_key(WineEventQueue *queue, unsigned int vkey, uns
+     unsigned int    minimized:1;
+     unsigned int    minimized_valid:1;
+     unsigned int    maximized:1;
++    unsigned int    ignores_mouse_events:1;
+ };
+ 
+ struct window_surface;
+@@ -487,6 +488,7 @@ extern void macdrv_order_cocoa_window(WineWindow *window, WineWindow *prev,
+ extern void macdrv_set_window_shape(WineWindow *window, const CGRect *rects, int count);
+ extern void macdrv_set_window_alpha(WineWindow *window, CGFloat alpha);
+ extern void macdrv_window_use_per_pixel_alpha(WineWindow *window, bool use_per_pixel_alpha);
++extern void macdrv_window_set_sheet_of_glass(WineWindow *window, bool sheet_of_glass);
+ extern void macdrv_set_window_mask(WineWindow *window, CGRect rect);
+ extern void macdrv_give_cocoa_window_focus(WineWindow *window, bool activate);
+ extern void macdrv_set_window_min_max_sizes(WineWindow *window, CGSize min_size, CGSize max_size);
+diff --git a/dlls/winemac.drv/surface.c b/dlls/winemac.drv/surface.c
+index b688052..41e98c3 100644
+--- a/dlls/winemac.drv/surface.c
++++ b/dlls/winemac.drv/surface.c
+@@ -124,7 +124,7 @@ static BOOL macdrv_surface_flush(struct window_surface *window_surface, const RE
+ {
+     struct macdrv_window_surface *surface = get_mac_surface(window_surface);
+     IOSurfaceRef io_surface = surface->back_buffer;
+-    bool use_alpha = !!window_surface->alpha_mask;
++    bool use_alpha = !!window_surface->alpha_mask, sheet_of_glass = false;
+     struct macdrv_win_data *data;
+     vImage_Buffer src = {
+         .data = (void *)color_bits,
+@@ -139,12 +139,20 @@ static BOOL macdrv_surface_flush(struct window_surface *window_surface, const RE
+         .rowBytes = IOSurfaceGetBytesPerRow(io_surface),
+     };
+ 
++    if ((data = get_win_data(window_surface->hwnd)))
++    {
++        sheet_of_glass = data->sheet_of_glass;
++        release_win_data(data);
++    }
++
+     if (shape_changed && shape_bits) update_shape(&surface->shape_mask, shape_info, shape_bits);
+ 
+     IOSurfaceLock(io_surface, 0, NULL);
+-    if (use_alpha)
++    if (use_alpha || sheet_of_glass)
+     {
+-        vImageClipToAlpha_BGRA8888(&src, &dst, kvImageNoFlags);
++        /* DWM composites a sheet-of-glass window's surface as it is, with premultiplied alpha */
++        if (sheet_of_glass) vImageCopyBuffer(&src, &dst, 4, kvImageNoFlags);
++        else vImageClipToAlpha_BGRA8888(&src, &dst, kvImageNoFlags);
+         if (shape_bits &&
+             (window_surface->shape_region || window_surface->color_key != CLR_INVALID))
+         {
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+index 43fee65..53daba2 100644
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -130,6 +130,10 @@ static void get_cocoa_window_state(struct macdrv_win_data *data,
+     state->minimized = (style & WS_MINIMIZE) != 0;
+     state->minimized_valid = state->minimized != data->minimized;
+     state->maximized = (style & WS_MAXIMIZE) != 0;
++    /* Windows hit-testing skips layered windows with WS_EX_TRANSPARENT (as the
++     * server's window_from_point does), so clicks go to whatever is below. */
++    state->ignores_mouse_events = (ex_style & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) ==
++                                  (WS_EX_LAYERED | WS_EX_TRANSPARENT);
+ }
+ 
+ 
+@@ -253,6 +257,8 @@ static void set_cocoa_window_properties(struct macdrv_win_data *data)
+     macdrv_set_cocoa_window_features(data->cocoa_window, &wf);
+ 
+     get_cocoa_window_state(data, style, ex_style, &state);
++    TRACE("win %p/%p style 0x%08x ex_style 0x%08x ignores_mouse_events %d\n", data->hwnd,
++          data->cocoa_window, style, ex_style, state.ignores_mouse_events);
+     macdrv_set_cocoa_window_state(data->cocoa_window, &state);
+     if (state.minimized_valid)
+         data->minimized = state.minimized;
+@@ -303,6 +309,27 @@ static void sync_window_opacity(struct macdrv_win_data *data, BYTE alpha,
+ }
+ 
+ 
++/***********************************************************************
++ *              sync_window_sheet_of_glass
++ *
++ * dwmapi sets this property for a window whose frame was extended over the
++ * whole client area ("sheet of glass"), where DWM would composite the
++ * window's alpha channel onto the desktop. Returns whether the state changed.
++ */
++static BOOL sync_window_sheet_of_glass(struct macdrv_win_data *data)
++{
++    static const WCHAR sheet_of_glassW[] = {'_','_','w','i','n','e','_','d','w','m','_','s','h','e','e','t','_','o','f','_','g','l','a','s','s',0};
++    BOOL sheet_of_glass = NtUserGetProp(data->hwnd, sheet_of_glassW) != 0;
++
++    if (!data->sheet_of_glass == !sheet_of_glass) return FALSE;
++
++    TRACE("setting window %p/%p sheet-of-glass to %d\n", data->hwnd, data->cocoa_window, sheet_of_glass);
++    macdrv_window_set_sheet_of_glass(data->cocoa_window, sheet_of_glass);
++    data->sheet_of_glass = sheet_of_glass;
++    return TRUE;
++}
++
++
+ /***********************************************************************
+  *              sync_window_min_max_info
+  */
+@@ -492,6 +519,7 @@ static void create_cocoa_window(struct macdrv_win_data *data)
+     /* set the window opacity */
+     if (!NtUserGetLayeredWindowAttributes(data->hwnd, &key, &alpha, &layered_flags)) layered_flags = 0;
+     sync_window_opacity(data, alpha, FALSE, layered_flags);
++    sync_window_sheet_of_glass(data);
+ 
+ done:
+     if (win_rgn) NtGdiDeleteObjectApp(win_rgn);
+@@ -512,6 +540,7 @@ static void destroy_cocoa_window(struct macdrv_win_data *data)
+     macdrv_destroy_cocoa_window(data->cocoa_window);
+     data->cocoa_window = 0;
+     data->on_screen = FALSE;
++    data->sheet_of_glass = FALSE;
+ }
+ 
+ 
+@@ -1445,6 +1474,8 @@ void macdrv_SetWindowStyle(HWND hwnd, INT offset, STYLESTRUCT *style)
+ 
+     TRACE("hwnd %p offset %d styleOld 0x%08x styleNew 0x%08x\n", hwnd, offset, style->styleOld, style->styleNew);
+ 
++    /* Some programs set the same style every frame; nothing to sync then. */
++    if (style->styleNew == style->styleOld) return;
+     if (hwnd == NtUserGetDesktopWindow()) return;
+     if (!(data = get_win_data(hwnd))) return;
+ 
+@@ -1700,6 +1731,7 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
+     struct macdrv_win_data *data;
+     unsigned int new_style = NtUserGetWindowLongW(hwnd, GWL_STYLE);
+     struct window_rects old_rects;
++    BOOL redraw = FALSE;
+ 
+     if (!(data = get_win_data(hwnd))) return;
+ 
+@@ -1713,6 +1745,9 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
+ 
+     if (!data->cocoa_window) goto done;
+ 
++    /* dwmapi requests SWP_FRAMECHANGED after changing the sheet-of-glass property */
++    if (swp_flags & SWP_FRAMECHANGED) redraw = sync_window_sheet_of_glass(data);
++
+     if (data->on_screen)
+     {
+         if ((swp_flags & SWP_HIDEWINDOW) && !(new_style & WS_VISIBLE))
+@@ -1753,6 +1788,8 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
+ 
+ done:
+     release_win_data(data);
++    /* the window surface is flushed differently now */
++    if (redraw) NtUserExposeWindowSurface(hwnd, 0, NULL);
+ }
+ 
+ 
