@@ -1046,6 +1046,23 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 40,
+      "path": "patches/runeon/0136-msvcp100-seekg-keep-failed-state.patch",
+      "sha256": "d7f047558d773d4812bc3581c296170821547e3f6c2c892e161b0127d2365721",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "msvcp100 basic_istream::seekg() no longer clears the state of a stream that has already failed; both overloads, char and wchar_t. Native msvcp100 leaves that state unchanged, which tests/msvcp100-seekg-failbit-probe.c measures (0x6 stays 0x6); Wine cleared it to goodbit. A program that inlines basic_ifstream from the Visual C++ 2010 headers seeks after opening and then tests fail(), so a missing file looked open and empty. Not opt-in: it aligns with native behaviour and changes only that failed-stream path. msvcp60 to msvcp90 still clear the state (no native comparison yet); msvcp110 and later and successful seeks are unchanged. WineHQ master still clears the state.",
+      "testStrategy": "tests/msvcp100-seekg-failbit-probe.c, x86, on both builds: both seekg() overloads keep the failed state. Without the patch they clear it.",
+      "verification": [
+        {
+          "path": "dlls/msvcp90/ios.c",
+          "contains": "/* msvcp100 leaves the state of a failed stream unchanged. */",
+          "occurrences": 4
+        }
+      ]
     }
   ]
 }

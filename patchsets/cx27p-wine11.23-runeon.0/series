@@ -37,3 +37,4 @@ patches/runeon/0348-ntdll-moltenvk-vertex-attributes-from-buffer.patch
 patches/runeon/0349-winemac-refuse-unavailable-compatibility-versions.patch
 patches/runeon/0103-flsgetvalue2.patch
 patches/runeon/0125-advapi32-credenumerate-empty-host-store.patch
+patches/runeon/0136-msvcp100-seekg-keep-failed-state.patch
