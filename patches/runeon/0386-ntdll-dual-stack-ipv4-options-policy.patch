@@ -1,0 +1,203 @@
+From: Mathias Kowoll
+Subject: [PATCH] ntdll: Optional IPv4 options on dual-stack sockets.
+
+Port of 0216 to the CrossOver Preview 20261211 base.
+
+On Windows an AF_INET6 socket with IPV6_V6ONLY off takes IP_TTL and
+IP_DONTFRAGMENT for its IPv4 traffic. macOS refuses both options on such
+a socket, so setsockopt() fails, and a program that sets them before it
+connects reports that it cannot connect.
+
+When the program has the policy DualStackIPv4Options, use the IPv6
+counterpart of the option on such a socket: macOS applies it to the IPv4
+traffic, and to the IPv6 traffic too, which Windows does not. The policy
+is off by default and read as every policy of this patch set (0340): from
+the path table, else from the REG_DWORD of that name in
+HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon.
+
+The string runeon-dual-stack-ipv4-options-1 stays in ntdll.so, so that a
+launcher can tell that this build has the policy.
+
+Changed from 0216: the policy is read by the function of 0340.
+
+Original: 0216, adapted from MathiasKowoll/MacGameFix commit
+83c3130a4151818854c156a05a3c8bec79898664, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index 95fffc9..619f94c 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -2158,6 +2158,9 @@ static void start_main_thread(void)
+     init_graphics_route( &peb->ProcessParameters->ImagePathName );
+     d3dmetal_adapter_policy();  /* before any module can load D3DMetal, which reads the variables */
+     moltenvk_vertex_attributes_policy();  /* likewise for MoltenVK */
++#ifdef __APPLE__
++    dual_stack_ipv4_options_policy();
++#endif
+     init_thread_stack( data->teb, 0, 0, 0 );
+     NtCreateKeyedEvent( &keyed_event, GENERIC_READ | GENERIC_WRITE, NULL, 0 );
+     load_ntdll();
+diff --git a/dlls/ntdll/unix/socket.c b/dlls/ntdll/unix/socket.c
+index 37810f9..a7f93cd 100644
+--- a/dlls/ntdll/unix/socket.c
++++ b/dlls/ntdll/unix/socket.c
+@@ -30,6 +30,9 @@
+ #include <sys/socket.h>
+ #include <sys/ioctl.h>
+ #include <unistd.h>
++#ifdef __APPLE__
++# include <sys/sysctl.h>
++#endif
+ #ifdef HAVE_IFADDRS_H
+ # include <ifaddrs.h>
+ #endif
+@@ -1587,6 +1590,98 @@ static NTSTATUS sock_transmit( HANDLE handle, HANDLE event, PIO_APC_ROUTINE apc,
+ }
+ 
+ 
++#ifdef __APPLE__
++
++static BOOL dual_stack_ipv4_options;
++
++void dual_stack_ipv4_options_policy(void)
++{
++    static const WCHAR dual_stack_ipv4_optionsW[] =
++        {'D','u','a','l','S','t','a','c','k','I','P','v','4','O','p','t','i','o','n','s',0};
++
++    dual_stack_ipv4_options = runeon_app_policy( dual_stack_ipv4_optionsW );
++}
++
++static int get_dual_stack_option( int option )
++{
++    if (option == IP_TTL) return IPV6_UNICAST_HOPS;
++#if defined(IP_DONTFRAG) && defined(IPV6_DONTFRAG)
++    if (option == IP_DONTFRAG) return IPV6_DONTFRAG;
++#endif
++    return -1;
++}
++
++/* Windows applies IP_TTL and IP_DONTFRAGMENT on a dual-stack AF_INET6 socket to
++ * its IPv4 traffic; macOS fails both on any AF_INET6 socket with EINVAL. With
++ * the opt-in policy, on a socket whose IPV6_V6ONLY reads 0 (only an AF_INET6
++ * socket answers it), the IPv6 counterpart is used instead: macOS
++ * applies it to the IPv4-mapped traffic, and to the IPv6 traffic too, which the
++ * IPv4 option does not on Windows. Called after the IPv4 option failed; any
++ * other case keeps that error. Lengths and values behave as the IPv4 option does
++ * on an AF_INET socket on macOS. */
++static BOOL use_dual_stack_option( int fd, int level, int option )
++{
++    int v6only;
++    socklen_t len = sizeof(v6only);
++
++    if (!dual_stack_ipv4_options || errno != EINVAL || level != IPPROTO_IP) return FALSE;
++    if (get_dual_stack_option( option ) != -1 &&
++        !getsockopt( fd, IPPROTO_IPV6, IPV6_V6ONLY, &v6only, &len ) && !v6only)
++    {
++        /* the string stays in the built module, so a launcher can tell this
++         * build supports the policy */
++        TRACE( "runeon-dual-stack-ipv4-options-1: option %d, fd %d\n", option, fd );
++        return TRUE;
++    }
++    errno = EINVAL;
++    return FALSE;
++}
++
++static int getsockopt_dual_stack( int fd, int option, void *optval, socklen_t *optlen )
++{
++    int value;
++    socklen_t len = sizeof(value);
++
++    if (getsockopt( fd, IPPROTO_IPV6, get_dual_stack_option( option ), &value, &len )) return -1;
++    if (option == IP_TTL && value < 0)  /* not set: the system default */
++    {
++        size_t size = sizeof(value);
++        if (sysctlbyname( "net.inet.ip.ttl", &value, &size, NULL, 0 )) return -1;
++    }
++    *optlen = min( *optlen, sizeof(value) );
++    if (!virtual_check_buffer_for_write( optval, *optlen ))
++    {
++        errno = EFAULT;
++        return -1;
++    }
++    memcpy( optval, &value, *optlen );
++    return 0;
++}
++
++static int setsockopt_dual_stack( int fd, int option, const void *optval, socklen_t optlen )
++{
++    int value;
++
++    if (optlen < sizeof(value))
++    {
++        errno = EINVAL;
++        return -1;
++    }
++    if (!virtual_check_buffer_for_read( optval, sizeof(value) ))
++    {
++        errno = EFAULT;
++        return -1;
++    }
++    memcpy( &value, optval, sizeof(value) );
++    /* the IPv4 option keeps the low byte; IPV6_UNICAST_HOPS takes -1 as a reset
++     * that leaves another limit on the IPv4 traffic, and rejects the others */
++    if (option == IP_TTL && value < 0) value &= 0xff;
++    return setsockopt( fd, IPPROTO_IPV6, get_dual_stack_option( option ), &value, sizeof(value) );
++}
++
++#endif  /* __APPLE__ */
++
++
+ static NTSTATUS do_getsockopt( HANDLE handle, IO_STATUS_BLOCK *io, int level,
+                                int option, void *out_buffer, ULONG out_size )
+ {
+@@ -1599,6 +1694,13 @@ static NTSTATUS do_getsockopt( HANDLE handle, IO_STATUS_BLOCK *io, int level,
+         return status;
+ 
+     ret = getsockopt( fd, level, option, out_buffer, &len );
++#ifdef __APPLE__
++    if (ret && use_dual_stack_option( fd, level, option ))
++    {
++        len = out_size;
++        ret = getsockopt_dual_stack( fd, option, out_buffer, &len );
++    }
++#endif
+     if (needs_close) close( fd );
+     if (ret) return sock_errno_to_status( errno );
+     if (io)
+@@ -1621,6 +1723,10 @@ static NTSTATUS do_setsockopt( HANDLE handle, IO_STATUS_BLOCK *io, int level,
+         return status;
+ 
+     ret = setsockopt( fd, level, option, optval, optlen );
++#ifdef __APPLE__
++    if (ret && use_dual_stack_option( fd, level, option ))
++        ret = setsockopt_dual_stack( fd, option, optval, optlen );
++#endif
+     if (needs_close) close( fd );
+     if (ret) return sock_errno_to_status( errno );
+     if (io) io->Status = STATUS_SUCCESS;
+@@ -2175,6 +2281,13 @@ NTSTATUS sock_ioctl( HANDLE handle, HANDLE event, PIO_APC_ROUTINE apc, void *apc
+ 
+ #ifdef IP_DONTFRAG
+             ret = getsockopt( fd, IPPROTO_IP, IP_DONTFRAG, out_buffer, &len );
++#ifdef __APPLE__
++            if (ret && use_dual_stack_option( fd, IPPROTO_IP, IP_DONTFRAG ))
++            {
++                len = out_size;
++                ret = getsockopt_dual_stack( fd, IP_DONTFRAG, out_buffer, &len );
++            }
++#endif
+ #elif defined(IP_MTU_DISCOVER) && defined(IP_PMTUDISC_DONT)
+             {
+                 int value;
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index 857c1b9..516a554 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -241,6 +241,7 @@ extern void init_environment(void);
+ extern void init_startup_info(void);
+ extern void d3dmetal_adapter_policy(void);
+ extern void moltenvk_vertex_attributes_policy(void);
++extern void dual_stack_ipv4_options_policy(void);
+ extern void *create_startup_info( const UNICODE_STRING *nt_image, ULONG process_flags,
+                                   const RTL_USER_PROCESS_PARAMETERS *params,
+                                   const struct pe_image_info *pe_info, DWORD *info_size );

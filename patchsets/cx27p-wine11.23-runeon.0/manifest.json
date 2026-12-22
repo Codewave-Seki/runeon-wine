@@ -1856,6 +1856,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 70,
+      "path": "patches/runeon/0386-ntdll-dual-stack-ipv4-options-policy.patch",
+      "sha256": "4f85a26b532c8e79307a5331abb00155b076fa934433665c3ab1cd72b0d775fa",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/MathiasKowoll/MacGameFix",
+        "commit": "83c3130a4151818854c156a05a3c8bec79898664",
+        "author": "Mathias Kowoll",
+        "note": "Adapted from engine/patches/0026-ntdll-dualstack-ipv4-options.patch (LGPL-2.1-or-later)."
+      },
+      "summary": "ntdll Unix side: with the policy DualStackIPv4Options, IP_TTL and IP_DONTFRAGMENT succeed on an IPv6 socket that also carries IPv4 traffic, as on Windows; macOS refuses them. Off by default; read from the path table of 0340, else from AppDefaults\\<app.exe>\\Runeon. Port of 0216 with its marker runeon-dual-stack-ipv4-options-1 in ntdll.so. No architecture-specific code.",
+      "testStrategy": "tests/dual-stack-ipv4-options-probe.c on both builds, x64 and x86: every check passes with the policy in AppDefaults and in the path table, and the options are refused without it. Without the patch the policy has no effect.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/socket.c",
+          "contains": "runeon-dual-stack-ipv4-options-1",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
