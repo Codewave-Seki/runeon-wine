@@ -418,6 +418,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 17,
+      "path": "patches/runeon/0323-ntdll-arm64ec-keep-native-registers-in-set-context.patch",
+      "sha256": "8a01e02a68c8887a4121643fc26da0ade4655abab05b3df0a89bcb6cb147f16b",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll PE side, ARM64EC only (signal_arm64ec.c): NtSetContextThread() takes x13, x14, x23, x24 and x28, which an x64 context has no room for, from the thread's current context instead of clearing them, unless the new context moves the thread elsewhere or the thread is the caller. The emulator uses them on its way between x64 and native code, so a thread suspended there whose context was read and written back unchanged crashed or hung. From MetalSharp-Wine 2948d60eb241 without its copy of v16-v31, which on this base would overwrite the YMM high halves passed with CONTEXT_XSTATE; see 0325 for those registers. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll), single wrapper.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: 3000 rounds of suspend, read context, write it back, resume on an x64 thread that keeps calling ARM64EC code fail in three of three runs without this patch and with 0325 alone, and pass in three of three with this patch alone and with both. An ARM64EC thread with known values in the registers has all five cleared without this patch and kept with it; YMM high halves passed with CONTEXT_XSTATE are set as before.",
+      "provenance": {
+        "repository": "https://github.com/metalsharp/MetalSharp-Wine",
+        "commit": "2948d60eb241b93e89208231f190053489ba47a7",
+        "author": "Avery Felts",
+        "note": "dlls/ntdll/signal_arm64ec.c (LGPL-2.1-or-later): without the copy of v16-v31; the context is read without its floating point part."
+      },
+      "verification": [
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "    keep_native_registers( handle, &arm_ctx );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
