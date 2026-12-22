@@ -8,7 +8,6 @@ patches/runeon/0211-nsiproxy-return-server-errors.patch
 patches/runeon/0316-ntdll-arm64ec-bound-rtliseccode-to-user-space.patch
 patches/runeon/0317-ntdll-arm64ec-end-frame-walk-at-non-user-return-address.patch
 patches/runeon/0318-ntdll-arm64-end-unwind-at-leaf-returning-to-itself.patch
-patches/runeon/0319-ntdll-arm64-misaligned-async-io-status.patch
 patches/runeon/0320-ntdll-arm64ec-retry-query-into-emulator-protected-buffer.patch
 patches/runeon/0321-server-arm64-write-to-host-read-only-pages.patch
 patches/runeon/0322-ntdll-wow64-notify-emulator-of-written-memory.patch
@@ -86,3 +85,4 @@ patches/runeon/0408-keep-trailing-dots-in-unix-paths.patch
 patches/upstream/0412-wine-12.0-rc3-distant-relative-timeouts.patch
 patches/runeon/0405-server-save-registry-in-child-process.patch
 patches/runeon/0404-loader-ntdll-next-to-bundle-link.patch
+patches/runeon/0403-ntdll-async-iosb-store.patch

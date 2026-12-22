@@ -255,34 +255,6 @@
     },
     {
       "order": 11,
-      "path": "patches/runeon/0319-ntdll-arm64-misaligned-async-io-status.patch",
-      "sha256": "9ee330bb44a6aba27b1f478274bd56d6ff1f32264685b38d9895609d1be7f983",
-      "kind": "runeon-product",
-      "status": "active",
-      "risk": "medium",
-      "summary": "ntdll Unix side (unix_private.h, signal_arm64.c), arm64 in effect: set_async_iosb() stores a misaligned I/O status block Status with a release fence and a plain store instead of a store-release, which takes an alignment fault on arm64 when its bytes cross a 16-byte boundary; an aligned Status is stored with WriteRelease() as before. The store compiles on every host; x86 orders the same and does not fault on a misaligned store. segv_handler()'s misalignment branch ends a system call in which the fault happened through handle_syscall_fault(), as other faults inside system calls do, instead of dispatching it from Wine's own context on the kernel stack. The block is the application's, at any address; an asynchronous completion into such a block killed the process with a nested exception on the signal stack. Taken from MetalSharp-Wine 44fe196659b0. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll Unix side).",
-      "testStrategy": "A standalone check built for aarch64 and x86_64, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: an overlapped NtReadFile() on a named pipe into an I/O status block at 16n + 14, then a write to the pipe and a wait for the event, in a child process with a time limit. Without this patch the child dies with nested exception on signal stack in both builds. With it the wait returns, Status is 0 and Information 5 in both builds.",
-      "provenance": {
-        "repository": "https://github.com/metalsharp/MetalSharp-Wine",
-        "commit": "44fe196659b0a3a5c3ca076e3942544801a7bb3c",
-        "author": "Avery Felts",
-        "note": "dlls/ntdll/unix/unix_private.h and dlls/ntdll/unix/signal_arm64.c (LGPL-2.1-or-later), code unchanged."
-      },
-      "verification": [
-        {
-          "path": "dlls/ntdll/unix/unix_private.h",
-          "contains": "static inline void write_iosb_status( NTSTATUS *ptr, NTSTATUS status )",
-          "occurrences": 1
-        },
-        {
-          "path": "dlls/ntdll/unix/signal_arm64.c",
-          "contains": "             * exception, as other faults there do, rather than dispatch it from there */",
-          "occurrences": 1
-        }
-      ]
-    },
-    {
-      "order": 12,
       "path": "patches/runeon/0320-ntdll-arm64ec-retry-query-into-emulator-protected-buffer.patch",
       "sha256": "8e5634eb8a6e5ef0e2b171f94d06c8e404f80d6ffed363b1a078a828ce09a535",
       "kind": "runeon-product",
@@ -305,7 +277,7 @@
       ]
     },
     {
-      "order": 13,
+      "order": 12,
       "path": "patches/runeon/0321-server-arm64-write-to-host-read-only-pages.patch",
       "sha256": "532c6ac1e043262018823b7895bf5804662a8532cb04d53a07e84956f0395082",
       "kind": "runeon-product",
@@ -333,7 +305,7 @@
       ]
     },
     {
-      "order": 14,
+      "order": 13,
       "path": "patches/runeon/0322-ntdll-wow64-notify-emulator-of-written-memory.patch",
       "sha256": "779abc4310617ba775fec2d4e05319a15b3397b192388dfe54ea599e6426a9e5",
       "kind": "runeon-product",
@@ -361,7 +333,7 @@
       ]
     },
     {
-      "order": 15,
+      "order": 14,
       "path": "patches/runeon/0323-ntdll-arm64ec-keep-native-registers-in-set-context.patch",
       "sha256": "23410c5ecd9a7328083f4b83f43010d2546cef4052bcfe4f5f23eb2e45f3b8f0",
       "kind": "runeon-product",
@@ -384,7 +356,7 @@
       ]
     },
     {
-      "order": 16,
+      "order": 15,
       "path": "patches/runeon/0324-ntdll-arm64ec-start-native-export-on-x64-export.patch",
       "sha256": "6e984037d6ebb9774809ababb86f762a30b7238e20f5c52eb2d6090f958e4232",
       "kind": "runeon-product",
@@ -407,7 +379,7 @@
       ]
     },
     {
-      "order": 17,
+      "order": 16,
       "path": "patches/upstream/0325-wine-12.0-rc3-arm64-context-high-fp-registers.patch",
       "sha256": "aac92a94722432f7bdcb6d089ebdd64d591778c0876b6abfc2e39cc8e8e3a947",
       "kind": "upstream-backport",
@@ -428,7 +400,7 @@
       ]
     },
     {
-      "order": 18,
+      "order": 17,
       "path": "patches/upstream/0326-wine-12.0-rc3-c-specific-handler-target-except.patch",
       "sha256": "4b39f1249d8bea3f86017af4fe1076d00fc868c548c52dcc4ba44ae826d5e8a7",
       "kind": "upstream-backport",
@@ -454,7 +426,7 @@
       ]
     },
     {
-      "order": 19,
+      "order": 18,
       "path": "patches/upstream/0327-wine-12.0-rc3-thread-stack-bounds.patch",
       "sha256": "d0ebba2a8c17c4ec5662c9a646ccb03e1b7329ffec2870f814139fd5b4aeccc5",
       "kind": "upstream-backport",
@@ -475,7 +447,7 @@
       ]
     },
     {
-      "order": 20,
+      "order": 19,
       "path": "patches/runeon/0328-ntdll-wow64-store-query-time-results-from-pe-side.patch",
       "sha256": "42afc46e2605ee5c7511a8d0113cd50fe4d3c770eea822dc9b2a8282d968a1f3",
       "kind": "runeon-product",
@@ -507,7 +479,7 @@
       ]
     },
     {
-      "order": 21,
+      "order": 20,
       "path": "patches/runeon/0329-server-ntdll-large-writes-to-executed-pages-under-rosetta.patch",
       "sha256": "96e19c456f4e73d105486f59f03a688819e2ab50da42ed7d581a7bfaee6e2087",
       "kind": "runeon-product",
@@ -549,7 +521,7 @@
       ]
     },
     {
-      "order": 22,
+      "order": 21,
       "path": "patches/runeon/0332-ntdll-keep-other-threads-signal-masks-after-fault.patch",
       "sha256": "b72326de015c1a4ac9c77b14a2e1b3ec956c838503fa8c564d4e6ea460da28dd",
       "kind": "runeon-product",
@@ -571,7 +543,7 @@
       ]
     },
     {
-      "order": 23,
+      "order": 22,
       "path": "patches/runeon/0330-ntdll-write-caller-buffers-outside-virtual-lock.patch",
       "sha256": "9c889967f6727f02aad20942fdeb374117c4919e5b353c76d99f9e9eab4634bf",
       "kind": "runeon-product",
@@ -613,7 +585,7 @@
       ]
     },
     {
-      "order": 24,
+      "order": 23,
       "path": "patches/runeon/0331-ntdll-server-reply-into-unwritable-buffer.patch",
       "sha256": "de047e8e8b2043e49d18d0071f13e7bba024a120bc35254a4a47cd90267d78dd",
       "kind": "runeon-product",
@@ -645,7 +617,7 @@
       ]
     },
     {
-      "order": 25,
+      "order": 24,
       "path": "patches/runeon/0340-ntdll-runeon-app-policy-reader.patch",
       "sha256": "47e910f76936cf746a268112553f8d46135738bbd2358ab5739954e9575fbe1c",
       "kind": "runeon-product",
@@ -672,7 +644,7 @@
       ]
     },
     {
-      "order": 26,
+      "order": 25,
       "path": "patches/runeon/0101-managed-steam-launch-validation.patch",
       "sha256": "7f834f867c8722ada4df3a8d5f68ecf7d3f265a1de21ee646c0a0cb8361ceeba",
       "kind": "runeon-product",
@@ -699,7 +671,7 @@
       ]
     },
     {
-      "order": 27,
+      "order": 26,
       "path": "patches/runeon/0341-ntdll-graphics-backend-routes.patch",
       "sha256": "018097d57d4be572191f54b1cf682614bfdf5dfe95ad6e36c0a16b39f84dfcb6",
       "kind": "runeon-product",
@@ -741,7 +713,7 @@
       ]
     },
     {
-      "order": 28,
+      "order": 27,
       "path": "patches/runeon/0342-runeondxgi-shim.patch",
       "sha256": "ba9bd3d3561d3dd9d9ab82b46051e63913d4b01f5ffec16108718af64c843fb1",
       "kind": "runeon-product",
@@ -788,7 +760,7 @@
       ]
     },
     {
-      "order": 29,
+      "order": 28,
       "path": "patches/runeon/0343-win32u-legacy-opengl-context-report.patch",
       "sha256": "7e82c9de8d9d8b816d03cdc8c166fed86b33dee522cb12916320c8af497e59fa",
       "kind": "runeon-product",
@@ -810,7 +782,7 @@
       ]
     },
     {
-      "order": 30,
+      "order": 29,
       "path": "patches/runeon/0344-winemac-bptc-2d-decode.patch",
       "sha256": "b45478c707cab1a8bfb78e7122555e1fc05a999763972377f61c151b79959077",
       "kind": "runeon-product",
@@ -832,7 +804,7 @@
       ]
     },
     {
-      "order": 31,
+      "order": 30,
       "path": "patches/runeon/0345-opengl32-es2-compat-calls-in-legacy-contexts.patch",
       "sha256": "97546f98be6601a88a1c894ca6da1862dc51542c7cfb1c4ed7d168f1afb4e5ac",
       "kind": "runeon-product",
@@ -860,7 +832,7 @@
       ]
     },
     {
-      "order": 32,
+      "order": 31,
       "path": "patches/runeon/0346-win32u-standard-display-mode.patch",
       "sha256": "9eac2b5e4c63c84f43aa2a73d28b4ac4b0ae6839f4c06d78bfb4d9a5c76a9096",
       "kind": "runeon-product",
@@ -882,7 +854,7 @@
       ]
     },
     {
-      "order": 33,
+      "order": 32,
       "path": "patches/runeon/0162-wined3d-clear-active-lights-on-stateblock-cleanup.patch",
       "sha256": "7580c434d5cadef233eea1bdb4784fd6afb5cbc7aa2f0f287f3662e385a3ae9a",
       "kind": "runeon-product",
@@ -899,7 +871,7 @@
       ]
     },
     {
-      "order": 34,
+      "order": 33,
       "path": "patches/runeon/0347-ntdll-d3dmetal-adapter-identity.patch",
       "sha256": "2230dfa29ba66b2594faf945b43cffe6c02ab5970d33d5998ce4eba1eb9e7e74",
       "kind": "runeon-product",
@@ -921,7 +893,7 @@
       ]
     },
     {
-      "order": 35,
+      "order": 34,
       "path": "patches/runeon/0348-ntdll-moltenvk-vertex-attributes-from-buffer.patch",
       "sha256": "de87e253aaf2fd096f581b08c9dd540496af138a9894da3e16a787e15fa4ed67",
       "kind": "runeon-product",
@@ -943,7 +915,7 @@
       ]
     },
     {
-      "order": 36,
+      "order": 35,
       "path": "patches/runeon/0349-winemac-refuse-unavailable-compatibility-versions.patch",
       "sha256": "8482cc6e6674cbf7178e7aba5416feaa46a63d572a56d64572f124a01ba112d7",
       "kind": "runeon-product",
@@ -965,7 +937,7 @@
       ]
     },
     {
-      "order": 37,
+      "order": 36,
       "path": "patches/runeon/0103-flsgetvalue2.patch",
       "sha256": "2b021ff111572f1f4b9391988e18afb94533490d6eb4a915907188bdc3738c13",
       "kind": "runeon-product",
@@ -993,7 +965,7 @@
       ]
     },
     {
-      "order": 38,
+      "order": 37,
       "path": "patches/runeon/0125-advapi32-credenumerate-empty-host-store.patch",
       "sha256": "1b39412fa55d0ff50a1164fe67949c415a63e7507ece0677475153ae4a173651",
       "kind": "runeon-product",
@@ -1016,7 +988,7 @@
       ]
     },
     {
-      "order": 39,
+      "order": 38,
       "path": "patches/runeon/0136-msvcp100-seekg-keep-failed-state.patch",
       "sha256": "d7f047558d773d4812bc3581c296170821547e3f6c2c892e161b0127d2365721",
       "kind": "runeon-product",
@@ -1033,7 +1005,7 @@
       ]
     },
     {
-      "order": 40,
+      "order": 39,
       "path": "patches/runeon/0183-registry-share-user-hive-software-between-views.patch",
       "sha256": "2ba7183e81de8ee36b3fd8747dd7d9a9d8d099d3979022ae9f332ee4a94fbd73",
       "kind": "runeon-product",
@@ -1060,7 +1032,7 @@
       ]
     },
     {
-      "order": 41,
+      "order": 40,
       "path": "patches/runeon/0225-webauthn-no-authenticator.patch",
       "sha256": "6f3a920c8ae7653ff49d1f5a15e8f2239122282e1e91042bf105b714f6b17105",
       "kind": "runeon-product",
@@ -1087,7 +1059,7 @@
       ]
     },
     {
-      "order": 42,
+      "order": 41,
       "path": "patches/runeon/0350-kernelbase-middleware-cef-arguments.patch",
       "sha256": "d882b0246aa7d00f4bbcc630aff84b54247e6b1dd0bf3ae945fca1f8093b6274",
       "kind": "runeon-product",
@@ -1119,7 +1091,7 @@
       ]
     },
     {
-      "order": 43,
+      "order": 42,
       "path": "patches/runeon/0351-kernelbase-vuplex-accelerated-paint-policy.patch",
       "sha256": "63c04a27880bffbb796cedec175170c0c538761b72c9f6da73686c730d74c96a",
       "kind": "runeon-product",
@@ -1141,7 +1113,7 @@
       ]
     },
     {
-      "order": 44,
+      "order": 43,
       "path": "patches/runeon/0352-kernelbase-steam-launch-preparation.patch",
       "sha256": "cda750363057002fc7e67d2e4dbd1bcd1f7de7ad8c5d1a287501cf9e40155bbf",
       "kind": "runeon-product",
@@ -1188,7 +1160,7 @@
       ]
     },
     {
-      "order": 45,
+      "order": 44,
       "path": "patches/runeon/0353-kernelbase-gb18030-codepage.patch",
       "sha256": "19402119e43c5ff28d42f049979d34abdcd50e525317dc01faa3bc1de1c63473",
       "kind": "runeon-product",
@@ -1220,7 +1192,7 @@
       ]
     },
     {
-      "order": 46,
+      "order": 45,
       "path": "patches/runeon/0354-kernelbase-app-packages-from-registry.patch",
       "sha256": "96bdd8fc90800b88cba684c0faf5a10b0174e5662dc48eb52a2bf909c241ee55",
       "kind": "runeon-product",
@@ -1248,7 +1220,7 @@
       ]
     },
     {
-      "order": 47,
+      "order": 46,
       "path": "patches/runeon/0355-vc14-builtin-versions.patch",
       "sha256": "480ac4b36456d7205738b459b6f40ae353b728dac8fe7169150cea38e9433c0e",
       "kind": "runeon-product",
@@ -1270,7 +1242,7 @@
       ]
     },
     {
-      "order": 48,
+      "order": 47,
       "path": "patches/runeon/0356-win32u-defer-shm-surface-flush-under-user-lock.patch",
       "sha256": "94b4b28acfbf480cc2d5e98c3dfab676d71f91eb3bb341347cde89553ed2ba55",
       "kind": "runeon-product",
@@ -1292,7 +1264,7 @@
       ]
     },
     {
-      "order": 49,
+      "order": 48,
       "path": "patches/runeon/0357-win32u-foreign-window-surface-and-cursor.patch",
       "sha256": "6716ad01b20581ab2e6d58168c7c7673913ab65188923335029939ff57b42f88",
       "kind": "runeon-product",
@@ -1324,7 +1296,7 @@
       ]
     },
     {
-      "order": 50,
+      "order": 49,
       "path": "patches/runeon/0358-msvcrt-strerror-s.patch",
       "sha256": "78184aef0d194fabb72ccbdd5ea6bfa17ddc5a0996c390cf1761bda88173f105",
       "kind": "runeon-product",
@@ -1351,7 +1323,7 @@
       ]
     },
     {
-      "order": 51,
+      "order": 50,
       "path": "patches/runeon/0333-ntdll-arm64-emulator-write-protection.patch",
       "sha256": "253edf69a325fb020d449d9df8982963197dce9ec25b0ca08d0207c7d25a85be",
       "kind": "runeon-product",
@@ -1383,7 +1355,7 @@
       ]
     },
     {
-      "order": 52,
+      "order": 51,
       "path": "patches/runeon/0334-ntdll-arm64-restart-loader-with-4k-pages.patch",
       "sha256": "52ed450061aaf5d7fc3852ab0e9f9788adfd332d64cb22868496757b39f3453b",
       "kind": "runeon-product",
@@ -1400,7 +1372,7 @@
       ]
     },
     {
-      "order": 53,
+      "order": 52,
       "path": "patches/runeon/0335-ntdll-arm64ec-unwind-from-corrected-context.patch",
       "sha256": "a9203e098f779f3ea2fc16e17f2e3f526d555cd4f0e6c3d5d4292ae70b1a8ce1",
       "kind": "runeon-product",
@@ -1433,7 +1405,7 @@
       ]
     },
     {
-      "order": 54,
+      "order": 53,
       "path": "patches/runeon/0336-ntdll-arm64ec-crossarchitecture-changed-code.patch",
       "sha256": "86764946dffc6e8d718c9581ad192af62cd6f46c736486bd4ab33ce81398bd86",
       "kind": "runeon-product",
@@ -1471,7 +1443,7 @@
       ]
     },
     {
-      "order": 55,
+      "order": 54,
       "path": "patches/runeon/0337-server-arm64-signal-unanswered-suspend-again.patch",
       "sha256": "e87a1b023ec32697170be66ae33887df11cb2f4be1910f004a65fe9c9da2bd60",
       "kind": "runeon-product",
@@ -1499,7 +1471,7 @@
       ]
     },
     {
-      "order": 56,
+      "order": 55,
       "path": "patches/runeon/0122-mmdevapi-log-failed-unix-call.patch",
       "sha256": "c1c9608c59331b405c167c343a621c003aad7fc7d17ce0d2b616e0d5d455fa74",
       "kind": "runeon-product",
@@ -1521,7 +1493,7 @@
       ]
     },
     {
-      "order": 57,
+      "order": 56,
       "path": "patches/runeon/0128-mmdevapi-spatial-static-object-order.patch",
       "sha256": "0bfc4243d0a911d6a48ca9566dbf93649bc64e187575085cecde13d4e4d4d877",
       "kind": "runeon-product",
@@ -1544,7 +1516,7 @@
       ]
     },
     {
-      "order": 58,
+      "order": 57,
       "path": "patches/runeon/0161-winegstreamer-macos-video-decoder-system-memory.patch",
       "sha256": "1de2c4a16e7a108df73cbc115e4c6171bed6ee10f941ff2ad54658daade9e368",
       "kind": "runeon-product",
@@ -1561,7 +1533,7 @@
       ]
     },
     {
-      "order": 59,
+      "order": 58,
       "path": "patches/runeon/0203-mf-sar-check-media-subtype.patch",
       "sha256": "7b4a92fe9ed2fe9af0ef13ab917fca743f03f10ce8df62b6b76271c77f97aeac",
       "kind": "runeon-product",
@@ -1583,7 +1555,7 @@
       ]
     },
     {
-      "order": 60,
+      "order": 59,
       "path": "patches/runeon/0222-imm32-ime-control-return-success.patch",
       "sha256": "0a022fedb43d886cdb00fd80be500785ddd90d24cc08d5a0d406634dcea1d98a",
       "kind": "runeon-product",
@@ -1606,7 +1578,7 @@
       ]
     },
     {
-      "order": 61,
+      "order": 60,
       "path": "patches/runeon/0230-server-refresh-connected-socket-name.patch",
       "sha256": "18e4a6abd988e9ceca5780b1719f235154cd3809dd9b117df483b48beef6cd03",
       "kind": "runeon-product",
@@ -1628,7 +1600,7 @@
       ]
     },
     {
-      "order": 62,
+      "order": 61,
       "path": "patches/runeon/0231-winegstreamer-demuxer-queue-byte-limit.patch",
       "sha256": "f1ac22dc4c64da4ec39bb5b2da8c79bac2b32744430ad763ae414fc1d01bda70",
       "kind": "runeon-product",
@@ -1645,7 +1617,7 @@
       ]
     },
     {
-      "order": 63,
+      "order": 62,
       "path": "patches/runeon/0370-winegstreamer-unfixed-caps-pool.patch",
       "sha256": "9dfe914d568949141896a0601733128ffd429e348f3779e0be41f44b187b24c5",
       "kind": "runeon-product",
@@ -1668,7 +1640,7 @@
       ]
     },
     {
-      "order": 64,
+      "order": 63,
       "path": "patches/runeon/0371-dwrite-emoji-system-fallback.patch",
       "sha256": "4bdd00170fe199daec464b86d14d5ad81a82203c2bb86aa7fa5399482227ca4b",
       "kind": "runeon-product",
@@ -1690,7 +1662,7 @@
       ]
     },
     {
-      "order": 65,
+      "order": 64,
       "path": "patches/runeon/0372-complete-carried-upstream-fixes.patch",
       "sha256": "04c6c508a2468a100b626f419514b1ad71b65790e66a32176ab61e71cf5dd202",
       "kind": "runeon-product",
@@ -1737,7 +1709,7 @@
       ]
     },
     {
-      "order": 66,
+      "order": 65,
       "path": "patches/runeon/0373-dsound-sse-float-math.patch",
       "sha256": "fcda33a934d7aa3b7c113080ef9dd44452c2ab5a082dd314abfa57c764b9d3b3",
       "kind": "runeon-product",
@@ -1754,7 +1726,7 @@
       ]
     },
     {
-      "order": 67,
+      "order": 66,
       "path": "patches/runeon/0376-msync-server-registrations.patch",
       "sha256": "707c103edc025aac4cfcc48cfc0974fc45942f773d4bf9fc4ed25fb9f0ae2820",
       "kind": "runeon-product",
@@ -1792,7 +1764,7 @@
       ]
     },
     {
-      "order": 68,
+      "order": 67,
       "path": "patches/runeon/0377-msync-wait-and-wake.patch",
       "sha256": "02b35e26950f784eb4db164157e263a16fb7ea85d14729ee3406e9ea5476e245",
       "kind": "runeon-product",
@@ -1835,7 +1807,7 @@
       ]
     },
     {
-      "order": 69,
+      "order": 68,
       "path": "patches/runeon/0378-ntdll-msync-keep-alert-index-open.patch",
       "sha256": "dde3780ad4d20e2b60617c440b10105c7d33f77d19b506220e1fb73fd6efe2cd",
       "kind": "runeon-product",
@@ -1858,7 +1830,7 @@
       ]
     },
     {
-      "order": 70,
+      "order": 69,
       "path": "patches/runeon/0386-ntdll-dual-stack-ipv4-options-policy.patch",
       "sha256": "4f85a26b532c8e79307a5331abb00155b076fa934433665c3ab1cd72b0d775fa",
       "kind": "runeon-product",
@@ -1881,7 +1853,7 @@
       ]
     },
     {
-      "order": 71,
+      "order": 70,
       "path": "patches/upstream/0388-wine-12.0-rc2-targeted-fixes.patch",
       "sha256": "ae75d762488d3d7ec3186f05c59a601f52a2ce3ff45d983217ab77d7ec61037e",
       "kind": "upstream-backport",
@@ -1930,7 +1902,7 @@
       ]
     },
     {
-      "order": 72,
+      "order": 71,
       "path": "patches/runeon/0387-winegstreamer-media-source-2d-buffers-policy.patch",
       "sha256": "c381f667978ff6d691366e9c2b37c2afc40ece1372d3b09016cfbc12f83b2694",
       "kind": "runeon-product",
@@ -1958,7 +1930,7 @@
       ]
     },
     {
-      "order": 73,
+      "order": 72,
       "path": "patches/runeon/0384-mf-source-resolver-async-results.patch",
       "sha256": "c90c28218dcd2a614f6165bf270b244df64c5f1bf24dcac8c2f95886e1c56633",
       "kind": "runeon-product",
@@ -1980,7 +1952,7 @@
       ]
     },
     {
-      "order": 74,
+      "order": 73,
       "path": "patches/runeon/0385-mf-sar-clock-calls-outside-lock.patch",
       "sha256": "fb9008fb11e2539d538f30dfaf683378713ff0d6ae00730ee03fc7a34f28bc18",
       "kind": "runeon-product",
@@ -2002,7 +1974,7 @@
       ]
     },
     {
-      "order": 75,
+      "order": 74,
       "path": "patches/runeon/0375-mfmediaengine-events-off-engine-lock.patch",
       "sha256": "ab2eb19c330d782969b2899a4c96c11ab0e6ef40a479b14a8574eb0f3201d021",
       "kind": "runeon-product",
@@ -2024,7 +1996,7 @@
       ]
     },
     {
-      "order": 76,
+      "order": 75,
       "path": "patches/runeon/0380-mmdevapi-follow-audio-device-changes.patch",
       "sha256": "4c5cf2fa7cd0e2e44d90f7ab6933a8462db7242c83a9f8933f5cee9d10723b61",
       "kind": "runeon-product",
@@ -2057,7 +2029,7 @@
       ]
     },
     {
-      "order": 77,
+      "order": 76,
       "path": "patches/upstream/0381-wine-12.0-rc1-winemac-gcmouse-raw-input.patch",
       "sha256": "1dc4362c94998c9ea315b7c574200fa3f8b0185aad505cda78058233e46fc8ce",
       "kind": "upstream-backport",
@@ -2080,7 +2052,7 @@
       ]
     },
     {
-      "order": 78,
+      "order": 77,
       "path": "patches/runeon/0382-winemac-relative-mouse-mode.patch",
       "sha256": "62fbca3ca3991f2897d602489acedf566024e327c37463c22e21b882aada8f2d",
       "kind": "runeon-product",
@@ -2113,7 +2085,7 @@
       ]
     },
     {
-      "order": 79,
+      "order": 78,
       "path": "patches/runeon/0383-winemac-transparent-overlay-windows.patch",
       "sha256": "12c68a13c2df318b93c521e602b4b5520e79aab7f9002abf4d128696d510d7ff",
       "kind": "runeon-product",
@@ -2135,7 +2107,7 @@
       ]
     },
     {
-      "order": 80,
+      "order": 79,
       "path": "patches/runeon/0379-winemac-resync-displays-only-after-resign.patch",
       "sha256": "cedf9d2c8bf6850b26e838bc06618eef0b4e99ce270f8e2190506d1d569277fb",
       "kind": "runeon-product",
@@ -2158,7 +2130,7 @@
       ]
     },
     {
-      "order": 81,
+      "order": 80,
       "path": "patches/runeon/0374-winecoreaudio-io-buffer-under-half-period.patch",
       "sha256": "e18628b2f035078701c4f58d7f07969b31ba974984f4991246937fb7a9016b2d",
       "kind": "runeon-product",
@@ -2186,7 +2158,7 @@
       ]
     },
     {
-      "order": 82,
+      "order": 81,
       "path": "patches/runeon/0124-ntdll-macos-commit-charge-footprint.patch",
       "sha256": "0ef4c961b5bf16326b1eb55018205d5f499a6cbc5cfd985d204a131294e315bb",
       "kind": "runeon-product",
@@ -2214,7 +2186,7 @@
       ]
     },
     {
-      "order": 83,
+      "order": 82,
       "path": "patches/runeon/0131-ntdll-macos-thread-times.patch",
       "sha256": "b83290cc03492ce1c9c367e355d79deb8459fb1e31e1007893ee35ae1b8098f5",
       "kind": "runeon-product",
@@ -2242,7 +2214,7 @@
       ]
     },
     {
-      "order": 84,
+      "order": 83,
       "path": "patches/runeon/0213-ntdll-split-large-file-transfers.patch",
       "sha256": "541c19613bd7fbf6125ad004d7d5d032f06a7ba423d7b21ebb4f361aa60a8f2f",
       "kind": "runeon-product",
@@ -2279,7 +2251,7 @@
       ]
     },
     {
-      "order": 85,
+      "order": 84,
       "path": "patches/runeon/0408-keep-trailing-dots-in-unix-paths.patch",
       "sha256": "db9e579e04799b47fc45aa1cd603ab0aa559d39c1763eab089e3069e1d978167",
       "kind": "runeon-product",
@@ -2306,7 +2278,7 @@
       ]
     },
     {
-      "order": 86,
+      "order": 85,
       "path": "patches/upstream/0412-wine-12.0-rc3-distant-relative-timeouts.patch",
       "sha256": "0893a709cd2e1f9edd8f7f74a7039bdb48994c0e8234a7df5b848433102a7ed2",
       "kind": "upstream-backport",
@@ -2333,7 +2305,7 @@
       ]
     },
     {
-      "order": 87,
+      "order": 86,
       "path": "patches/runeon/0405-server-save-registry-in-child-process.patch",
       "sha256": "45873ba6ffeaea302ff794044d64359d5f96f2b48e8b1d83a2f4fb40d1ca839a",
       "kind": "runeon-product",
@@ -2361,7 +2333,7 @@
       ]
     },
     {
-      "order": 88,
+      "order": 87,
       "path": "patches/runeon/0404-loader-ntdll-next-to-bundle-link.patch",
       "sha256": "2430d644e3950b9ba04a357e853c0aff409589de4b62a4171df7d3325bc7f571",
       "kind": "runeon-product",
@@ -2373,6 +2345,39 @@
         {
           "path": "loader/main.c",
           "contains": "static void *try_dlopen_next_to_link( const char *argv0, const char *dir )",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 88,
+      "path": "patches/runeon/0403-ntdll-async-iosb-store.patch",
+      "sha256": "f3a574b18f29aafe6b72390c0a0564054371207f8ebd977ee1351a0b8b92cd15",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/metalsharp/MetalSharp-Wine",
+        "commit": "44fe196659b0a3a5c3ca076e3942544801a7bb3c",
+        "author": "Avery Felts",
+        "note": "dlls/ntdll/unix/unix_private.h and dlls/ntdll/unix/signal_arm64.c (LGPL-2.1-or-later), code unchanged."
+      },
+      "summary": "ntdll Unix side, all architectures: the store of an asynchronous result skips a status block with a page that is not writable, and on arm64 no longer takes an alignment fault on a misaligned status. 0123 and 0319, which it replaces, in one patch. No opt-in, see MAINTENANCE.md. ABI-sensitive module (ntdll); no structure, export, unix-call or protocol change.",
+      "testStrategy": "tests/async-iosb-probe.c, x64 and x86 on both builds and ARM64: all 28 cases pass in every one of ten runs. Without the patch the program dies with a nested exception or runs into its time limit on both builds. tests/memory-policy-check.py checks which blocks are skipped, from the patched source; scripts/integration-check.sh requires it.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/server.c",
+          "contains": "if (!virtual_set_async_iosb( call->async_io.sb, result->async_io.status, info ))",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "BOOL virtual_set_async_iosb( client_ptr_t iosb, NTSTATUS status, ULONG_PTR info )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/unix_private.h",
+          "contains": "static inline void write_iosb_status( NTSTATUS *ptr, NTSTATUS status )",
           "occurrences": 1
         }
       ]

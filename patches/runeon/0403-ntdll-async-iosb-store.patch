@@ -1,0 +1,158 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Store an async result where the status block allows it.
+
+0123 of the CrossOver 26.3 patch sets on the CrossOver Preview 20261211
+base, and 0319, which this patch replaces.
+
+The result of a completed asynchronous request is stored in the caller's
+I/O status block by a system APC, which can run on the signal stack, where
+a fault ends the thread together with the locks it holds. Two blocks
+faulted:
+
+- A block that is no longer writable (0123). Read the protection of its
+  pages and skip the store, logging it once per process, when a page is
+  uncommitted, guarded or not writable. The request completes otherwise.
+  Seen on a first Steam start, where the loader lock stayed held.
+- On arm64, a status across a 16-byte boundary, where a store-release
+  takes an alignment fault (0319). Store a misaligned status plainly after
+  a release fence, which orders the same, and end a system call in which a
+  misalignment fault happens, as other faults there do.
+
+This is a limited guard: the protection is read without the lock on the
+address space, because the interrupted thread may hold host locks that
+the owner of that lock waits for. Pages released or protected at that very
+moment still fault as before. Whether Windows leaves a guard page armed
+was not measured.
+
+Originals: 0123, Runeon contributors; 0319, MetalSharp-Wine commit
+44fe196659b0a3a5c3ca076e3942544801a7bb3c (Avery Felts), both
+LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/ntdll/unix/server.c b/dlls/ntdll/unix/server.c
+index 6a3a8ff..e40f82b 100644
+--- a/dlls/ntdll/unix/server.c
++++ b/dlls/ntdll/unix/server.c
+@@ -469,7 +469,14 @@ static void invoke_system_apc( const union apc_call *call, union apc_result *res
+             result->async_io.status = status;
+             result->async_io.total = info;
+             /* the server will pass us NULL if a call failed synchronously */
+-            set_async_iosb( call->async_io.sb, result->async_io.status, info );
++            if (!virtual_set_async_iosb( call->async_io.sb, result->async_io.status, info ))
++            {
++                /* the I/O still completes; only the status block write is skipped */
++                static LONG reported;
++                if (!InterlockedExchange( &reported, 1 ))
++                    ERR( "skipping unwritable async I/O status block %s, I/O status %#x\n",
++                         wine_dbgstr_longlong( call->async_io.sb ), result->async_io.status );
++            }
+         }
+         else result->async_io.status = STATUS_PENDING; /* restart it */
+         break;
+diff --git a/dlls/ntdll/unix/signal_arm64.c b/dlls/ntdll/unix/signal_arm64.c
+index 0264d3e..97b849e 100644
+--- a/dlls/ntdll/unix/signal_arm64.c
++++ b/dlls/ntdll/unix/signal_arm64.c
+@@ -1243,6 +1243,9 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
+         if (ESR_ELx_ISS_DFSC(esr) == ESR_ELx_ISS_DFSC_ALIGN_FAULT)
+         {
+             rec.ExceptionCode = EXCEPTION_DATATYPE_MISALIGNMENT;
++            /* in a system call the context is Wine's own, on the kernel stack: end the call with the
++             * exception, as other faults there do, rather than dispatch it from there */
++            if (handle_syscall_fault( data, sigcontext, &rec )) return;
+             save_context( &context, sigcontext );
+             setup_raise_exception( data, sigcontext, &rec, &context );
+             return;
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index af5052b..30efc8a 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -346,6 +346,7 @@ extern BOOL virtual_check_buffer_for_read( const void *ptr, SIZE_T size );
+ extern BOOL virtual_check_buffer_for_write( void *ptr, SIZE_T size );
+ extern SIZE_T virtual_uninterrupted_read_memory( const void *addr, void *buffer, SIZE_T size );
+ extern NTSTATUS virtual_uninterrupted_write_memory( void *addr, const void *buffer, SIZE_T size );
++extern BOOL virtual_set_async_iosb( client_ptr_t iosb, NTSTATUS status, ULONG_PTR info );
+ extern void virtual_set_force_exec( BOOL enable );
+ extern void virtual_enable_write_exceptions( BOOL enable );
+ extern void virtual_fill_image_information( const struct pe_image_info *pe_info,
+@@ -533,6 +534,20 @@ static inline BOOL in_wow64_call(void)
+     return is_win64 && is_wow64();
+ }
+ 
++/* Store the status of an I/O status block last, with release semantics. The block is the
++ * application's and may be at any address: on arm64 a store-release (stlr) whose bytes cross a
++ * 16-byte boundary takes an alignment fault, so a misaligned status is a plain store after a
++ * release fence, which orders the same. */
++static inline void write_iosb_status( NTSTATUS *ptr, NTSTATUS status )
++{
++    if ((ULONG_PTR)ptr & (sizeof(*ptr) - 1))
++    {
++        __atomic_thread_fence( __ATOMIC_RELEASE );
++        memcpy( ptr, &status, sizeof(status) );
++    }
++    else WriteRelease( ptr, status );
++}
++
+ static inline void set_async_iosb( client_ptr_t iosb, NTSTATUS status, ULONG_PTR info )
+ {
+     if (!iosb) return;
+@@ -559,13 +574,13 @@ static inline void set_async_iosb( client_ptr_t iosb, NTSTATUS status, ULONG_PTR
+     {
+         IO_STATUS_BLOCK32 *io = wine_server_get_ptr( iosb );
+         io->Information = info;
+-        WriteRelease( &io->Status, status );
++        write_iosb_status( &io->Status, status );
+     }
+     else
+     {
+         IO_STATUS_BLOCK *io = wine_server_get_ptr( iosb );
+         io->Information = info;
+-        WriteRelease( &io->Status, status );
++        write_iosb_status( &io->Status, status );
+     }
+ }
+ 
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index aaafa65..d90f725 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -5227,6 +5227,40 @@ NTSTATUS virtual_uninterrupted_write_memory( void *addr, const void *buffer, SIZ
+ }
+ 
+ 
++/***********************************************************************
++ *           virtual_set_async_iosb
++ *
++ * Store the result of a completed asynchronous I/O in its IO status block
++ * with set_async_iosb(), unless a page of the block is seen to be uncommitted,
++ * guarded or not writable. The completion runs in a system APC, which may be
++ * invoked on the signal stack where a fault cannot be handled.
++ *
++ * This only filters a block that is already unwritable when it is checked.
++ * The protection table is read without the virtual lock, because the thread
++ * may hold host locks that a virtual lock owner waits for (dlopen), so the
++ * pages can still be released, decommitted or reprotected before or while
++ * the block is written, and that write faults as before. Memory that Wine
++ * does not track counts as uncommitted. Write-watched pages count as
++ * writable and are handled by the existing write fault path.
++ * Returns FALSE without writing anything when the block is skipped.
++ */
++BOOL virtual_set_async_iosb( client_ptr_t iosb, NTSTATUS status, ULONG_PTR info )
++{
++    char *ptr = wine_server_get_ptr( iosb );
++    SIZE_T size = in_wow64_call() ? sizeof(IO_STATUS_BLOCK32) : sizeof(IO_STATUS_BLOCK);
++    char *page;
++
++    if (!iosb) return TRUE;
++    if ((UINT_PTR)ptr > ~(UINT_PTR)0 - size) return FALSE;
++
++    for (page = ROUND_ADDR( ptr, page_mask ); page < ptr + size; page += page_mask + 1)
++        if (!(get_unix_prot( get_page_vprot( page ) & ~VPROT_WRITEWATCH ) & PROT_WRITE)) return FALSE;
++
++    set_async_iosb( iosb, status, info );
++    return TRUE;
++}
++
++
+ /***********************************************************************
+  *           virtual_set_force_exec
+  *
