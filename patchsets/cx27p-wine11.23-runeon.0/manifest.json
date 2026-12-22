@@ -1381,6 +1381,23 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 52,
+      "path": "patches/runeon/0334-ntdll-arm64-restart-loader-with-4k-pages.patch",
+      "sha256": "52ed450061aaf5d7fc3852ab0e9f9788adfd332d64cb22868496757b39f3453b",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "ntdll Unix side (unix/loader.c), arm64 macOS only: a program started from the host ran in a process with 16 KB pages, its children in ones with 4 KB. pre_exec() now asks for the restart through preloader_exec() unless the page size is 4 KB already, so every Windows process has 4 KB pages. The restart is an exec in the same process: pid and parent stay the same, and WINELOADERNOEXEC keeps it from repeating. When posix_spawn() fails the existing execv() keeps 16 KB pages, as before. wineserver keeps 16 KB pages. The x86_64 loader is unchanged. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll).",
+      "testStrategy": "On native arm64: the regions of a program started from the host show 4 KB pages with the patch and 16 KB without, its pid and parent are those of the started process, and wineserver has 16 KB pages. The acceptance probes run as before, and started from the host they now give what they give as a child process. With CrossArchitecture as the emulator, two programs that hung in 3 of 3 starts from the host run. Start time is unchanged (0.21 to 0.25 s). With the restart suppressed by WINELOADERNOEXEC=1 a program runs with 16 KB pages as before.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/loader.c",
+          "contains": "return getpagesize() != 0x1000;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
