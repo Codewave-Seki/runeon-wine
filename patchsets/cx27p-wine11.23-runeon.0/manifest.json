@@ -1790,6 +1790,49 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 68,
+      "path": "patches/runeon/0377-msync-wait-and-wake.patch",
+      "sha256": "02b35e26950f784eb4db164157e263a16fb7ea85d14729ee3406e9ea5476e245",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "provenance": {
+        "repository": "https://github.com/dappermint/winecx",
+        "commit": "620d8c542fcd0b3bd8777f1d88f727fbed1c3a09",
+        "author": "millia ampora",
+        "note": "0141, the largest part; 0138, 0140, 0142 and 0143 are commits 9be392b3b4b845a87b8b7a4d98fbcd8ded682a04, 307f90fdb1b356ebb178bf704a0254e45f1db080, ef72fdb55b9274f61ba42d3c4e7a6981179bd455 and 6d316146c2fa5e08991adb2eaf539d237c5b62bc of the same repository. Runeon added the barriers in msync_abandon_mutexes() and msync_set_event_obj()."
+      },
+      "summary": "ntdll Unix side and wineserver, msync only: a wait that gives up during its registration unregisters, a thread sleeps instead of spinning until the server confirms a registration, a signal makes the wake system call only when a thread is parked on the object, and setting a set event does not take the cache line. One patch for 0138 and 0140 to 0143. The shared memory object keeps its size; its waiter count is split into two 16-bit counts, which both sides of one build have to agree on. All ordering is by sequentially consistent accesses and holds on arm64. Without WINEMSYNC nothing changes.",
+      "testStrategy": "tests/msync-wait-probe.c with WINEMSYNC=1 on both builds, x64 and x86, under a time limit: every mode ends. After 90 seconds of the leak mode the server uses 21 MB, without 0376 and 0377 85 MB on arm64; after 130 rounds of the exit mode 34 MB instead of 99 MB. The probe does not separate the parts. The arm64 code of the counter, value and fence accesses was read: acquire/release or full-barrier instructions in the order the source has. Not covered: more than 32767 waiters on one object.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/msync.c",
+          "contains": "        if (++spins <= msync_register_spins)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/msync.c",
+          "contains": "    __atomic_add_fetch( &event_obj->single_waiters, 1, __ATOMIC_SEQ_CST );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/msync.c",
+          "contains": "    __atomic_thread_fence( __ATOMIC_SEQ_CST );",
+          "occurrences": 1
+        },
+        {
+          "path": "server/msync.c",
+          "contains": "if (__atomic_exchange_n( shm_tid_map + tid, 1, __ATOMIC_SEQ_CST ) == 3)",
+          "occurrences": 1
+        },
+        {
+          "path": "server/msync.c",
+          "contains": "            __atomic_store_n( &mutex->tid, ~0, __ATOMIC_SEQ_CST );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
