@@ -2482,6 +2482,33 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 92,
+      "path": "patches/runeon/0406-ntdll-log-fault-inside-system-call.patch",
+      "sha256": "2ffc25c5100d2bdb3574a32f970db0203244fb22ad8499c4cb7baf81b355ac6b",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "ntdll Unix side, x86_64 and arm64: one ERR line (channel seh) with code, address, Unix module and nearest symbol for the first access violation and the first other fault inside a system call. Port of 0163, extended to arm64. Logging only; the returned status and the return path are unchanged. No opt-in, see MAINTENANCE.md.",
+      "testStrategy": "A standalone check, run by the maintainer and not carried here, passes an invalid buffer to NtQuerySystemInformation() three times: one line on both builds, x64 and ARM64, and the same status three times. Without the patch there is no line. The arm64 lines for an illegal instruction and a trap were not triggered.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/debug.c",
+          "contains": "ERR_(seh)( \"fault in system call: code=%x ip=%lx (%s %s+%lx)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/signal_x86_64.c",
+          "contains": "        log_syscall_fault( rec );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/signal_arm64.c",
+          "contains": "log_syscall_fault( ",
+          "occurrences": 3
+        }
+      ]
     }
   ]
 }

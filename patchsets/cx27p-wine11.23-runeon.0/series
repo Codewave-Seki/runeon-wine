@@ -89,3 +89,4 @@ patches/runeon/0403-ntdll-async-iosb-store.patch
 patches/runeon/0400-rosetta-self-modifying-code.patch
 patches/runeon/0402-rosetta-cpu-fidelity.patch
 patches/runeon/0401-ntdll-x64-unwind-stack-bounds.patch
+patches/runeon/0406-ntdll-log-fault-inside-system-call.patch
