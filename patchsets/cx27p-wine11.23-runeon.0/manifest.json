@@ -2304,6 +2304,33 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 86,
+      "path": "patches/upstream/0412-wine-12.0-rc3-distant-relative-timeouts.patch",
+      "sha256": "0893a709cd2e1f9edd8f7f74a7039bdb48994c0e8234a7df5b848433102a7ed2",
+      "kind": "upstream-backport",
+      "status": "active",
+      "risk": "medium",
+      "firstWineRelease": "wine-12.0-rc3",
+      "upstreamCommits": [
+        "7a89cb87c77d39deaba6e879edb17b6873b3c50f"
+      ],
+      "adaptation": "server/timer.c: set_timer() stores the due time with timeout_to_abstime() too. Upstream's change stops the early expiry, but set_timer() has its own conversion, which still overflowed, so NtQueryTimer() reported a wrong remaining time.",
+      "summary": "server (file.h, timer.c): a relative timeout too distant to store is clamped to the most distant one instead of expiring at once. Replaces 0209 of the main line. No opt-in, see MAINTENANCE.md. No architecture-specific code, no protocol change.",
+      "testStrategy": "tests/timer-relative-overflow-probe.c, and a standalone check, run by the maintainer and not carried here, of the remaining time, a periodic timer and threadpool timers, on both builds: due times of -MAXLONGLONG and of the performance counter minus MAXLONGLONG don't expire and report a remaining time right to within twice the uptime, a threadpool with only an absolute timer uses no CPU time, relative and periodic timers fire on time. Without the patch both distant ones expire at once and that threadpool uses 370 ms of CPU time in 1.5 seconds; with upstream's change alone the remaining time is wrong.",
+      "verification": [
+        {
+          "path": "server/file.h",
+          "contains": "if (-TIMEOUT_INFINITE + monotonic_time > timeout) return -TIMEOUT_INFINITE;",
+          "occurrences": 1
+        },
+        {
+          "path": "server/timer.c",
+          "contains": "(expire <= 0) ? timeout_to_abstime( expire ) :",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

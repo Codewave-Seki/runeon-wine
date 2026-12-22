@@ -1,0 +1,46 @@
+From: Piotr Caban <piotr@codeweavers.com>
+Subject: [PATCH] server: Avoid overflow in timeout_to_abstime.
+
+Wine-Bug: https://bugs.winehq.org/show_bug.cgi?id=60694
+
+Backport of WineHQ commit 7a89cb87c77d39deaba6e879edb17b6873b3c50f
+(wine-12.0-rc3), plus one line. It replaces 0209 of the CrossOver 26.3
+patch sets.
+
+A relative timeout of up to -MAXLONGLONG is valid and lies about 29,000
+years ahead. Converting it to an absolute time overflowed, so the timer
+was signalled at once. The threadpool passes such a value whenever no
+relative threadpool timer is queued, and its thread then never slept.
+
+Added here: set_timer() converts the due time with timeout_to_abstime()
+as well. Its own expression overflowed the same way, which no longer made
+the timer expire but gave NtQueryTimer() a wrong remaining time.
+
+diff --git a/server/file.h b/server/file.h
+index b878c20..308c7a6 100644
+--- a/server/file.h
++++ b/server/file.h
+@@ -141,7 +141,9 @@ typedef void (*timeout_callback)( void *private );
+ 
+ static inline abstime_t timeout_to_abstime( timeout_t timeout )
+ {
+-    return timeout > 0 ? timeout : timeout - monotonic_time;
++    if (timeout > 0) return timeout;
++    if (-TIMEOUT_INFINITE + monotonic_time > timeout) return -TIMEOUT_INFINITE;
++    return timeout - monotonic_time;
+ }
+ 
+ static inline timeout_t abstime_to_timeout( abstime_t abstime )
+diff --git a/server/timer.c b/server/timer.c
+index d6be55c..4055045 100644
+--- a/server/timer.c
++++ b/server/timer.c
+@@ -152,7 +152,7 @@ static int set_timer( struct timer *timer, timeout_t expire, unsigned int period
+         timer->signaled = 0;
+         reset_sync( timer->sync );
+     }
+-    timer->when     = (expire <= 0) ? expire - monotonic_time : max( expire, current_time );
++    timer->when     = (expire <= 0) ? timeout_to_abstime( expire ) : max( expire, current_time );
+     timer->period   = period;
+     timer->callback = callback;
+     timer->arg      = arg;
