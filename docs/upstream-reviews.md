@@ -2372,7 +2372,7 @@ Patch set `cx26.3-wine11.0-runeon.52` adds `patches/runeon/0229` after `0228`, o
 
 ## Wine 12.0-rc1 to rc3 ntdll fixes for the CrossOver Preview base
 
-Four WineHQ commits first released in wine-12.0-rc1 and wine-12.0-rc3 were reviewed for `cx27p-wine11.23-runeon.0`. Upstream was checked up to wine-12.0-rc3 (`c8cb72863a`): no later commit names any of them. All four apply to the base plus the earlier entries without fuzz; the base contains the code each one changes, unmodified by CrossOver, and no earlier patch of the series changes the same function.
+Five WineHQ commits first released in wine-12.0-rc1 and wine-12.0-rc3 were reviewed for `cx27p-wine11.23-runeon.0`. Upstream was checked up to wine-12.0-rc3 (`c8cb72863a`): no later commit names any of them. All five apply to the base plus the earlier entries without fuzz; the base contains the code each one changes, unmodified by CrossOver, and no earlier patch of the series changes the same function.
 
 ### Decisions
 
@@ -2381,12 +2381,13 @@ Four WineHQ commits first released in wine-12.0-rc1 and wine-12.0-rc3 were revie
 | `42f7a51255` Don't zero high FP registers when the server context doesn't include them | wine-12.0-rc3 | Taken as `0325`. Fixes `5484caec5e`, which the base has. arm64 contexts only. Reproduced: every write-back of an x64 context cleared v16-v31. |
 | `5981c27087` Stop at the target `__except` record when unwinding in `__C_specific_handler` | wine-12.0-rc3 | Taken as `0326`. Windows behaviour, x86_64 and arm64. Reproduced with the scope table of upstream's test. |
 | `45d4eab691` Fix boundary conditions in `is_inside_thread_stack()` | wine-12.0-rc3 | Taken as `0327`, reviewed individually as address-space code. Fixes `de89ce1bfe`, which the base has. x86_64 and arm64. Reproduced: a guard page right above a stack raised no exception. |
+| `7a89cb87c7` Avoid overflow in `timeout_to_abstime` | wine-12.0-rc3 | Taken as `0412` in place of `0209`, reviewed individually as wineserver code. Reproduced: a relative due time of `-MAXLONGLONG` expired at once. One line is added, because `set_timer()` converts the due time by itself and upstream left that as it was: the timer no longer expired early, but its remaining time was wrong. |
 | `066cdbda71` Factor out `set_frame_pc` | wine-12.0-rc1 | Not taken. It also clears a stale `RESTORE_FLAGS_EMULATION` when the kernel side redirects a thread to a native dispatcher after storing an x64 context. The base has the stale flag, but it only selects the slow return path, and `usr2_handler()` there looks at the program counter again before it enters the emulator, so the thread still goes to the right place. No wrong behaviour was found, and the rest of the commit is a refactor. |
 
 ### Validation
 
 - `066cdbda71` was checked on the unpatched arm64 build with an x86_64 program: `NtContinue()` of an x64 context with a user APC queued, `NtRaiseException()` with an x64 context, and an x64 instruction pointer set in a suspended new thread and in the first thread of a suspended new process. All four behaved correctly without it.
-- The results for the three commits taken are in their patch headers. `0326` and `0327` were run on arm64 and x86_64 builds with and without the patches.
+- The results for the four commits taken are in their patch headers. `0326` and `0327` were run on arm64 and x86_64 builds with and without the patches.
 - Upstream's test hunks are left out: they only drop `todo_wine` marks, and the builds are configured with `--disable-tests`.
 - Not covered: Wine's own `ntdll` tests, and any application that hits these defects.
 

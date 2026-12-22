@@ -105,6 +105,8 @@ A complete build of `cx27p-wine11.23-runeon.0` was verified on macOS 27.0.1 with
 - `winemac.so` links the GameController framework (`0381`), which the macOS SDK provides.
 - `0377` changes how ntdll and wineserver share msync objects, and `0380` adds an entry to the audio drivers' unix call table: take `ntdll.so` and `wineserver`, and mmdevapi and the audio drivers, from one build.
 
+- The x86_64 `ntdll.so` contains the strings `RUNEON_ROSETTA_DEBUG_REGISTER_REPORT_V1`, `RUNEON_ROSETTA_DEBUG_REGISTERS_UNSUPPORTED`, `RUNEON_ROSETTA_CPUID7`, `RUNEON_METAL_SHADER_CACHE` and `RUNEON_METAL_SHADER_CACHE_PATH`; the arm64 one contains none of them.
+
 ## 3c. x86_64 build on the CrossOver Preview base
 
 The same `cx27p-*` patch set and patched source also build for x86_64 (Intel, and Apple silicon under Rosetta). A complete build of `cx27p-wine11.23-runeon.0` was verified on an Apple silicon host with macOS 27.0.1 and Xcode 27.2, cross-compiling the Unix side with `CC="clang -arch x86_64"` and `CXX="clang++ -arch x86_64"` (the build tools run under Rosetta), the PE side with MinGW-w64 GCC 15.2.0 (`x86_64-w64-mingw32-gcc`, `i686-w64-mingw32-gcc`), the compiler of the `cx26.3-*` builds, and `MACOSX_DEPLOYMENT_TARGET=26.0`:
@@ -130,7 +132,7 @@ The same `cx27p-*` patch set and patched source also build for x86_64 (Intel, an
 - The loader is the plain `lib/wine/x86_64-unix/wine`; the base builds `wine.app` only for arm64. It needs no provisioning profile.
 - No FEX: the emulator patches take no effect on x86_64. `0310` edits only the `[CurrentVersionWow64.ntarm64]` section of `wine.inf`, and the cooperative suspend `0315` rechecks is requested only by arm64 threads. `0316`, `0317`, `0318`, `0320`, `0321`, `0323` and `0324` are compiled only for `__aarch64__` or `__arm64ec__`.
 - `0312` defines its unix call and the MAP_JIT mapping only for arm64 macOS. A few of its changes to `dlls/ntdll/unix/virtual.c` are compiled everywhere; there `VPROT_MAPJIT` is 0 on other hosts, so they reduce to the base's logic.
-- `0319`'s store helper is compiled everywhere and orders the same on x86_64. `0322`'s wow64 part is compiled everywhere too; without an emulator it only looks up the target's notification list after a cross-process write. `0325` changes a conversion between ARM64 contexts, which x86_64 does not reach.
+- `0403`'s store helper is compiled everywhere and orders the same on x86_64; its fault branch is arm64 only. `0322`'s wow64 part is compiled everywhere too; without an emulator it only looks up the target's notification list after a cross-process write. `0325` changes a conversion between ARM64 contexts, which x86_64 does not reach.
 - `0326` and `0327` are WineHQ fixes that take effect on x86_64 as well.
 - `0328`'s wow64 part is compiled everywhere and stores the same results on x86_64; its ntdll part is ARM64EC only.
 - `0329` takes effect only on x86_64, under Rosetta. It edits code of `0321`; on arm64 that code behaves as before and does not use the query access the server now passes to it.
@@ -139,6 +141,8 @@ The same `cx27p-*` patch set and patched source also build for x86_64 (Intel, an
 - `0101`, `0162` and `0340` to `0349` have no architecture-specific code and behave the same on x86_64 as on arm64.
 - `0103`, `0125`, `0136`, `0183`, `0225` and `0350` to `0358` have none either. `0354` registers the x64 app package on arm64 too.
 - `0122`, `0128`, `0161`, `0203`, `0222`, `0230`, `0231`, `0370` to `0372` and `0374` to `0388` have none either. `0373` is for the i386 code of this build: GCC uses the x87 unit there without it, and the clang of the arm64 build does not.
+- `0400`, `0402`, `0407` and `0413` take effect only on x86_64, under Rosetta, and only with their policy values or variable. `0404` and `0410` are x86_64 only as well; `0410` changes the inline `SetLastError()` in `include/winbase.h`, so build every x86_64 PE module again after applying it.
+- `0401`, `0406` and `0409` have code for both hosts. `0124`, `0131`, `0213`, `0405`, `0408`, `0411` and `0412` have no architecture-specific code.
 - `0311` names the loader Runeon here too, but the x86_64 loader keeps the identifier `com.codeweavers.CrossOver.wineloader`, after which Metal names its shader cache, as in the `cx26.3-*` builds (`0177`). Only the arm64 bundle carries `app.runeon.macos.wine`.
 
 ## 4. Build the corresponding-source bundle
