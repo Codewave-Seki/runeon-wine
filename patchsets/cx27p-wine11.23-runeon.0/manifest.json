@@ -1322,6 +1322,33 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 50,
+      "path": "patches/runeon/0358-msvcrt-strerror-s.patch",
+      "sha256": "78184aef0d194fabb72ccbdd5ea6bfa17ddc5a0996c390cf1761bda88173f105",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "Implements _strerror_s, which Windows' CRT provides and Wine only stubbed in msvcr80 to msvcr120 and ucrtbase (also _o__strerror_s), so any caller aborted. The message matches _strerror(); a message that does not fit is truncated as strerror_s() does. Port of 0220 without its conformance test, same code. Always on, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "On both builds, x64 and x86, each of msvcr80, msvcr90, msvcr100, msvcr110, msvcr120 and ucrtbase: the message with and without a string, truncation, and EINVAL for a NULL buffer and a zero size. Without the patch the first call aborts.",
+      "verification": [
+        {
+          "path": "dlls/msvcrt/errno.c",
+          "contains": "int CDECL _strerror_s(char *buffer, size_t nc, const char *str)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/msvcr80/msvcr80.spec",
+          "contains": "@ cdecl _strerror_s(ptr long str)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ucrtbase/ucrtbase.spec",
+          "contains": "@ cdecl _o__strerror_s(ptr long str) _strerror_s",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

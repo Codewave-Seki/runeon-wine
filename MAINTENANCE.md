@@ -182,6 +182,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0354` (`cx27-arm64`) | `0132` on this base: answers app package lookups from the registry and registers the VCLibs framework package in `wine.inf`, as Windows has it. The base's `PackageFullNameFromId()` wrote past a short buffer and gave names that cannot be parsed. | The three lookup functions and the VCLibs entries, which do not replace existing values. |
 | `0355` (`cx27-arm64`) | `0160` on this base: gives builtin `vcruntime140` and `msvcp140_1` the file version every Windows VC14 runtime DLL has. | Version resources of those two DLLs only (14.50.35719); no code changes. |
 | `0356` (`cx27-arm64`) | `0178` on this base: flushing CrossOver's shared-memory surface (Hack 23950) while the USER lock is held hits an assertion and kills the process. There is nothing to opt in to: the unpatched path is an abort. | Only shared-memory surface flushes made while the calling thread holds the USER lock: a later unlocked flush sends them. Other surface types are unchanged. |
+| `0358` (`cx27-arm64`) | `0220` on this base: implements `_strerror_s`, which Windows' CRT provides and Wine only stubbed, so every caller aborted. | New implementation only, in msvcr80 to msvcr120 and ucrtbase; other CRT functions and msvcrt.dll are unchanged. |
 
 ## The cx27-arm64 branch
 
