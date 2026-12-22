@@ -2580,6 +2580,33 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 96,
+      "path": "patches/runeon/0407-metal-shader-cache-expand.patch",
+      "sha256": "3177123f7bc6e50465d25235019c838b972914b0f1a9e4283a4d48961a6ba86a",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "ntdll Unix side, x86_64 macOS under Rosetta only: opt-in MetalShaderCacheExpand policy that raises Metal's shader cache limit from 1 GiB to 3 GiB in the process. Port of 0165. Without the value, and on arm64, nothing changes. No structure, export, unix-call or protocol change.",
+      "testStrategy": "On the x86_64 build, a program that opens a window with and without the value: the marker says active with the value and is absent without it. A cache of more than 1 GiB was not filled.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/signal_x86_64.c",
+          "contains": "static void metal_shader_cache_expand( const struct mach_header *mh, intptr_t slide )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/signal_x86_64.c",
+          "contains": "RUNEON_METAL_SHADER_CACHE active cap=%#x",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/signal_x86_64.c",
+          "contains": "_dyld_register_func_for_add_image( metal_shader_cache_expand );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

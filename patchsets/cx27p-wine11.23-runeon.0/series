@@ -93,3 +93,4 @@ patches/runeon/0406-ntdll-log-fault-inside-system-call.patch
 patches/runeon/0411-ntdll-log-builtin-code-faults.patch
 patches/runeon/0409-ntdll-report-host-mappings-as-allocated.patch
 patches/runeon/0410-ntdll-mirror-last-error-to-gs.patch
+patches/runeon/0407-metal-shader-cache-expand.patch
