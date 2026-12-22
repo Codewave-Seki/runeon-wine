@@ -27,3 +27,4 @@ patches/runeon/0340-ntdll-runeon-app-policy-reader.patch
 patches/runeon/0101-managed-steam-launch-validation.patch
 patches/runeon/0341-ntdll-graphics-backend-routes.patch
 patches/runeon/0342-runeondxgi-shim.patch
+patches/runeon/0343-win32u-legacy-opengl-context-report.patch

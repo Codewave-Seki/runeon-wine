@@ -818,6 +818,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 30,
+      "path": "patches/runeon/0343-win32u-legacy-opengl-context-report.patch",
+      "sha256": "7e82c9de8d9d8b816d03cdc8c166fed86b33dee522cb12916320c8af497e59fa",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "win32u (opengl.c): when RUNEON_GFX_DIR_MESAGL is set, log once per process that the program got a legacy OpenGL context, which is OpenGL 2.1 on macOS, and once that it got a core context. Port of 0114 with the same lines, moved from winemac.drv to win32u, because on this base the driver also creates win32u's own core context in every OpenGL process. Refused contexts are not reported. Without the variable nothing changes. Log lines only; no structure, export, unix-call or protocol change.",
+      "testStrategy": "On both builds, x64 and x86 programs: a wglCreateContext() context gives the legacy line once and no core line; a 4.1 core context made after it gives both once; a refused 9.9 context gives no core line; without the variable there is no line.",
+      "verification": [
+        {
+          "path": "dlls/win32u/opengl.c",
+          "contains": "runeon-gl-legacy-context: legacy context limited to OpenGL 2.1",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/win32u/opengl.c",
+          "contains": "runeon-gl-core-context: core context %d.%d",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
