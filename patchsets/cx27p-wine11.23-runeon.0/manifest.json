@@ -2607,6 +2607,33 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 97,
+      "path": "patches/runeon/0413-metal-shader-cache-own-directory.patch",
+      "sha256": "fb4d67d4c8956dd01ed664870c665c515b0b76416fc288dc8a6f95c1b5b42a3e",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "ntdll Unix side, x86_64 macOS under Rosetta only: opt-in MetalShaderCacheOwnDirectory policy that gives a program its own Metal shader cache directory. Port of 0214, same directory names. Without the value, and on arm64, nothing changes. No structure, export, unix-call or protocol change.",
+      "testStrategy": "On the x86_64 build, a program that opens a window with and without the value: the marker says active with the value and is absent without it, also with only the policy of 0407 set. A second start was not timed.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/signal_x86_64.c",
+          "contains": "static void metal_shader_cache_path(void)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/signal_x86_64.c",
+          "contains": "RUNEON_METAL_SHADER_CACHE_PATH %s dir=%s",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/signal_x86_64.c",
+          "contains": "if (is_rosetta2 && runeon_app_policy( metal_shader_cache_own_directoryW ))",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
