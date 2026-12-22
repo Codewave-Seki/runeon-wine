@@ -2413,6 +2413,43 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 90,
+      "path": "patches/runeon/0402-rosetta-cpu-fidelity.patch",
+      "sha256": "c7aadf73ace066a07689f842fa724db51db1be0c7492de5c995ac8c2a0841a84",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "high",
+      "summary": "ntdll Unix side, x86_64 macOS under Rosetta only: opt-in RosettaCpuFidelity policy (execution breakpoints, non-canonical accesses, CPUID leaf 7 with CLWB and RDPID) and the opt-in report of hardware breakpoints Rosetta cannot set. Port of 0119, 0157, 0158 and 0159 in one patch. Without the value or the variable, and on arm64, nothing changes. ABI-sensitive module (ntdll); no export, unix-call or protocol change.",
+      "testStrategy": "tests/rosetta-cpu-fidelity-probe.c on the x86_64 build: with the value set all checks pass and the marker says active; without it nothing is in effect, and the unsupported breakpoint is reported once with the variable and not at all without it. Without the patch the breakpoint does not fire. The WoW64 path was not tested.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/signal_x86_64.c",
+          "contains": "static BOOL rosetta_cpu_fidelity;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/signal_x86_64.c",
+          "contains": "    const char *value = getenv( \"RUNEON_ROSETTA_DEBUG_REGISTER_REPORT_V1\" );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/signal_x86_64.c",
+          "contains": "RUNEON_ROSETTA_CPUID7 active rows=%u",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/signal_x86_64.c",
+          "contains": "if ((addr >> 47) != 0 && (addr >> 47) != -1)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/signal_x86_64.c",
+          "contains": "            report_unsupported_debug_registers();",
+          "occurrences": 2
+        }
+      ]
     }
   ]
 }
