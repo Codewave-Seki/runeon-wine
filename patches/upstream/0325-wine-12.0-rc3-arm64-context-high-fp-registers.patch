@@ -1,0 +1,36 @@
+From: Jacek Caban <jacek@codeweavers.com>
+Subject: [PATCH] ntdll: Don't zero high FP registers when the server context doesn't include them.
+
+Fixes 5484caec5e0.
+
+Backport of WineHQ commit 42f7a512555cb74a779993c8ec752a2631ab1bfa
+(wine-12.0-rc3), production code unchanged; upstream's test hunk is
+left out. No later commit up to wine-12.0-rc3 names it.
+
+The base has 5484caec5e0, which moved v16-v31 into a server context
+part of their own, and cleared them in the resumed thread whenever its
+context had been set without that part. An x64 SetThreadContext()
+never sets it without CONTEXT_XSTATE, so every write-back cleared
+them.
+
+Tested on a native arm64 build with a standalone ARM64EC check that
+puts known values in v16-v31, suspends the thread, reads its context,
+writes it back and resumes it: without this patch all 16 registers are
+cleared, with it all are kept. No crash was traced to this loss: the
+write-back crash 0323 fixes stays with this patch alone. The changed
+case converts between ARM64 contexts and is not reached on x86_64.
+
+---
+--- a/dlls/ntdll/unix/thread.c
++++ b/dlls/ntdll/unix/thread.c
+@@ -1057,10 +1057,6 @@ static NTSTATUS context_from_server( void *dst, const struct context_data *from,
+                 to->V[i + 16].High = from->vector.arm64_regs.q16[i].high;
+             }
+         }
+-        else if (to_flags & CONTEXT_ARM64_FLOATING_POINT)
+-        {
+-            memset( &to->V[16], 0, 16 * sizeof(*to->V) );
+-        }
+         if (from->flags & SERVER_CTX_TLS)
+         {
+             to->ContextFlags |= CONTEXT_ARM64_X18;

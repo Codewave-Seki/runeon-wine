@@ -464,6 +464,27 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 19,
+      "path": "patches/upstream/0325-wine-12.0-rc3-arm64-context-high-fp-registers.patch",
+      "sha256": "aac92a94722432f7bdcb6d089ebdd64d591778c0876b6abfc2e39cc8e8e3a947",
+      "kind": "upstream-backport",
+      "status": "active",
+      "risk": "low",
+      "firstWineRelease": "wine-12.0-rc3",
+      "upstreamCommits": [
+        "42f7a512555cb74a779993c8ec752a2631ab1bfa"
+      ],
+      "summary": "ntdll Unix side, arm64 contexts only: v16-v31 are no longer cleared in a thread that resumes with a context set without them. An x64 SetThreadContext() leaves them out unless it passes CONTEXT_XSTATE, so every write-back of an x64 context cleared them. Fixes 5484caec5e, which the base contains. Not reached on x86_64. ABI-sensitive module (ntdll), one branch removed; no protocol, unix-call or structure change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, on a native arm64 build, Developer ID signed, fresh prefix: an ARM64EC thread with known values in v16-v31 is suspended, its context read, written back and resumed; without this patch all 16 registers are cleared, with it all are kept, and YMM high halves passed with CONTEXT_XSTATE are set in both cases. No crash was traced to this loss. Upstream's test hunk is omitted: it only drops todo_wine marks from tests this base's build leaves out.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/thread.c",
+          "contains": "sizeof(*to",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
