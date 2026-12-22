@@ -2486,7 +2486,7 @@
     {
       "order": 92,
       "path": "patches/runeon/0406-ntdll-log-fault-inside-system-call.patch",
-      "sha256": "2ffc25c5100d2bdb3574a32f970db0203244fb22ad8499c4cb7baf81b355ac6b",
+      "sha256": "9af9564a7e9545d3777842b847875b8794ae91cdc5768e478a92c675279dc232",
       "kind": "runeon-product",
       "status": "active",
       "risk": "low",
@@ -2495,17 +2495,17 @@
       "verification": [
         {
           "path": "dlls/ntdll/unix/debug.c",
-          "contains": "ERR_(seh)( \"fault in system call: code=%x ip=%lx (%s %s+%lx)",
+          "contains": "func, \"fault in system call: code=%x ip=%lx (%s %s+%lx)",
           "occurrences": 1
         },
         {
           "path": "dlls/ntdll/unix/signal_x86_64.c",
-          "contains": "        log_syscall_fault( rec );",
+          "contains": "        log_syscall_fault( __func__, rec );",
           "occurrences": 1
         },
         {
           "path": "dlls/ntdll/unix/signal_arm64.c",
-          "contains": "log_syscall_fault( ",
+          "contains": "log_syscall_fault( __func__, ",
           "occurrences": 3
         }
       ]
@@ -2584,7 +2584,7 @@
     {
       "order": 96,
       "path": "patches/runeon/0407-metal-shader-cache-expand.patch",
-      "sha256": "3177123f7bc6e50465d25235019c838b972914b0f1a9e4283a4d48961a6ba86a",
+      "sha256": "328137bfd146486f3f7a709a6401cc2c966e9f5b8b66e944bfd547b887d1268f",
       "kind": "runeon-product",
       "status": "active",
       "risk": "high",
@@ -2611,7 +2611,7 @@
     {
       "order": 97,
       "path": "patches/runeon/0413-metal-shader-cache-own-directory.patch",
-      "sha256": "fb4d67d4c8956dd01ed664870c665c515b0b76416fc288dc8a6f95c1b5b42a3e",
+      "sha256": "9fa47aedd399d6a7a2ae55b194867d0b73a3d79fcd0ab1c2663ef4356d36551a",
       "kind": "runeon-product",
       "status": "active",
       "risk": "high",

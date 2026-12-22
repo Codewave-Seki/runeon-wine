@@ -22,7 +22,7 @@ Changed from 0165: the policy is read through the common reader.
 Original: 0165, Runeon contributors, LGPL-2.1-or-later, as Wine.
 
 diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
-index 142127a..4cb7032 100644
+index 6302149..a92da06 100644
 --- a/dlls/ntdll/unix/signal_x86_64.c
 +++ b/dlls/ntdll/unix/signal_x86_64.c
 @@ -27,6 +27,7 @@
