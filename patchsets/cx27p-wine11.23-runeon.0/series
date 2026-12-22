@@ -51,3 +51,4 @@ patches/runeon/0358-msvcrt-strerror-s.patch
 patches/runeon/0333-ntdll-arm64-emulator-write-protection.patch
 patches/runeon/0334-ntdll-arm64-restart-loader-with-4k-pages.patch
 patches/runeon/0335-ntdll-arm64ec-unwind-from-corrected-context.patch
+patches/runeon/0336-ntdll-arm64ec-crossarchitecture-changed-code.patch

@@ -1426,6 +1426,44 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 54,
+      "path": "patches/runeon/0336-ntdll-arm64ec-crossarchitecture-changed-code.patch",
+      "sha256": "86764946dffc6e8d718c9581ad192af62cd6f46c736486bd4ab33ce81398bd86",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ARM64EC ntdll (signal_arm64ec.c), only when the loaded emulator module is Apple's CrossArchitecture, by the name in its export directory: code changed by WriteProcessMemory() or NtWriteVirtualMemory(), or through another mapping and then flushed, kept running in its old translation. After those calls the executable pages in the range get the protection they already have once more, which drops the translation. Only within the process: CrossArchitecture never asks for the notifications another process leaves, so code that ran and is then written by another process still runs in its old translation. A flush does it for mapped memory only, so that a JIT compiler does not lose the translations of the page it flushes a function on. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll).",
+      "testStrategy": "On native arm64, x64 program, 1000 rewrites each: with CrossArchitecture and without this patch 999 ran the old code after WriteProcessMemory(), NtWriteVirtualMemory() (also flushed), and a store through a second mapping and FlushInstructionCache() with an RX and an RWX view; none with it. FEX runs new code in all of them with and without it. A second mapping without a flush runs old code with either emulator. Stores by the program itself, alternating with NtWriteVirtualMemory(), run new code too; announcing the protection to the emulator without setting it missed one in two of those. JIT loops keep their speed.",
+      "provenance": {
+        "repository": "https://github.com/metalsharp/MetalSharp-Wine",
+        "commit": "e6949e88186e7d43674f992f760735b4c0b9dda6",
+        "author": "Avery Felts",
+        "note": "The idea of announcing the protection again (LGPL-2.1-or-later); the code is new, sets the protection as well, and also covers written memory and writable views."
+      },
+      "verification": [
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "static void protect_changed_code( const void *addr, SIZE_T size, BOOL mapped_only )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "is_crossarchitecture = !_stricmp( (char *)module + exports->Name, \"libcrossarchitecture.dll\" );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "protect_changed_code( addr, size, FALSE );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "protect_changed_code( addr, size, TRUE );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

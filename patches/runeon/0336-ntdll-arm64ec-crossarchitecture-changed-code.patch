@@ -1,0 +1,110 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Make CrossArchitecture see code changed through another mapping.
+
+Apple's CrossArchitecture notices that code changed when it is stored
+to at its own address. It kept running the old translation when the
+code was written with WriteProcessMemory() or NtWriteVirtualMemory(),
+although 0322 notifies it, and when it was written through a second
+mapping of the same memory and flushed with FlushInstructionCache(), as
+.NET does with its W^X mode: the notifications arrive but do nothing.
+Setting the protection the pages already have does make it drop the
+translation, so do that after these two calls for the executable pages
+in the range. Only announcing the protection to it is not enough: every
+second store by the program itself was missed then.
+
+This works within a process. CrossArchitecture never asks for the
+notifications another process leaves, so code that ran and is then
+written from outside still runs in its old translation.
+
+A flush does it for mapped memory only. Private memory can't change
+without a store or a system call the emulator sees, and a JIT compiler
+that flushes each function would throw away the translations of all the
+code on its page.
+
+Based on the idea of MetalSharp-Wine commit e6949e8818 (Avery Felts,
+LGPL-2.1-or-later), which does this for a flush of read-only mapped
+code.
+
+The emulator is recognised by the name in the export directory of the
+module that was loaded. With any other emulator nothing changes.
+ARM64EC only (signal_arm64ec.c). No structure, export, unix-call or
+wineserver protocol change, and no process is matched.
+
+---
+--- a/dlls/ntdll/signal_arm64ec.c
++++ b/dlls/ntdll/signal_arm64ec.c
+@@ -69,6 +69,8 @@
+ /* store full xstate before the config is fully initialized */
+ static BOOLEAN emulated_processor_features[PROCESSOR_FEATURE_MAX] = { [PF_AVX_INSTRUCTIONS_AVAILABLE] = TRUE };
+ 
++static BOOL is_crossarchitecture;  /* the emulator is Apple's CrossArchitecture */
++
+ static BYTE KiUserExceptionDispatcher_orig[16]; /* to detect patching */
+ extern void KiUserExceptionDispatcher_thunk(void) asm("EXP+#KiUserExceptionDispatcher");
+ 
+@@ -201,6 +203,11 @@
+     NTSTATUS status = STATUS_SUCCESS;
+     CHPEV2_PROCESS_INFO *info = (CHPEV2_PROCESS_INFO *)(RtlGetCurrentPeb() + 1);
+     const IMAGE_ARM64EC_METADATA *metadata = arm64ec_get_module_metadata( module );
++    const IMAGE_EXPORT_DIRECTORY *exports;
++    ULONG size;
++
++    if ((exports = RtlImageDirectoryEntryToData( module, TRUE, IMAGE_DIRECTORY_ENTRY_EXPORT, &size )))
++        is_crossarchitecture = !_stricmp( (char *)module + exports->Name, "libcrossarchitecture.dll" );
+ 
+     __os_arm64x_dispatch_call_no_redirect = RtlFindExportedRoutineByName( module, "ExitToX64" );
+     __os_arm64x_dispatch_fptr = RtlFindExportedRoutineByName( module, "DispatchJump" );
+@@ -693,6 +700,37 @@
+ 
+     if ((status = context_x64_to_arm( &arm_ctx, (ARM64EC_NT_CONTEXT *)context ))) return status;
+     return syscall_NtContinueEx( &arm_ctx, args );
++}
++
++/**********************************************************************
++ *           protect_changed_code
++ *
++ * CrossArchitecture keeps running old code when it changed other than by a store to its own address: a flush of
++ * pages that can't be written to there (code mapped a second time to write it, as .NET does) and the notification
++ * of a written range don't make it look at the code again. Setting the protection that the pages already have does.
++ * The notifications about that are not enough: it then misses the next store.
++ *
++ * mapped_only: for a flush, only a mapping can change without a store that the emulator sees. Spare the other code
++ * on the page of a JIT compiler.
++ */
++static void protect_changed_code( const void *addr, SIZE_T size, BOOL mapped_only )
++{
++    const char *ptr = addr, *end = ptr + size;
++    MEMORY_BASIC_INFORMATION info;
++
++    if (!is_crossarchitecture) return;
++    while (ptr < end && !NtQueryVirtualMemory( GetCurrentProcess(), ptr, MemoryBasicInformation, &info, sizeof(info), NULL ))
++    {
++        const char *next = min( (const char *)info.BaseAddress + info.RegionSize, end );
++        void *base = (void *)ptr;
++        SIZE_T len = next - ptr;
++        ULONG old;
++
++        if ((info.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) &&
++            (info.Type == MEM_MAPPED || !mapped_only))
++            NtProtectVirtualMemory( GetCurrentProcess(), &base, &len, info.Protect, &old );
++        ptr = next;
++    }
+ }
+ 
+ NTSTATUS SYSCALL_API NtFlushInstructionCache( HANDLE process, const void *addr, SIZE_T size )
+@@ -706,6 +744,7 @@
+         else if (pBTCpu64FlushInstructionCache)
+             pBTCpu64FlushInstructionCache( addr, size );
+         leave_syscall_callback();
++        if (RtlIsCurrentProcess( process )) protect_changed_code( addr, size, TRUE );
+     }
+     return status;
+ }
+@@ -1021,6 +1060,7 @@
+         else if (pBTCpu64NotifyMemoryDirty)
+             pBTCpu64NotifyMemoryDirty( addr, size );
+         leave_syscall_callback();
++        if (RtlIsCurrentProcess( process )) protect_changed_code( addr, size, FALSE );
+     }
+     return status;
+ }
