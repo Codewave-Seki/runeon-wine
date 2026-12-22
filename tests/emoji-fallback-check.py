@@ -37,14 +37,14 @@ EMOJI_SAMPLES = {
 }
 
 # Characters whose first family must not change. Text-presentation symbols
-# (check mark, heart suit, arrow) must not be pulled into the emoji font.
+# (check mark, heart, arrow) must not be pulled into the emoji font.
 UNCHANGED = {
     0x0041: "Tahoma",
     0x2714: "Noto Sans Symbols2",
     0x2764: "Noto Sans Symbols2",
     0x1F800: "Noto Sans Symbols2",
 }
-UNMAPPED = {
+NOT_EMOJI = {
     0x2192: "rightwards arrow",
     0x2665: "black heart suit",
 }
@@ -133,9 +133,9 @@ def main():
             fail(f"U+{ch:04X} first family changed: {families}")
         checks += 1
 
-    for ch, name in UNMAPPED.items():
-        if neutral_lookup(entries, ch) is not None:
-            fail(f"U+{ch:04X} {name} gained a fallback mapping")
+    for ch, name in NOT_EMOJI.items():
+        if "Segoe UI Emoji" in (neutral_lookup(entries, ch) or []):
+            fail(f"U+{ch:04X} {name} falls back to Segoe UI Emoji")
         checks += 1
 
     start = text.find("static HRESULT fallback_map_characters(")

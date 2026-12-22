@@ -1666,6 +1666,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 64,
+      "path": "patches/runeon/0371-dwrite-emoji-system-fallback.patch",
+      "sha256": "4bdd00170fe199daec464b86d14d5ad81a82203c2bb86aa7fa5399482227ca4b",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "dwrite system font fallback: characters with default emoji presentation and the supplementary emoji blocks map to Segoe UI Emoji, as on Windows, and a mapping without a usable font is reported for its own run only. Port of 0110; the entries come before the symbol blocks this base added. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "tests/emoji-fallback-check.py checks the entries of the patched source; scripts/integration-check.sh requires it. On both builds, x64 and x86, with a font named Segoe UI Emoji: nine emoji map to it, a letter, an arrow, a text symbol and a CJK character do not. Without the patch the emoji have no font.",
+      "verification": [
+        {
+          "path": "dlls/dwrite/analyzer.c",
+          "contains": "{ \"231A-231B, 23E9-23EC, 23F0, 23F3, 25FD-25FE\", L\"Segoe UI Emoji\" },",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/dwrite/analyzer.c",
+          "contains": "Report only the run that shares this mapping, as for unmapped input",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
