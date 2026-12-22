@@ -2389,3 +2389,23 @@ Four WineHQ commits first released in wine-12.0-rc1 and wine-12.0-rc3 were revie
 - The results for the three commits taken are in their patch headers. `0326` and `0327` were run on arm64 and x86_64 builds with and without the patches.
 - Upstream's test hunks are left out: they only drop `todo_wine` marks, and the builds are configured with `--disable-tests`.
 - Not covered: Wine's own `ntdll` tests, and any application that hits these defects.
+
+<a id="backports-12.0-rc2-cx27p"></a>
+
+## Wine 12.0-rc1 and rc2 fixes for the CrossOver Preview base
+
+Ten WineHQ commits first released in wine-12.0-rc1 and wine-12.0-rc2, taken for `cx27p-wine11.23-runeon.0`. The base is Wine 11.23 and has none of them.
+
+### Decisions
+
+| Commits | Decision |
+|---|---|
+| The eight commits of `0226` (setupapi, xmllite, wined3d, d3dx9, d3d11) | Taken as `0388`, for the reasons of the [12.0-rc2 sweep](#backports-12.0-rc2-sweep). Upstream's code at upstream's places; the two adaptations of `0226` are not needed on this base. |
+| `97ef6847c6` Send mouse input directly, `cb34d5d2d9` Add GCMouse raw input support | Taken as `0381`, a macOS fix: `WM_INPUT` carried the accelerated deltas of Cocoa events. Only the makefile's context is adapted. |
+
+`0381` does not replace `0156`. It changes the raw motion of `WM_INPUT` only: `SetCursorPos()` still warps the Mac pointer on the main thread for every call, and `WM_MOUSEMOVE` still carries pointer acceleration, which is what games that re-centre the cursor suffer from. `0382` keeps that part of `0156` and takes its motion from `0381`.
+
+### Validation
+
+- Both patches compile without new warnings on arm64 and x86_64 builds.
+- Not covered: Wine's own tests of the modules of `0388`, and GCMouse with a real mouse. The system posts no GCMouse reports for synthetic events.
