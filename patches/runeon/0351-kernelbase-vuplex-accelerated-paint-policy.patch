@@ -1,0 +1,91 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] kernelbase: Let a program turn off Vuplex accelerated paint.
+
+Port of 0102 and of the kernelbase part of 0221 to the CrossOver Preview
+20261211 base.
+
+Vuplex 3D WebView shows web pages inside a game engine. Its CEF host, an
+image named *.vuplex, hands the engine shared Direct3D 11 textures, which
+the macOS translation layers do not carry between processes: the page
+stays blank. With --vx-accelerated-paint-disabled=true the host copies
+each frame through the CPU instead.
+
+Append that option when the program that starts the host has the policy
+DisableVuplexAcceleratedPaint, the host uses Direct3D 11 and the command
+line does not set the option. Chromium's children, which run the same
+image with --type=, are left alone. The policy is off by default. It is
+read as every policy of this patch set: an entry for the starting
+program's image in the path table decides (0340), else the REG_DWORD of
+that name in HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon.
+
+The string runeon-app-policy-paths-1 stays in kernelbase.dll, so that a
+launcher can tell that it reads the path table.
+
+Changed from 0102: the option is appended by the function of 0350, and the
+registry value by RegGetValueW(), which checks its type.
+
+Originals: 0102 and 0221, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/kernelbase/process.c b/dlls/kernelbase/process.c
+index 3ddeedb..0ef0281 100644
+--- a/dlls/kernelbase/process.c
++++ b/dlls/kernelbase/process.c
+@@ -24,6 +24,7 @@
+ #include "ntstatus.h"
+ #include "windef.h"
+ #include "winbase.h"
++#include "winreg.h"
+ #include "winnls.h"
+ #include "wincontypes.h"
+ #include "winternl.h"
+@@ -31,6 +32,7 @@
+ 
+ #include "kernelbase.h"
+ #include "wine/debug.h"
++#include "wine/runeon_app_policy.h"
+ #include "wine/condrv.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(process);
+@@ -64,6 +66,26 @@ static BOOL has_suffix( const WCHAR *str, const WCHAR *suffix )
+     return len >= suffix_len && !wcsicmp( str + len - suffix_len, suffix );
+ }
+ 
++/* Runeon: an opt-in policy of this program, which for a middleware host is the program that starts
++ * it. An entry for its image in the path table decides (wine/runeon_app_policy.h), else the value
++ * in HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon. */
++static BOOL runeon_app_policy_enabled( const WCHAR *policy )
++{
++    const WCHAR *p, *image = NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer;
++    DWORD value = 0, size = sizeof(value);
++    WCHAR key[MAX_PATH + 40];
++    int path = runeon_app_policy_path( policy );
++
++    TRACE( RUNEON_APP_POLICY_PATHS_PROTOCOL ": %s %d\n", debugstr_w(policy), path );
++    if (path >= 0) return path;
++
++    if (!image) return FALSE;
++    if ((p = wcsrchr( image, '\\' ))) image = p + 1;
++    if (!*image || wcslen( image ) >= MAX_PATH) return FALSE;
++    swprintf( key, ARRAY_SIZE(key), L"Software\\Wine\\AppDefaults\\%s\\Runeon", image );
++    return !RegGetValueW( HKEY_CURRENT_USER, key, policy, RRF_RT_REG_DWORD, NULL, &value, &size ) && value;
++}
++
+ /***********************************************************************
+  * Processes
+  ***********************************************************************/
+@@ -628,6 +650,15 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
+         }
+     }
+ 
++    /* The CEF host of Vuplex 3D WebView hands shared textures to the engine that starts it, which the
++     * D3D11 translation layers do not carry across: the page stays blank. Without accelerated paint
++     * it copies every frame through the CPU instead. Host and Chromium children share one image. */
++    if (has_suffix( app_name, L".vuplex" ) && !wcsstr( tidy_cmdline, L"--type=" )
++        && wcsstr( tidy_cmdline, L"--vx-graphics-api=d3d11" )
++        && !wcsstr( tidy_cmdline, L"--vx-accelerated-paint-disabled" )
++        && runeon_app_policy_enabled( L"DisableVuplexAcceleratedPaint" ))
++        tidy_cmdline = append_option( app_name, tidy_cmdline, cmd_line, L"--vx-accelerated-paint-disabled=true" );
++
+     /* Warn if unsupported features are used */
+ 
+     if (flags & (IDLE_PRIORITY_CLASS | HIGH_PRIORITY_CLASS | REALTIME_PRIORITY_CLASS |

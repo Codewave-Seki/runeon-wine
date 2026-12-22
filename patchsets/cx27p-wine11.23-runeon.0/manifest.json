@@ -1117,6 +1117,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 43,
+      "path": "patches/runeon/0351-kernelbase-vuplex-accelerated-paint-policy.patch",
+      "sha256": "63c04a27880bffbb796cedec175170c0c538761b72c9f6da73686c730d74c96a",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "kernelbase CreateProcessInternalW(): --vx-accelerated-paint-disabled=true for the main process of a Vuplex CEF host (*.vuplex) that uses Direct3D 11, when the program starting it has the policy DisableVuplexAcceleratedPaint. Off by default; read from the path table of 0340, else from AppDefaults\\<app.exe>\\Runeon. Port of 0102 and of the kernelbase part of 0221, with its marker runeon-app-policy-paths-1 in kernelbase.dll. No architecture-specific code.",
+      "testStrategy": "tests/app-policy-paths-check.py covers the table. On both builds a program starts one named host.vuplex and compares the command line it gets: with the policy in AppDefaults, with a path entry, with a path entry that has other policies, without a policy, for a --type= child, for OpenGL and with the option already set. Not covered: a real Vuplex host.",
+      "verification": [
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "static BOOL runeon_app_policy_enabled( const WCHAR *policy )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/process.c",
+          "contains": "runeon_app_policy_enabled( L\"DisableVuplexAcceleratedPaint\" ))",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
