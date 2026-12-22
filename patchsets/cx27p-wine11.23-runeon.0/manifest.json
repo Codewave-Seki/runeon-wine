@@ -2359,6 +2359,23 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 88,
+      "path": "patches/runeon/0404-loader-ntdll-next-to-bundle-link.patch",
+      "sha256": "2430d644e3950b9ba04a357e853c0aff409589de4b62a4171df7d3325bc7f571",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "loader, x86_64 macOS only: a loader started through a symlink into an app bundle loads the ntdll.so next to that symlink. Port of 0126; the packaged layout is the switch, and without it nothing changes. Takes no effect on arm64, where the base has its own lookup for wine.app.",
+      "testStrategy": "On the x86_64 build, with the loader moved to a bundle and lib/wine/x86_64-unix/wine a symlink to it: cmd starts; without the patch it does not. The arm64 object has none of it.",
+      "verification": [
+        {
+          "path": "loader/main.c",
+          "contains": "static void *try_dlopen_next_to_link( const char *argv0, const char *dir )",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
