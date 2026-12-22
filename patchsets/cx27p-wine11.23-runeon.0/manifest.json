@@ -1497,6 +1497,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 56,
+      "path": "patches/runeon/0122-mmdevapi-log-failed-unix-call.patch",
+      "sha256": "c1c9608c59331b405c167c343a621c003aad7fc7d17ce0d2b616e0d5d455fa74",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "Before mmdevapi asserts that a driver Unix call returned STATUS_SUCCESS, logs the driver name, call code and status on the default err channel. The audio drivers report device errors through their result parameter, so a non-zero status means the call did not complete, for example a fault in the Unix library returned as its exception code; the assertion message alone names neither the call nor the status. Diagnostic only: the assertion and all other behaviour are unchanged, and the line is written only on a path that aborts the process.",
+      "testStrategy": "Both builds compile it without a new warning. The line appears only before an existing assertion; no local reproduction of the failing call exists.",
+      "verification": [
+        {
+          "path": "dlls/mmdevapi/main.c",
+          "contains": "unix call %u failed, status %#lx",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/mmdevapi/mmdevapi_private.h",
+          "contains": "if (status) unix_call_failed(code, status);",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
