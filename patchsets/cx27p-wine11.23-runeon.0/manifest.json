@@ -1735,6 +1735,23 @@
           "occurrences": 3
         }
       ]
+    },
+    {
+      "order": 66,
+      "path": "patches/runeon/0373-dsound-sse-float-math.patch",
+      "sha256": "fcda33a934d7aa3b7c113080ef9dd44452c2ab5a082dd314abfa57c764b9d3b3",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "dsound, i386 code compiled with GCC: scalar floating point math uses SSE instead of the x87 unit, which is slow under Rosetta. Port of 0120 as a pragma, so that the clang of the arm64 build, which uses SSE anyway, ignores it. The module is otherwise unchanged. No opt-in, see MAINTENANCE.md.",
+      "testStrategy": "Disassembly of the i386 objects of the x86_64 build: mixer.o has no x87 arithmetic left (103 x87 instructions before, 4 loads and stores after). The arm64 build had none before either. On both builds an x64 and an x86 program play a 44.1 kHz buffer. Audible stutter was not tested.",
+      "verification": [
+        {
+          "path": "dlls/dsound/dsound_private.h",
+          "contains": "#pragma GCC target(\"fpmath=sse\")",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
