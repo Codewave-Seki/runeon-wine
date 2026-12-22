@@ -2055,6 +2055,29 @@
           "occurrences": 3
         }
       ]
+    },
+    {
+      "order": 77,
+      "path": "patches/upstream/0381-wine-12.0-rc1-winemac-gcmouse-raw-input.patch",
+      "sha256": "1dc4362c94998c9ea315b7c574200fa3f8b0185aad505cda78058233e46fc8ce",
+      "kind": "upstream-backport",
+      "status": "active",
+      "risk": "medium",
+      "firstWineRelease": "wine-12.0-rc1",
+      "upstreamCommits": [
+        "97ef6847c6ffc30fa8e7c599efc2bc69daa01915",
+        "cb34d5d2d9c60fca9f7ae90dcc965b0b983dbe5d"
+      ],
+      "adaptation": "97ef6847c6 unchanged. cb34d5d2d9: only the context of SOURCES in dlls/winemac.drv/Makefile.in, where the base has cocoa_icon_utils.m.",
+      "summary": "winemac.drv: mouse input is sent from the Cocoa thread, and WM_INPUT raw motion comes from GCMouse on macOS 14 and later, without pointer acceleration, as on Windows. Two upstream commits; 0382 builds on them. The driver links the GameController framework. No architecture-specific code.",
+      "testStrategy": "Both builds compile it without a new warning. WM_INPUT with a real mouse has to be tested by hand: the system posts no GCMouse reports for synthetic events.",
+      "verification": [
+        {
+          "path": "dlls/winemac.drv/Makefile.in",
+          "contains": "cocoa_gcmouse.m",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

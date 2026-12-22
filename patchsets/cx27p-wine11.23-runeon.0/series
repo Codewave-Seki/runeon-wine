@@ -74,3 +74,4 @@ patches/runeon/0384-mf-source-resolver-async-results.patch
 patches/runeon/0385-mf-sar-clock-calls-outside-lock.patch
 patches/runeon/0375-mfmediaengine-events-off-engine-lock.patch
 patches/runeon/0380-mmdevapi-follow-audio-device-changes.patch
+patches/upstream/0381-wine-12.0-rc1-winemac-gcmouse-raw-input.patch
