@@ -131,7 +131,7 @@ The same `cx27p-*` patch set and patched source also build for x86_64 (Intel, an
 - `0329` takes effect only on x86_64, under Rosetta. It edits code of `0321`; on arm64 that code behaves as before and does not use the query access the server now passes to it.
 - `0332`, `0330` and `0331`, in the order of the series, are compiled everywhere and take effect on x86_64
   as on arm64. `0330` and `0331` need `0332`.
-- `0101`, `0162` and `0340` to `0348` have no architecture-specific code and behave the same on x86_64 as on arm64.
+- `0101`, `0162` and `0340` to `0349` have no architecture-specific code and behave the same on x86_64 as on arm64.
 - `0311` names the loader Runeon here too, but the x86_64 loader keeps the identifier `com.codeweavers.CrossOver.wineloader`, after which Metal names its shader cache, as in the `cx26.3-*` builds (`0177`). Only the arm64 bundle carries `app.runeon.macos.wine`.
 
 ## 4. Build the corresponding-source bundle

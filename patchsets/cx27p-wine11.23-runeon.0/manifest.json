@@ -973,6 +973,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 37,
+      "path": "patches/runeon/0349-winemac-refuse-unavailable-compatibility-versions.patch",
+      "sha256": "8482cc6e6674cbf7178e7aba5416feaa46a63d572a56d64572f124a01ba112d7",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "winemac.drv (opengl.c) and win32u (opengl.c): refuse an OpenGL compatibility context above 2.1, the highest macOS has, instead of answering it with a 2.1 one, so that a program can try a core context. From 3.2 on with ERROR_INVALID_PROFILE_ARB, below with ERROR_INVALID_VERSION_ARB, as the CrossOver 26.3 base did. win32u keeps a requested version above 2.1 for the driver to refuse. No opt-in, see MAINTENANCE.md. Contexts up to 2.1 or without a version, win32u's own contexts and core contexts are unchanged. No structure, export, unix-call or protocol change.",
+      "testStrategy": "x64 and x86 programs on both builds: 38 combinations of version, profile and the forward-compatible flag give a context of at least the requested version or the expected error; a program that asks for 3.3 compatibility and then for 3.3 core gets a 4.1 core context; one that stops after the refusal is reported by 0343 with a legacy context only. Before the patch the 3.3 compatibility request gives a 2.1 context.",
+      "verification": [
+        {
+          "path": "dlls/winemac.drv/opengl.c",
+          "contains": "        WARN(\"Compatibility profile version %d.%d not supported",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/win32u/opengl.c",
+          "contains": "        if (attrs.major < 2 || (attrs.major == 2 && attrs.minor <= 1)) attrs.major = attrs.minor = -1;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
