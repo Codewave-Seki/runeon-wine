@@ -117,3 +117,4 @@ patches/runeon/0443-server-failed-connect-poll.patch
 patches/runeon/0444-win32u-stale-font-instance.patch
 patches/runeon/0445-win32u-surface-flush-without-user-lock.patch
 patches/runeon/0446-wininet-connect-timeout.patch
+patches/runeon/0447-crypt32-generalizedtime-fraction.patch

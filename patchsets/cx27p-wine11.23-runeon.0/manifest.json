@@ -3217,6 +3217,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 120,
+      "path": "patches/runeon/0447-crypt32-generalizedtime-fraction.patch",
+      "sha256": "13be3bf902408e50369299ddc25edabac0064c0934892b1d6db814734af3d8c2",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "0e1c8511a4ae7a71e7ef656bfd0c4c59e0df752e",
+        "author": "Alexander Theißen",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "crypt32 (CRYPT_AsnDecodeGeneralizedTime()): a fraction of a second may have any number of digits. No opt-in, see MAINTENANCE.md. No architecture-specific code. No structure or export change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-gentime). x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64, there also as a child of another program: X509_CHOICE_OF_TIME with no fraction and with .5, .12, .123 and .1234567 seconds: the two short ones failed before and give 500 and 120 ms after, the others are unchanged.",
+      "verification": [
+        {
+          "path": "dlls/crypt32/decode.c",
+          "contains": "sysTime.wMilliseconds += (*pbEncoded - '0') * scale;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
