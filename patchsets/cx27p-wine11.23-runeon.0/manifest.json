@@ -3637,6 +3637,29 @@
     },
     {
       "order": 138,
+      "path": "patches/runeon/0465-xinput-axis-resolutions.patch",
+      "sha256": "914e5e4d90f89b83bfef4e5ad7c8687bde21977626dabf27f658c44661090247",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "a09ae405fcf46eff45d0a218bb77b9c521217ff0",
+        "author": "Avery Felts",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "xinput1_3 (XInputGetCapabilities()): triggers and sticks are reported with all their bits. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-pad-xinput). x86_64 and i686 programs on arm64 and x86_64 builds: with a virtual SDL pad: 0x3 and 0x7 before, 0xff and 0xffff after.",
+      "verification": [
+        {
+          "path": "dlls/xinput1_3/main.c",
+          "contains": "else caps->Gamepad.bLeftTrigger = 0xff;",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 139,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",
