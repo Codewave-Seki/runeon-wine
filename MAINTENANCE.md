@@ -216,6 +216,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0420` (`cx27-arm64`) | Video converted to RGB in x64 programs on arm64 had wrong blue in part of the pixels, and one scaler for 16-bit components read a wild address: a register was used after it had been overwritten. | ARM64EC objects of the bundled FFmpeg only; the aarch64 and x86_64 objects do not change. |
 | `0422` (`cx27-arm64`) | In Singapore and Malaysia, local time was an hour off, because a daylight saving rule of the 1930s was taken for a current one. There is only one right offset. | Only zones whose two answers differ by something other than an hour: five of 599. |
 | `0424` (`cx27-arm64`) | A request sent after a WebSocket upgrade could go out over the WebSocket's connection, and both broke. | Upgraded requests only. What is left of the request has no connection, so options about it report none. |
+| `0425` (`cx27-arm64`) | Programs that import the two functions could not start. | Two new exports of `gdi32`; no existing function changes. |
 
 ## The cx27-arm64 branch
 

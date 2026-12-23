@@ -2751,6 +2751,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 103,
+      "path": "patches/runeon/0425-gdi32-gpu-scheduling-priority.patch",
+      "sha256": "dc106fce057da7cae2e2acd446a9511ee16fa385a0c4dbd82805c3ae905b6cb2",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "35a61446b017b055948193760fe17266d863a6fd",
+        "author": "Avery Felts",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "gdi32: adds the exports D3DKMTGetProcessSchedulingPriorityClass() and D3DKMTSetProcessSchedulingPriorityClass(). A priority is accepted without effect and always reported as normal. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: both exports were missing before; after, the calls return the documented status for valid and invalid classes and a null pointer.",
+      "verification": [
+        {
+          "path": "dlls/gdi32/gdi32.spec",
+          "contains": "@ stdcall D3DKMTSetProcessSchedulingPriorityClass(ptr long)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/gdi32/objects.c",
+          "contains": "*priority = 2; /* D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL */",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
