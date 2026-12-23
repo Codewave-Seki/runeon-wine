@@ -98,3 +98,4 @@ patches/runeon/0413-metal-shader-cache-own-directory.patch
 patches/runeon/0420-ffmpeg-arm64ec-swscale-registers.patch
 patches/upstream/0421-wine-12.0-rc2-check-relocation-directory.patch
 patches/runeon/0422-ntdll-timezone-former-dst-offset.patch
+patches/upstream/0423-wine-12.0-rc2-winhttp-response-timeout.patch

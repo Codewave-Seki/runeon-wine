@@ -2701,6 +2701,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 101,
+      "path": "patches/upstream/0423-wine-12.0-rc2-winhttp-response-timeout.patch",
+      "sha256": "9e9c8579046de438b92146cffe7296360edbbac5a10d33d63cca1815e8fd7560",
+      "kind": "upstream-backport",
+      "status": "active",
+      "risk": "low",
+      "firstWineRelease": "wine-12.0-rc2",
+      "upstreamCommits": [
+        "db8ab14355e120eaa3d7019368fa7047eb6aee6d"
+      ],
+      "adaptation": "dlls/winhttp/request.c: upstream waits without limit when no response timeout is set. Here the receive timeout of WinHttpSetTimeouts() or WINHTTP_OPTION_RECEIVE_TIMEOUT, 30 seconds by default, limits the wait instead, as Windows documents it for every receive.",
+      "summary": "winhttp (get_receive_response_timeout()): without a response timeout of its own, waiting for a response ends with the receive timeout of the request instead of after 21 seconds. No architecture-specific code.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: against a local server, a response after 24 seconds failed with ERROR_WINHTTP_TIMEOUT at 21 seconds before and arrives after. A 3 second WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT ends the wait at 3 seconds before and after. A 3 second receive timeout of WinHttpSetTimeouts() was ignored before and ends it at 3 seconds after; with an infinite one a response after 33 seconds arrives. The default value reported for the option stays -1.",
+      "verification": [
+        {
+          "path": "dlls/winhttp/request.c",
+          "contains": "if (request->receive_response_timeout == -1) return request->receive_timeout;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
