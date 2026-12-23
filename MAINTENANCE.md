@@ -224,6 +224,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0432` (`cx27-arm64`) | A blocking or overlapped send or receive on an unconnected TCP socket hung on macOS. Windows returns an error at once. | Stream sockets that are unconnected or listening. Every other state and type waits as before. |
 | `0433` (`cx27-arm64`) | Programs that import one of the two functions could not start. | New exports of `kernelbase`, `kernel32` and `user32`; no existing function changes. |
 | `0434` (`cx27-arm64`) | Code that takes the counter frequency from the shared page divided by zero. Windows always sets it. | One field that was 0. The bypass fields stay 0, so the counter itself is still read through the system call. |
+| `0440` (`cx27-arm64`) | A program that made part of a read-only view copy-on-write, or patched it with `WriteProcessMemory()`, changed the file on disk. Windows keeps the write in the process. | macOS only, and only pages of a view mapped without write access when they become copy-on-write. They stop following the file, on arm64 with 16 KB host pages together with their neighbours in the same host page. Image views and writable views are unchanged. `NtWriteVirtualMemory()` to such a view without a protection change still writes the file. |
 
 ## The cx27-arm64 branch
 

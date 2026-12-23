@@ -3031,6 +3031,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 113,
+      "path": "patches/runeon/0440-ntdll-private-copy-on-write-views.patch",
+      "sha256": "b63a2ac621f532cc888ea3553c9fd4b6c11c043e3f72547972b0d516e536e2ed",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "7f3c14869139b19362d217afa67e21c208d8bcb0",
+        "author": "Alexander Theißen",
+        "note": "Code adapted, see the patch header. LGPL-2.1-or-later."
+      },
+      "summary": "ntdll Unix side (set_protection()): pages of a view mapped without write access are made private with mach_vm_protect( VM_PROT_COPY ) when they become PAGE_WRITECOPY or PAGE_EXECUTE_WRITECOPY. macOS only, both hosts. No opt-in, see MAINTENANCE.md. ABI-sensitive module (ntdll); no structure, export, unix-call or protocol change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-writecopy, c4a-races). x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64, there also as a child of another program: a store after VirtualProtect() and WriteProcessMemory() into the own or a child process changed the file and a second view before, and change neither after, for read-only and read-execute views; with a read-only file handle both calls failed before and succeed after. Sections of the page file, copy-on-write views and image views are checked as well. No write is lost while one thread repeats the protection change or two threads patch the same page.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "static BOOL make_pages_private( void *base, size_t size )",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "!make_pages_private( base, size ))",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
