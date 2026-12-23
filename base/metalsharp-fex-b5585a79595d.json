@@ -21,6 +21,10 @@
     {
       "path": "patches/fex/0002-windows-mark-emulator-write-protection.patch",
       "sha256": "c3cb34d7fd8b31a312e4ed722a9e0962a2f297a43f75a5879daeaef1859a29c2"
+    },
+    {
+      "path": "patches/fex/0003-windows-stop-threads-before-terminating.patch",
+      "sha256": "3f1f138f04c4cd8fd91a9185de640eb973d090b9d4e35e34e707c343aa00efb2"
     }
   ]
 }
