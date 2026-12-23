@@ -2454,9 +2454,9 @@ athei/wine (branch `arm64-patched` at `e863504fbd`, a macOS port on wine-12.0-rc
 | athei/wine `138047e20f` Fix a window handle race, glyph metrics and painting problems | The part about the user lock as `0445`, with two additions: regions are updated by one thread at a time, and winemac.drv checks that the window still has its Cocoa window. The handle race as `0479`; it needs an object other than a window that takes over the handle. The rest changes how text and windows are drawn. |
 | athei/wine `1460327191` Connect in non-blocking mode in WinINet | Taken as `0446`, adapted: a timeout of 0 stays without a limit, for every address of the host. |
 | Recall, `patches/wine12-recall.patch`: the font handle change | Taken as `0444`, with a shorter comment. |
-| athei/wine `707110256a` Support QUEUE_USER_APC_CALLBACK_DATA_CONTEXT on ARM64 | Taken unchanged as `0480`. The special form is still only delivered in an alertable wait, on both hosts. In a 32-bit program the 64-bit pointer to the data is cut to 32 bits, now on arm64 as on x86_64 before; the APC got no usable data there before either. |
-| athei/wine `b7002d9ccc` Skip the thread attach of a 64-bit thread in a wow64 process | Taken unchanged as `0481`. |
-| WineHQ `ca34ce600d` Revert "Use NtUserDrawMenuBarTemp to recompute menu bar height" (wine-12.0-rc3) | Taken unchanged as `0482`. `0449` keeps `NtUserDrawMenuBarTemp()` where it is, as upstream does. |
+| athei/wine `707110256a` Support QUEUE_USER_APC_CALLBACK_DATA_CONTEXT on ARM64 | Taken unchanged as `0480`. The special form is still only delivered in an alertable wait, on both hosts. In a 32-bit program the 64-bit pointer to the data is cut to 32 bits, now on arm64 as on x86_64 before; the APC got no usable data there before either: `0480` does not lift this limit of 32-bit programs. |
+| athei/wine `b7002d9ccc` Skip the thread attach of a 64-bit thread in a wow64 process | Taken unchanged as `0481`. Checked with an x64 program on the x86_64 build and an ARM64 program on arm64; an x64 program that starts such a thread on arm64 was not checked. |
+| WineHQ `ca34ce600d` Revert "Use NtUserDrawMenuBarTemp to recompute menu bar height" (wine-12.0-rc3) | Taken unchanged as `0482`. `0449` keeps `NtUserDrawMenuBarTemp()` where it is, as upstream does. A menu bar without any item is now 0 pixels high instead of 19, as in upstream. |
 | athei/wine `2fcc0f9ae5` | Not taken. An `OVERLAPPED` at an odd address faults in ARM64 programs only. This was seen on this base, and no program that needs it is known. |
 | athei/wine `14ad3d7120`, `f32001ae1f`, `e12def48ca`, `f851c3db45`, `e863504fbd` | Not taken: the defect did not show on this base. |
 | Code signature checks, wined3d, display mode and cursor changes, thread and wait performance of athei/wine; the media, headphone and Battle.net changes of Recall | Not taken: large, stricter than the base, or in need of an application that shows the effect. |
@@ -2481,7 +2481,7 @@ The Mac driver, imm32, win32u's cursor clipping, winebus.sys, xinput and Windows
 | WineHQ `92fa9c735c` Return FALSE in ImeProcessKey for closed IME contexts | Taken as `0451`. Alone it would end composing in programs that create their own input context, so `0450` opens those first. |
 | WineHQ `d5fc2b8f63` layout selection, `8233e7e4bd` cursor names | Taken as `0452` and `0453`. The second only concerns the `Cursors` key; the other Mac Driver options are read elsewhere. |
 | MetalSharp `fdbf814e13` Command stays down | Taken as `0457`, extended to keys other than modifiers when the application becomes active. It covers what Recall's key release patches do, so those are not taken as well. |
-| MetalSharp `a5e058e738` with `c4fa57708a`, `4583303d94`, `278fff40e1`, `a09ae405fc`, `2fc555b4e8`, `647d63949b` | Taken unchanged as `0458`, `0460`, `0464` to `0467`. |
+| MetalSharp `a5e058e738` with `c4fa57708a`, `4583303d94`, `278fff40e1`, `a09ae405fc`, `2fc555b4e8`, `647d63949b` | Taken as `0458`, `0460`, `0464` to `0467`; unchanged but for `0460` and `0467`. On the main thread, `0460` sets the mode at once: its own wait has no such shortcut, which `0459` gave `OnMainThread()`. In `0467` reading the vibration takes the new lock as well. |
 | MetalSharp `01af17e19f`, `3ef19664de`; athei/wine `88d0d6830e` | Taken unchanged as `0459`, `0462` and `0463`, without reproduction; see below. |
 | athei/wine `96bf4590e8` | Taken unchanged as `0461`. `0460` and `0461` are needed together. |
 | Own | `0450`; `0454`, keys an input method takes without effect; `0455`, `WM_CANCELMODE` without a change; `0456`, changes of the input source while a program runs. |
@@ -2502,6 +2502,12 @@ A fix from another fork is reproduced on this base before it is taken. These thr
 | `0459` | `-[WineContentView viewWillDraw]` runs on the main thread and calls `macdrv_update_opengl_context()`, which calls `OnMainThread()` without asking which thread it is on. That queues a request only the main thread serves and waits for it. | On the main thread the wait could only end in a hang, so the shortcut replaces no working behaviour, and no other thread takes it. | OpenGL and Direct3D 9 programs that open, resize and move windows while they draw. |
 | `0462` | `iohid_bus_wait()` held `iohid_cs` during a run loop call that returns after a HID event or 10 seconds; `iohid_device_stop()`, called on another thread when a device is removed, takes the same lock. | The lock only protects the device list and is now held wherever the list is used. A real pad is needed to show the fault. | A pad that SDL does not drive: removed while idle and in use, and connected again. |
 | `0463` | The device pointer from the matching callback was stored without a reference. `iohid_device_stop()` uses it after the removal callback, when the IOHID manager has released it. | One retain when the pointer is stored and one release when Wine's device is destroyed. A real pad is needed to show the fault. | As for `0462`, several times in a row. |
+
+### Notes
+
+- `0460`: the driver sets a mode only for `NtUserChangeDisplaySettings()`, and nothing in Wine calls that on the main thread of macOS. That thread is a system thread without a TEB: it owns no window and runs no Windows code, and the call faults in win32u when a test makes it there. The mode is restored after a program ends by a thread of explorer. The check for the main thread is therefore a safeguard, not the fix of a fault that was seen.
+- `0464`: every access to the vibration state of XInput already holds `xinput_cs`; nothing had to be added.
+- `0466` is an answer for compatibility, not the charge of the pad: every connected pad is wired and full, also a wireless one. `XINPUT_BATTERY_INFORMATION` also has `BATTERY_TYPE_UNKNOWN`. Which of the two suits programs better is to be compared with a real wireless pad.
 
 ### Validation
 
