@@ -237,6 +237,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0449` (`cx27-arm64`) | `GetMenuItemRect()` and `MenuItemFromPoint()` on a menu bar with owner-drawn items that had changed failed an assertion. | Menu bars whose layout is out of date. The layout is computed as before, but before the menu is locked. |
 | `0450` (`cx27-arm64`) | Without it, `0451` would keep keys from the input method in programs that create their own input context. | The initial open status, and only while the layout belongs to an input method. |
 | `0454` (`cx27-arm64`) | With an input method selected, key presses that it took without using them were lost to the program. Windows delivers them. | Keys outside of a composition that enter no text. A key that composes, enters text or is a command of the input method is handled as before. |
+| `0455` (`cx27-arm64`) | The first notice of the input source cancelled the mouse capture or menu of the program although nothing had changed. | Notices whose layout data, keyboard type, layout and open status all equal what the thread has. |
 | `0479` (`cx27-arm64`) | A menu, accelerator table or other user object created while another thread destroyed a window could be invalid from the start. | The table entry of a destroyed window is left alone when another object already uses it. |
 
 ## The cx27-arm64 branch

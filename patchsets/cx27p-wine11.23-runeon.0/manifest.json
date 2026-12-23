@@ -3399,6 +3399,23 @@
     },
     {
       "order": 128,
+      "path": "patches/runeon/0455-winemac-unchanged-keyboard-layout.patch",
+      "sha256": "c12b192ff92271720609879ec0681a49ddd6e3837b289f61d3ab32102a26110b",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "winemac.drv (macdrv_keyboard_changed()): a notice of a keyboard change that changes nothing for the thread is ignored, so that no WM_CANCELMODE is sent. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-start, c4b-sources). x86_64 and i686 programs on arm64 and x86_64 builds, with a helper library in their own processes that plays the part of macOS: the first notice of the input source that is in use anyway sent one WM_CANCELMODE and took the mouse capture away before; none after, and the capture stays. A real change of the source is still reported.",
+      "verification": [
+        {
+          "path": "dlls/winemac.drv/keyboard.c",
+          "contains": "thread_data->active_keyboard_layout == hkl && thread_data->ime_open == ime_open)",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 129,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",
