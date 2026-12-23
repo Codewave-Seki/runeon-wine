@@ -2841,6 +2841,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 106,
+      "path": "patches/upstream/0428-wine-12.0-rc3-msvcrt-target-except.patch",
+      "sha256": "d51711413a551d3e8d46d122f975091a57e0ae9b5544c3f474a5cb086e9c04af",
+      "kind": "upstream-backport",
+      "status": "active",
+      "risk": "medium",
+      "firstWineRelease": "wine-12.0-rc3",
+      "upstreamCommits": [
+        "91c8ca4b612e0596cbde52c0034a9bf2fde23a87"
+      ],
+      "adaptation": "None; upstream's test hunk is left out.",
+      "summary": "msvcrt and the other C runtimes built from it (__C_specific_handler()): no __finally handler past the target __except record runs during an unwind. The counterpart of 0326. x86_64, ARM64 and ARM64EC; i386 has another handler.",
+      "testStrategy": "x64 programs on arm64 and x86_64 builds and ARM64 programs on arm64 call __C_specific_handler() of msvcrt, ucrtbase and msvcr120 with the scope table of upstream's test: the outer __finally ran before and does not after.",
+      "verification": [
+        {
+          "path": "dlls/msvcrt/except.c",
+          "contains": "if (dispatch->TargetPc == base + table->ScopeRecord[i].JumpTarget) break;",
+          "occurrences": 2
+        }
+      ]
     }
   ]
 }
