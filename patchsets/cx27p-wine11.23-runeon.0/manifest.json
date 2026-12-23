@@ -3471,6 +3471,34 @@
     },
     {
       "order": 131,
+      "path": "patches/runeon/0458-winemac-side-buttons.patch",
+      "sha256": "a87c5a2bcf3154200ccedf209be77b4267b2343a7f1d66a7eaa3846b6a09d773",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "a5e058e738d3e6ffc752cff3a6fc0e0a483edafb",
+        "author": "Avery Felts",
+        "note": "With c4fa57708a6827ace29c699c048702e8c8e93dd8. Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "winemac.drv (handleMouseButton:): the release of a side button is no longer lost while another one is held, and buttons past X2 are not sent on. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-buttons). x86_64 and i686 programs on arm64 and x86_64 builds, with a helper library in their own processes that plays the part of macOS: two side buttons held together: one WM_XBUTTONUP before, both after. A sixth button and up gave WM_XBUTTONDOWN with button 16 before and nothing after. Not covered: a real mouse.",
+      "verification": [
+        {
+          "path": "dlls/winemac.drv/cocoa_app.m",
+          "contains": "unmatchedMouseDowns |= buttonMask;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winemac.drv/cocoa_app.m",
+          "contains": "if (buttonNumber > 4)",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 132,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",

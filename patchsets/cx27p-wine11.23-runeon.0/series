@@ -128,4 +128,5 @@ patches/runeon/0454-winemac-keys-without-ime-effect.patch
 patches/runeon/0455-winemac-unchanged-keyboard-layout.patch
 patches/runeon/0456-winemac-input-source-changes.patch
 patches/runeon/0457-winemac-release-stale-keys.patch
+patches/runeon/0458-winemac-side-buttons.patch
 patches/runeon/0479-win32u-reused-window-handle.patch
