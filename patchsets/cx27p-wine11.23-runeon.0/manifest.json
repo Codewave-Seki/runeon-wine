@@ -3333,6 +3333,28 @@
     },
     {
       "order": 125,
+      "path": "patches/upstream/0452-wine-12.0-rc2-winemac-layout-selection.patch",
+      "sha256": "dd7f8540d11f2d3b3ea5f7c6e544b0f52e68dad52e0c72de2d46b4528ba7af58",
+      "kind": "upstream-backport",
+      "status": "active",
+      "risk": "low",
+      "firstWineRelease": "wine-12.0-rc2",
+      "upstreamCommits": [
+        "d5fc2b8f6306fa5f82a9c4a1f1c77255e3defd3a"
+      ],
+      "adaptation": "None.",
+      "summary": "winemac.drv (macdrv_ActivateKeyboardLayout()): selects the macOS input source of the requested layout instead of the first one of the list. No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-sources). x86_64 and i686 programs on arm64 and x86_64 builds, with a helper library in their own processes that plays the part of macOS: activating each of three layouts selected the same source three times before and its own source each time after.",
+      "verification": [
+        {
+          "path": "dlls/winemac.drv/keyboard.c",
+          "contains": "if (HIWORD(hkl) == (layout->layout_id ? layout->layout_id : layout->lang))",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 126,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",
