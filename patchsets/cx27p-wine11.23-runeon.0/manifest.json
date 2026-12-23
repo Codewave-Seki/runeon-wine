@@ -3499,6 +3499,29 @@
     },
     {
       "order": 132,
+      "path": "patches/runeon/0459-winemac-main-thread-requests.patch",
+      "sha256": "588799d55f9e8fc6f1917a998d33e71a7aca609571123d80afd09b33a32a3225",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "01af17e19feac17a79be125946b4c5062f049221",
+        "author": "Avery Felts",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "winemac.drv (OnMainThread()): a request made on the main thread runs at once instead of waiting for the main thread. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Not tested automatically. The hang was not reproduced: macdrv_update_opengl_context() calls OnMainThread() without the check its neighbours have, and -[WineContentView viewWillDraw] calls it on the main thread. The c4b cases, run by the maintainer on both builds, pass with it.",
+      "verification": [
+        {
+          "path": "dlls/winemac.drv/cocoa_event.m",
+          "contains": "if ([NSThread isMainThread])",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 133,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",

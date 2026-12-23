@@ -1,0 +1,32 @@
+From: Avery Felts <averyfelts@aol.com>
+Subject: [PATCH] winemac.drv: Run OnMainThread() blocks directly on the main thread.
+
+-[WineContentView viewWillDraw] runs on the main thread inside a Core
+Animation flush and can reach OnMainThread() through
+macdrv_update_opengl_context(); the main thread then waited for a request
+only it could service. Fixes OpenGL and d3d9 (wined3d) hangs.
+
+Source: MetalSharp/MetalSharp-Wine commit
+01af17e19feac17a79be125946b4c5062f049221. LGPL-2.1-or-later, as Wine.
+Code unchanged. The hang was not reproduced here; the unguarded call is
+in the source of the base.
+
+diff --git a/dlls/winemac.drv/cocoa_event.m b/dlls/winemac.drv/cocoa_event.m
+index 266655f..9d47e2a 100644
+--- a/dlls/winemac.drv/cocoa_event.m
++++ b/dlls/winemac.drv/cocoa_event.m
+@@ -446,6 +446,14 @@ void OnMainThread(dispatch_block_t block)
+     dispatch_semaphore_t semaphore = NULL;
+     __block BOOL finished;
+ 
++    /* Already on the main thread (e.g. -[WineContentView viewWillDraw] updating a GL
++     * context): the request queue is serviced by this thread, so waiting would deadlock. */
++    if ([NSThread isMainThread])
++    {
++        block();
++        return;
++    }
++
+     if (!queue)
+     {
+         semaphore = dispatch_semaphore_create(0);

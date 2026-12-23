@@ -241,6 +241,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0456` (`cx27-arm64`) | Switching the input source while a program ran had no effect on it. | One more notification of macOS. The program gets the same messages as for a switch that was noticed before. |
 | `0457` (`cx27-arm64`) | Keys released while another application had the keyboard stayed down for Windows, most often Command as Alt. | Only when a window gets the keyboard, and only keys that macOS reports as up. |
 | `0458` (`cx27-arm64`) | A side button stayed down after another one was clicked while it was held. | Buttons past the right one. Buttons past the fifth are dropped, as on Windows without a vendor driver. |
+| `0459` (`cx27-arm64`) | Such a request could only end in a hang. | Calls on the main thread itself; no other thread takes this path. |
 | `0479` (`cx27-arm64`) | A menu, accelerator table or other user object created while another thread destroyed a window could be invalid from the start. | The table entry of a destroyed window is left alone when another object already uses it. |
 
 ## The cx27-arm64 branch
