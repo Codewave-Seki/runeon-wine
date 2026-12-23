@@ -14,10 +14,10 @@ Source: MetalSharp/MetalSharp-Wine commit
 Code unchanged.
 
 diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
-index 5d1df41..88daeec 100644
+index 52e7702..391ad71 100644
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
-@@ -2989,10 +2989,18 @@ void macdrv_beep(void)
+@@ -3017,10 +3017,18 @@ void macdrv_beep(void)
  int macdrv_set_display_mode(CGDirectDisplayID displayID, CGDisplayModeRef display_mode)
  {
      __block int ret;

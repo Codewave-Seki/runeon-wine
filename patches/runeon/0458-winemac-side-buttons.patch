@@ -17,7 +17,7 @@ c4fa57708a6827ace29c699c048702e8c8e93dd8. LGPL-2.1-or-later, as Wine.
 Two commits in one patch, code unchanged.
 
 diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
-index 5042f2e..5d1df41 100644
+index 989ae95..52e7702 100644
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
 @@ -1855,6 +1855,12 @@ - (void) handleMouseButton:(NSEvent*)theEvent

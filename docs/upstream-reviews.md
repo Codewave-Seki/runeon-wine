@@ -2477,7 +2477,7 @@ The Mac driver, imm32, win32u's cursor clipping, winebus.sys, xinput and Windows
 |---|---|
 | WineHQ `92fa9c735c` Return FALSE in ImeProcessKey for closed IME contexts | Taken as `0451`. Alone it would end composing in programs that create their own input context, so `0450` opens those first. |
 | WineHQ `d5fc2b8f63` layout selection, `8233e7e4bd` cursor names | Taken as `0452` and `0453`. The second only concerns the `Cursors` key; the other Mac Driver options are read elsewhere. |
-| MetalSharp `fdbf814e13` Command stays down | Taken as `0457`, extended to all keys. It covers what Recall's key release patches do, so those are not taken as well. |
+| MetalSharp `fdbf814e13` Command stays down | Taken as `0457`, extended to keys other than modifiers when the application becomes active. It covers what Recall's key release patches do, so those are not taken as well. |
 | MetalSharp `a5e058e738` with `c4fa57708a`, `4583303d94`, `278fff40e1`, `a09ae405fc`, `2fc555b4e8`, `647d63949b` | Taken unchanged as `0458`, `0460`, `0464` to `0467`. |
 | MetalSharp `01af17e19f`, `3ef19664de`; athei/wine `88d0d6830e` | Taken unchanged as `0459`, `0462` and `0463`, by source only. |
 | athei/wine `96bf4590e8` | Taken unchanged as `0461`. `0460` and `0461` are needed together. |
@@ -2493,4 +2493,5 @@ The Mac driver, imm32, win32u's cursor clipping, winebus.sys, xinput and Windows
 - Each patch header or manifest entry gives the result before and after. The programs ran as x86_64 and i686 on arm64 and x86_64 builds. A helper library in the test's own processes played the part of macOS: key and button events, the selected input source, a virtual SDL pad.
 - Every patch builds on its own on top of those before it.
 - The windows of `0383` were looked at on the screen for the first time: the transparent part, the control window and the state after the frame is reset are as intended on both builds.
+- `0454` with an input method played by the helper library: keys that start, continue, commit or cancel a composition reach the program no more often than without the patch.
 - Not covered: composing text and switching the input source by hand, Command-Tab with real focus, a real mouse, a real pad and its removal.

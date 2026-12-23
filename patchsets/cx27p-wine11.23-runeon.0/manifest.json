@@ -3439,7 +3439,7 @@
     {
       "order": 130,
       "path": "patches/runeon/0457-winemac-release-stale-keys.patch",
-      "sha256": "b497d04e53f6a5fa463b33e90f7db4d692babd70ed1121d9b9d3e5075be35c1b",
+      "sha256": "6d11c3d2e04dae5100b05db66aae398447a6c52802dbd8e8d53d0af356277c1a",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
@@ -3447,10 +3447,10 @@
         "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
         "commit": "fdbf814e136b828cbfc63405d241e6046c5f6d48",
         "author": "Avery Felts",
-        "note": "Extended to all keys; the synthetic event has a time and a keyboard type. LGPL-2.1-or-later."
+        "note": "Extended to other keys when the application becomes active; the synthetic events have a time and a keyboard type. LGPL-2.1-or-later."
       },
-      "summary": "winemac.drv: when a window becomes key, keys and modifiers that Windows holds down but that are up on the keyboard are released. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
-      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-keys). x86_64 and i686 programs on arm64 and x86_64 builds, with a helper library in their own processes that plays the part of macOS: Command and W that go up while another application has the keyboard, and Alt left down by a program that is gone, stayed down before and are up after the next focus. W and Shift still held stay down.",
+      "summary": "winemac.drv: modifiers that Windows holds down but that are up on the keyboard are released when a window becomes key, other keys when the application becomes active. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-keys). x86_64 and i686 programs on arm64 and x86_64 builds, with a helper library in their own processes that plays the part of macOS: Command and W that go up while another application has the keyboard, and Alt left down by a program that is gone, stayed down before and are up after the next focus. W and Shift still held stay down, and W also when only the window changes and macOS reports the key as up.",
       "verification": [
         {
           "path": "dlls/winemac.drv/keyboard.c",
@@ -3458,8 +3458,8 @@
           "occurrences": 1
         },
         {
-          "path": "dlls/winemac.drv/cocoa_window.m",
-          "contains": "!CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, key))",
+          "path": "dlls/winemac.drv/cocoa_app.m",
+          "contains": "- (void) releaseStaleKeys",
           "occurrences": 1
         },
         {
@@ -3472,7 +3472,7 @@
     {
       "order": 131,
       "path": "patches/runeon/0458-winemac-side-buttons.patch",
-      "sha256": "a87c5a2bcf3154200ccedf209be77b4267b2343a7f1d66a7eaa3846b6a09d773",
+      "sha256": "4e6be3d5d5a9b08177668ec9ba8adc3552554b727c34e20fed6344d714f735e7",
       "kind": "runeon-product",
       "status": "active",
       "risk": "low",
@@ -3523,7 +3523,7 @@
     {
       "order": 133,
       "path": "patches/runeon/0460-winemac-display-mode-queries.patch",
-      "sha256": "521e4bfd62bc673619cf0e78ace3d34427ab83dce35647514132dfbc7112a506",
+      "sha256": "6064532e5212b43b1ba8f0196dce4b49cac585f342f8ecdbab8cc07f586d908a",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
