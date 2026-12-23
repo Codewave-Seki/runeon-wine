@@ -2464,3 +2464,33 @@ athei/wine (branch `arm64-patched` at `e863504fbd`, a macOS port on wine-12.0-rc
 - Cost of `0440`: making 16 pages copy-on-write for the first time takes about 1 µs more, and one page that is changed, written and changed back 4 to 7 µs more. Pages that are copy-on-write already cost the same.
 - Seen on the way and not changed: `NtWriteVirtualMemory()` into a read-only view, without a protection change before it, still writes to the file when the file is open for writing. In an ARM64 program, running a page while another thread changes its protection can raise an access violation, with and without `0440`.
 - Not covered: applications that hit these defects.
+
+<a id="input-2026-12-cx27p"></a>
+
+## Input, window and gamepad fixes of December 2026 for the CrossOver Preview base
+
+The Mac driver, imm32, win32u's cursor clipping, winebus.sys, xinput and Windows.Gaming.Input of `cx27p-wine11.23-runeon.0` were compared with WineHQ up to master at `8233e7e4bd` (after wine-12.0-rc3), MetalSharp/MetalSharp-Wine, athei/wine, MathiasKowoll/MacGameFix and AsherJN/recall. A fix was taken if a program of our own showed the defect on this base or, for three patches named below, if the source leaves no doubt.
+
+### Decisions
+
+| Source | Decision |
+|---|---|
+| WineHQ `92fa9c735c` Return FALSE in ImeProcessKey for closed IME contexts | Taken as `0451`. Alone it would end composing in programs that create their own input context, so `0450` opens those first. |
+| WineHQ `d5fc2b8f63` layout selection, `8233e7e4bd` cursor names | Taken as `0452` and `0453`. The second only concerns the `Cursors` key; the other Mac Driver options are read elsewhere. |
+| MetalSharp `fdbf814e13` Command stays down | Taken as `0457`, extended to all keys. It covers what Recall's key release patches do, so those are not taken as well. |
+| MetalSharp `a5e058e738` with `c4fa57708a`, `4583303d94`, `278fff40e1`, `a09ae405fc`, `2fc555b4e8`, `647d63949b` | Taken unchanged as `0458`, `0460`, `0464` to `0467`. |
+| MetalSharp `01af17e19f`, `3ef19664de`; athei/wine `88d0d6830e` | Taken unchanged as `0459`, `0462` and `0463`, by source only. |
+| athei/wine `96bf4590e8` | Taken unchanged as `0461`. `0460` and `0461` are needed together. |
+| Own | `0450`; `0454`, keys an input method takes without effect; `0455`, `WM_CANCELMODE` without a change; `0456`, changes of the input source while a program runs. |
+| MetalSharp `c1e20bd530` | Not applicable: this base does not set the presentation options. |
+| MetalSharp `f8cbbb7b09` windows above a full screen window, `9a1cc5bae6` bring Wine to the front | Not taken. Both change which window is in front for every program and need evidence from real use. |
+| MetalSharp `04997ebede` display metrics in every process, `3aa37cf6dd` inverting cursors | Not taken. The first needs Retina mode and a mode change by another process; the second changes how cursors look. |
+| Default display modes, notch area, refresh rate, scroll momentum, system shortcuts | Not taken. Policies that change the default for every program. |
+| DualSense and DualShock 4 features, tablets, 3D mice, force feedback wheels | Not taken. New features, not fixes. |
+
+### Validation
+
+- Each patch header or manifest entry gives the result before and after. The programs ran as x86_64 and i686 on arm64 and x86_64 builds. A helper library in the test's own processes played the part of macOS: key and button events, the selected input source, a virtual SDL pad.
+- Every patch builds on its own on top of those before it.
+- The windows of `0383` were looked at on the screen for the first time: the transparent part, the control window and the state after the frame is reset are as intended on both builds.
+- Not covered: composing text and switching the input source by hand, Command-Tab with real focus, a real mouse, a real pad and its removal.
