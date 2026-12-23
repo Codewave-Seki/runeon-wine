@@ -95,3 +95,4 @@ patches/runeon/0409-ntdll-report-host-mappings-as-allocated.patch
 patches/runeon/0410-ntdll-mirror-last-error-to-gs.patch
 patches/runeon/0407-metal-shader-cache-expand.patch
 patches/runeon/0413-metal-shader-cache-own-directory.patch
+patches/runeon/0420-ffmpeg-arm64ec-swscale-registers.patch

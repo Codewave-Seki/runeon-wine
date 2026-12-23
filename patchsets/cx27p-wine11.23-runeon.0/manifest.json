@@ -2634,6 +2634,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 98,
+      "path": "patches/runeon/0420-ffmpeg-arm64ec-swscale-registers.patch",
+      "sha256": "7179f590a07da41a8e3143d03726b4d7b20ce8ceacd95d8396a99de5e7c5003b",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "20a19fc7d2e7839e9d4fb9d74aba9e285969bb0a",
+        "author": "Avery Felts",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "libs/ffmpeg, ARM64EC objects only: the YUV to RGB conversion and the horizontal scaler for 16-bit components no longer reuse a register that is still needed. No opt-in, see MAINTENANCE.md. Neither the aarch64 nor the x86_64 objects change. After applying it, rebuild the modules that link FFmpeg.",
+      "testStrategy": "An x64 program on the arm64 build converts a flat NV12 frame with the video processor transform: 1024 of 4096 pixels had a wrong colour before, none after; ARM64 programs and the x86_64 build were right before and after. The two sources of the six 16-bit horizontal scalers, assembled for the host and compared on 1200 random lines: the ARM64EC one crashed before and gives the results of the aarch64 one after. The scaler was not reached through a Windows program.",
+      "verification": [
+        {
+          "path": "libs/ffmpeg/libswscale/arm64ec/yuv2rgb_neon.S",
+          "contains": "# B first: the other results may go to v10 and v11",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
