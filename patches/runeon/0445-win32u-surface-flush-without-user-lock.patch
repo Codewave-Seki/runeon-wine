@@ -12,20 +12,41 @@ reference to the surface.
 
 Source: athei/wine commit
 138047e20ff14f82d2a9c1e183ae2d4b2fdb6bc8. LGPL-2.1-or-later, as Wine.
-Adapted: only this part of the commit. The change to free_window_handle(), the
-glyph metrics, the painting changes and the EGL part are left out.
+Adapted: only this part of the commit; its change to free_window_handle() is
+0479, the glyph metrics, the painting changes and the EGL part are left out.
+Two additions, for what the user lock also prevented. A lock of its own keeps
+two threads that move windows on one surface from storing an older region
+last, and the surface is flushed once, after that lock is released. And
+winemac.drv updates the Cocoa window with the lock of the window data held,
+and only if the window still has it: another thread may destroy it during the
+flush.
 
+diff --git a/dlls/win32u/dce.c b/dlls/win32u/dce.c
+index 03f56f4..34f2abb 100644
+--- a/dlls/win32u/dce.c
++++ b/dlls/win32u/dce.c
+@@ -733,8 +733,6 @@ void window_surface_set_shape( struct window_surface *surface, HRGN shape_region
+     }
+ 
+     window_surface_unlock( surface );
+-
+-    window_surface_flush( surface );
+ }
+ 
+ 
 diff --git a/dlls/win32u/window.c b/dlls/win32u/window.c
-index fa778ae..441088d 100644
+index fa778ae..4ef0b29 100644
 --- a/dlls/win32u/window.c
 +++ b/dlls/win32u/window.c
-@@ -2139,35 +2139,46 @@ static NTSTATUS get_window_region( HWND hwnd, BOOL surface, HRGN *region, RECT *
+@@ -2138,36 +2138,50 @@ static NTSTATUS get_window_region( HWND hwnd, BOOL surface, HRGN *region, RECT *
+  */
  static void update_surface_region( HWND hwnd )
  {
++    /* two threads that move windows on the same surface must not store an older region last */
++    static pthread_mutex_t region_lock = PTHREAD_MUTEX_INITIALIZER;
      WND *win = get_win_ptr( hwnd );
 +    struct window_surface *surface;
      HRGN region, shape = 0;
-+    DWORD ex_style;
      RECT visible;
  
      if (!win || win == WND_DESKTOP || win == WND_OTHER_PROCESS) return;
@@ -38,16 +59,16 @@ index fa778ae..441088d 100644
 +    /* Don't hold the user lock while the surface is flushed: the driver's
 +     * flush may take a lock that the driver holds while it calls win32u. */
 +    window_surface_add_ref( surface );
-+    ex_style = win->dwExStyle;
 +    release_win_ptr( win );
  
++    pthread_mutex_lock( &region_lock );
      if (get_window_region( hwnd, FALSE, &shape, &visible )) goto done;
      if (shape)
      {
          region = NtGdiCreateRectRgn( 0, 0, visible.right - visible.left, visible.bottom - visible.top );
          NtGdiCombineRgn( shape, shape, region, RGN_AND );
 -        if (win->dwExStyle & WS_EX_LAYOUTRTL) NtUserMirrorRgn( hwnd, shape );
-+        if (ex_style & WS_EX_LAYOUTRTL) NtUserMirrorRgn( hwnd, shape );
++        if (get_window_long( hwnd, GWL_EXSTYLE ) & WS_EX_LAYOUTRTL) NtUserMirrorRgn( hwnd, shape );
          NtGdiDeleteObjectApp( region );
      }
 -    window_surface_set_shape( win->surface, shape );
@@ -66,13 +87,15 @@ index fa778ae..441088d 100644
      }
  
  done:
++    pthread_mutex_unlock( &region_lock );
      if (shape) NtGdiDeleteObjectApp( shape );
 -    release_win_ptr( win );
++    window_surface_flush( surface );
 +    window_surface_release( surface );
  }
  
  
-@@ -2457,7 +2468,6 @@ static BOOL apply_window_pos( HWND hwnd, HWND insert_after, UINT swp_flags, stru
+@@ -2457,7 +2471,6 @@ static BOOL apply_window_pos( HWND hwnd, HWND insert_after, UINT swp_flags, stru
  
      if (ret)
      {
@@ -80,7 +103,7 @@ index fa778ae..441088d 100644
          if (((swp_flags & SWP_AGG_NOPOSCHANGE) != SWP_AGG_NOPOSCHANGE) ||
              (swp_flags & (SWP_HIDEWINDOW | SWP_SHOWWINDOW | SWP_STATECHANGED | SWP_FRAMECHANGED)))
              invalidate_dce( win, &old_rects.window );
-@@ -2492,6 +2502,7 @@ static BOOL apply_window_pos( HWND hwnd, HWND insert_after, UINT swp_flags, stru
+@@ -2492,6 +2505,7 @@ static BOOL apply_window_pos( HWND hwnd, HWND insert_after, UINT swp_flags, stru
  
      if (ret)
      {
@@ -88,3 +111,29 @@ index fa778ae..441088d 100644
          TRACE( "win %p surface %p -> %p\n", hwnd, old_surface, new_surface );
          register_window_surface( old_surface, new_surface );
          if (old_surface)
+diff --git a/dlls/winemac.drv/surface.c b/dlls/winemac.drv/surface.c
+index 41e98c3..f82ca5c 100644
+--- a/dlls/winemac.drv/surface.c
++++ b/dlls/winemac.drv/surface.c
+@@ -177,15 +177,18 @@ static BOOL macdrv_surface_flush(struct window_surface *window_surface, const RE
+ 
+     surface->back_buffer = surface->front_buffer;
+     surface->front_buffer = io_surface;
+-    macdrv_window_set_io_surface(surface->window, io_surface, cgrect_from_rect(*rect), cgrect_from_rect(*dirty));
+-
+-    if (shape_changed) macdrv_window_shape_changed(surface->window, !!shape_bits);
+ 
+     /* The window may have been previously drawn with client_surface, for example, when the window
+      * had been a target for a D3D swapchain. Hide the client_view so that it doesn't occlude the
+      * content in the window_surface */
+     if ((data = get_win_data(window_surface->hwnd)))
+     {
++        /* another thread may destroy the window during the flush, and the Cocoa window goes with its data */
++        if (data->cocoa_window == surface->window)
++        {
++            macdrv_window_set_io_surface(surface->window, io_surface, cgrect_from_rect(*rect), cgrect_from_rect(*dirty));
++            if (shape_changed) macdrv_window_shape_changed(surface->window, !!shape_bits);
++        }
+         if (data->client_view)
+         {
+             macdrv_set_view_hidden(data->client_view, TRUE);

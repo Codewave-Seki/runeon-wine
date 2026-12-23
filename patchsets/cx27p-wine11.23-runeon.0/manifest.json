@@ -3165,7 +3165,7 @@
     {
       "order": 118,
       "path": "patches/runeon/0445-win32u-surface-flush-without-user-lock.patch",
-      "sha256": "0677b7f7bafd8175455701c4755feabdd360745a4384144faf1e348ac7d42d11",
+      "sha256": "ef44c9cbb43c9b97d8e11b130a82008d3fd471d18d7335a32807e0efb1b52d94",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
@@ -3175,8 +3175,8 @@
         "author": "Alexander Theißen",
         "note": "One part of the commit, see the patch header. LGPL-2.1-or-later."
       },
-      "summary": "win32u (update_surface_region(), apply_window_pos()): the shape and clip region of a window surface are updated without the user lock. No opt-in, see MAINTENANCE.md. No architecture-specific code. No structure, export, unix-call or protocol change.",
-      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-styledead, c4a-topexit). x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64, there also as a child of another program: one thread moves and shapes a window while another changes the style of a second one: both were stuck within seconds before in every run, and after the threads make thousands of turns until the program ends.",
+      "summary": "win32u (update_surface_region(), apply_window_pos(), window_surface_set_shape()): the shape and clip region of a window surface are updated without the user lock, by one thread at a time. winemac.drv (macdrv_surface_flush()): the Cocoa window is updated only while the window has it. No opt-in, see MAINTENANCE.md. No architecture-specific code. No structure, export, unix-call or protocol change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-styledead, c4a-topexit). x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64, there also as a child of another program. One thread moves and shapes a window while another changes the style of a second one: both were stuck within seconds before in every run, and after the threads make thousands of turns until the program ends. Threads that end while other threads move children of their windows: with the source's version five of eight x86_64 runs crashed in objc_retain() and four of eight arm64 runs hung, none of sixteen with this one. The order of two updates of one surface was only seen to matter with a delay of up to 3 ms put between reading and storing the region: the source's version then kept an older shape in about one of eight rounds, this one in none; without the delay neither did, and no case repeats this.",
       "verification": [
         {
           "path": "dlls/win32u/window.c",
@@ -3185,7 +3185,12 @@
         },
         {
           "path": "dlls/win32u/window.c",
-          "contains": "if (ex_style & WS_EX_LAYOUTRTL) NtUserMirrorRgn( hwnd, shape );",
+          "contains": "pthread_mutex_lock( &region_lock );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winemac.drv/surface.c",
+          "contains": "if (data->cocoa_window == surface->window)",
           "occurrences": 1
         }
       ]
