@@ -2438,3 +2438,29 @@ WineHQ after wine-11.23 up to master at `8233e7e4bd` (after wine-12.0-rc3), Meta
 - Wine's own winhttp tests and the files of the kernelbase, kernel32, ntdll, msvcrt, ucrtbase, msvcr120, ws2_32 and gdi32 tests that use the changed code (29 in all), as x86_64 and i386 programs on both builds, before and after: no new failure. Tests whose result varies from run to run, on the old builds too, were compared or repeated by failing line: out-of-band data in `afd.c` and `sock.c`, `test_shutdown()`, `test_connect_udp()`, and address space totals in `info.c`. Every test of `sock.c` ran in a process of its own, because four of them hang on macOS with and without the patches. Another one, `test_WSASendMsg()`, hung only before `0432`, and `test_completion_port()` failed only before it.
 - Not covered: applications that hit these defects; the memory order of `0426` on a running system; a full disk with `0431`; the scaler of `0420` through a Windows program.
 - Seen on the way and not changed: `UpdateSubresource()` on part of a staging texture has no effect in wined3d, before and after `0426`. An i686 process on arm64 often does not end when one of its threads ends at the same moment, with and without these patches.
+
+<a id="fixes-2026-12-b-cx27p"></a>
+
+## Fixes from athei/wine and Recall for the CrossOver Preview base
+
+athei/wine (branch `arm64-patched` at `e863504fbd`, a macOS port on wine-12.0-rc3) and AsherJN/recall (`04f82cf`, whose Wine 12 port is the same work with changes of its own) were searched for defects that `cx27p-wine11.23-runeon.0` still has. A fix was taken only after a program of our own showed the defect on this base. None of the sources changed the same code again up to these commits.
+
+### Decisions
+
+| Source | Decision |
+|---|---|
+| athei/wine `7f3c148691` Keep writes to copy-on-write pages of read-only views private on macOS | Taken as `0440`, adapted: the pages are not writable before their new protection is recorded. |
+| athei/wine `55f9495b37`, `39d4be1d51`, `46c1683d1b`, `0e1c8511a4`, `d501ed928f`, `3d918cfa7c` | Taken unchanged as `0441`, `0442`, `0443`, `0447`, `0448` and `0449`. |
+| athei/wine `138047e20f` Fix a window handle race, glyph metrics and painting problems | Only the part about the user lock, as `0445`. The handle race did not show in 200,000 windows made by eight threads; the rest changes how text and windows are drawn. |
+| athei/wine `1460327191` Connect in non-blocking mode in WinINet | Taken as `0446`, adapted: a timeout of 0 stays without a limit. |
+| Recall, `patches/wine12-recall.patch`: the font handle change | Taken as `0444`, with a shorter comment. |
+| athei/wine `2fcc0f9ae5`, `707110256a`, `b7002d9ccc` | Not taken. An `OVERLAPPED` at an odd address faults in ARM64 programs only; `QueueUserAPC2()` with the context flag passes no context on arm64, and its special form is not delivered on either host; a 64-bit thread started in a 32-bit process fails. All three were seen on this base, and no program that needs them is known. |
+| athei/wine `14ad3d7120`, `f32001ae1f`, `e12def48ca`, `f851c3db45`, `e863504fbd` | Not taken: the defect did not show on this base. |
+| Code signature checks, wined3d, display mode and cursor changes, thread and wait performance of athei/wine; the media, headphone and Battle.net changes of Recall | Not taken: large, stricter than the base, or in need of an application that shows the effect. |
+
+### Validation
+
+- The programs ran as x64 and i686 on arm64 and x86_64 builds and as ARM64 on arm64, there both started from the host and as a child of another Windows program, before and after; the result of each is in the manifest entry.
+- Cost of `0440`: making 16 pages copy-on-write for the first time takes about 1 µs more, and one page that is changed, written and changed back 4 to 7 µs more. Pages that are copy-on-write already cost the same.
+- Seen on the way and not changed: `NtWriteVirtualMemory()` into a read-only view, without a protection change before it, still writes to the file when the file is open for writing. In an ARM64 program, running a page while another thread changes its protection can raise an access violation, with and without `0440`.
+- Not covered: applications that hit these defects.
