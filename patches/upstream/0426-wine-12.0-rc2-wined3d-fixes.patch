@@ -1,0 +1,91 @@
+From: Elizabeth Figura <zfigura@codeweavers.com>
+Subject: [PATCH] wined3d: Four fixes from wine-12.0-rc1 and rc2.
+
+Backport of four WineHQ commits, unchanged. No later commit up to
+8233e7e4bd names any of them.
+
+182f51d95755 (wine-12.0-rc2, Stefan Dösinger, bug 60926): the Vulkan
+renderer freed a render target view of a back buffer once per image of
+the swapchain, which corrupted the heap.
+
+aad77110c0ba (wine-12.0-rc1, Elizabeth Figura, bug 60880): the check for
+an update of a part of a texture was inverted, so the rest of the texture
+was lost if its current content was not on the GPU yet.
+
+7c1a2f86e0ae and 929cac9527a5 (wine-12.0-rc1, Elizabeth Figura): read the
+head and the tail of the command queue with acquire semantics. Both are
+written with release semantics; without the acquire an ARM64 processor
+may read a packet, or reuse its space, too early. x86_64 code has this
+order anyway.
+
+diff --git a/dlls/wined3d/adapter_vk.c b/dlls/wined3d/adapter_vk.c
+index d84378b..18147ad 100644
+--- a/dlls/wined3d/adapter_vk.c
++++ b/dlls/wined3d/adapter_vk.c
+@@ -1536,7 +1536,7 @@ static void adapter_vk_destroy_rendertarget_view(struct wined3d_rendertarget_vie
+     for (i = view_vk->view_count - 1; i; --i)
+     {
+         wined3d_view_vk_destroy(resource->device, NULL, &view_vk->vk_image_view[i],
+-                NULL, NULL, NULL, &view_vk->command_buffer_id, view_vk);
++                NULL, NULL, NULL, &view_vk->command_buffer_id, NULL);
+     }
+     wined3d_view_vk_destroy(resource->device, NULL, &view_vk->vk_image_view[0],
+             NULL, NULL, NULL, &view_vk->command_buffer_id, view_vk);
+diff --git a/dlls/wined3d/cs.c b/dlls/wined3d/cs.c
+index e395024..fea45b6 100644
+--- a/dlls/wined3d/cs.c
++++ b/dlls/wined3d/cs.c
+@@ -3388,7 +3388,8 @@ static const struct wined3d_device_context_ops wined3d_cs_st_ops =
+ static BOOL wined3d_cs_queue_is_empty(const struct wined3d_cs *cs, const struct wined3d_cs_queue *queue)
+ {
+     wined3d_from_cs(cs);
+-    return *(volatile ULONG *)&queue->head == queue->tail;
++    /* See the WriteRelease() in wined3d_cs_queue_submit(). */
++    return ReadAcquire((LONG *)&queue->head) == queue->tail;
+ }
+ 
+ static void wined3d_cs_queue_submit(struct wined3d_cs_queue *queue, struct wined3d_cs *cs)
+@@ -3399,6 +3400,9 @@ static void wined3d_cs_queue_submit(struct wined3d_cs_queue *queue, struct wined
+     packet = (struct wined3d_cs_packet *)&queue->data[queue->head & WINED3D_CS_QUEUE_MASK];
+     TRACE("Queuing %s.\n", debug_cs_packet(packet));
+     packet_size = FIELD_OFFSET(struct wined3d_cs_packet, data[packet->size]);
++    /* We need the packet contents to be visible if the head has been changed,
++     * so this store needs release semantics, paired with the acquire in
++     * wined3d_cs_queue_is_empty(). */
+     WriteRelease((LONG *)&queue->head, queue->head + packet_size);
+ 
+     if (InterlockedCompareExchange(&cs->waiting_for_event, FALSE, TRUE))
+@@ -3456,7 +3460,8 @@ static void *wined3d_cs_queue_require_space(struct wined3d_cs_queue *queue, size
+ 
+     for (;;)
+     {
+-        ULONG tail = (*(volatile ULONG *)&queue->tail) & WINED3D_CS_QUEUE_MASK;
++        /* See the WriteRelease in wined3d_cs_execute_next(). */
++        ULONG tail = ReadAcquire((LONG *)&queue->tail) & WINED3D_CS_QUEUE_MASK;
+         ULONG new_pos;
+ 
+         /* Empty. */
+@@ -3601,6 +3606,10 @@ static inline bool wined3d_cs_execute_next(struct wined3d_cs *cs, struct wined3d
+         TRACE("%s executed.\n", debug_cs_packet(packet));
+     }
+ 
++    /* We need the read of the packet data to be complete if the tail has been
++     * changed (i.e. we will not write the tail early and allow the data to be
++     * overwritten before we read it). Therefore this write needs release
++     * semantics, paired with the acquire in wined3d_cs_queue_require_space(). */
+     WriteRelease((LONG *)&queue->tail, tail);
+     return true;
+ }
+diff --git a/dlls/wined3d/texture.c b/dlls/wined3d/texture.c
+index 4ada3c3..a87dac8 100644
+--- a/dlls/wined3d/texture.c
++++ b/dlls/wined3d/texture.c
+@@ -2114,7 +2114,7 @@ void wined3d_texture_update_sub_resource(struct wined3d_texture *texture, unsign
+         location = WINED3D_LOCATION_SYSMEM;
+ 
+     /* Only load the sub-resource for partial updates. */
+-    if (!full_box)
++    if (full_box)
+         wined3d_texture_prepare_location(texture, sub_resource_idx, context, location);
+     else
+         wined3d_texture_load_location(texture, sub_resource_idx, context, location);

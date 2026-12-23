@@ -2779,6 +2779,46 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 104,
+      "path": "patches/upstream/0426-wine-12.0-rc2-wined3d-fixes.patch",
+      "sha256": "68f0750ad9ddab74399f7ebb9f951435db039638a89d0b15bc572505064021d6",
+      "kind": "upstream-backport",
+      "status": "active",
+      "risk": "low",
+      "firstWineRelease": "wine-12.0-rc2",
+      "upstreamCommits": [
+        "182f51d95755eefcc4d2102497d0d5ceeaece0af",
+        "aad77110c0ba2ec34b220816ebde2af737278477",
+        "7c1a2f86e0ae5d72ae3caf6fec0a5a3baf36b10e",
+        "929cac9527a5b43ce666c76d3833f39fda4b58fa"
+      ],
+      "adaptation": "None.",
+      "summary": "wined3d: the Vulkan renderer frees a back buffer view once, a partial texture update keeps the rest of the texture, and both ends of the command queue are read with acquire semantics (of effect on ARM64 only). Only programs that use wined3d are affected, not those on D3DMetal or DXMT.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds and ARM64 programs on arm64, with the built-in d3d11 on the Vulkan renderer: 50 rounds of creating, clearing and releasing a view of a back buffer corrupted the heap or crashed in 9 of 18 runs on arm64 and 3 of 6 on x86_64 before, in none after. A 16x16 update of a 64x64 texture drawn with GDI lost the other 3840 pixels before and none after. The two reads of the command queue were checked in the source only: each pairs with the WriteRelease() of the other side, which the base already has.",
+      "verification": [
+        {
+          "path": "dlls/wined3d/adapter_vk.c",
+          "contains": "NULL, NULL, NULL, &view_vk->command_buffer_id, NULL);",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/wined3d/texture.c",
+          "contains": "    if (full_box)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/wined3d/cs.c",
+          "contains": "return ReadAcquire((LONG *)&queue->head) == queue->tail;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/wined3d/cs.c",
+          "contains": "ULONG tail = ReadAcquire((LONG *)&queue->tail) & WINED3D_CS_QUEUE_MASK;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
