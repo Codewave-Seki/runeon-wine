@@ -2886,6 +2886,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 108,
+      "path": "patches/runeon/0430-ntdll-lock-completion-port.patch",
+      "sha256": "215a66188b0dbfa49db9d34565cfcf068b57b934d2262cd5dc9b50075095baf6",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "1d7d69e7ef4564fb58e93c2d4db336727ff7205b",
+        "author": "Avery Felts",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "ntdll Unix side (NtLockFile()): a lock granted at once queues its packet on the completion port of the file. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (ntdll); no structure, export, unix-call or protocol change.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: LockFileEx() on a file with a completion port: no packet before, one with the right key and overlapped after. None for a lock that fails, for LockFile(), for an event with its low bit set and with FILE_SKIP_COMPLETION_PORT_ON_SUCCESS. A lock that has to wait first was not tested; its completion is not part of this patch.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/file.c",
+          "contains": "if (!ret && apc_user) add_completion( file, (ULONG_PTR)apc_user, STATUS_SUCCESS, 0, FALSE );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
