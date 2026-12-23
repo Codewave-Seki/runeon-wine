@@ -3545,6 +3545,29 @@
     },
     {
       "order": 134,
+      "path": "patches/runeon/0461-win32u-clip-from-window-thread.patch",
+      "sha256": "d427e9254089146b157be24b8c38afc7b92b65e23daa9bdb971cfc5ac25c28ff",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "96bf4590e8c4d97605ab43cc832ffb7b4ee3e350",
+        "author": "Alexander Theissen",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "win32u (server_send_hardware_message()): a mouse button press sent from another thread has the window's own thread confine the cursor to a fullscreen window. No opt-in, see MAINTENANCE.md. No architecture-specific code. No structure, export, unix-call or protocol change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-mode). x86_64 and i686 programs on arm64 and x86_64 builds, with a helper library in their own processes that plays the part of macOS: a click that arrives while the display mode changes hung the program with 0460 alone; with both, ChangeDisplaySettings() returns and the click arrives.",
+      "verification": [
+        {
+          "path": "dlls/win32u/message.c",
+          "contains": "else NtUserPostMessage( hwnd, WM_WINE_CLIPCURSOR, SET_CURSOR_FSCLIP, 0 );",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 135,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",

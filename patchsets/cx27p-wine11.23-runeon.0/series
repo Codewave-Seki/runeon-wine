@@ -131,4 +131,5 @@ patches/runeon/0457-winemac-release-stale-keys.patch
 patches/runeon/0458-winemac-side-buttons.patch
 patches/runeon/0459-winemac-main-thread-requests.patch
 patches/runeon/0460-winemac-display-mode-queries.patch
+patches/runeon/0461-win32u-clip-from-window-thread.patch
 patches/runeon/0479-win32u-reused-window-handle.patch
