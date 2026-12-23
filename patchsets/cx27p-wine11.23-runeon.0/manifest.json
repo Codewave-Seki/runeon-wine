@@ -3614,6 +3614,29 @@
     },
     {
       "order": 137,
+      "path": "patches/runeon/0464-xinput-sustained-vibration.patch",
+      "sha256": "e3d4756642b4ae484ec7aea33c56b7700b953f192d8cead133141a0959b221e3",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "278fff40e1cfb5e88eb08339744a1b451a34621a",
+        "author": "Avery Felts",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "xinput1_3, and through it the other XInput versions: a vibration lasts until the program changes it instead of ending after a second. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-pad-xinput). x86_64 and i686 programs on arm64 and x86_64 builds: with a virtual SDL pad, a vibration set once ran for 1.0 seconds before and for the 3.5 seconds until it was cleared after. Not covered: a real pad.",
+      "verification": [
+        {
+          "path": "dlls/xinput1_3/main.c",
+          "contains": "#define VIBRATION_REFRESH_MS 500",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 138,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",

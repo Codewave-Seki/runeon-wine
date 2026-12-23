@@ -246,6 +246,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0461` (`cx27-arm64`) | A click during a change of the display mode could hang the program for good. | Left and right button presses that do not come from the window's own thread. The confinement itself is the same. |
 | `0462` (`cx27-arm64`) | Removing a pad could block for 10 seconds or longer. | The lock is held only around the device list. Pads that SDL drives do not use this code. |
 | `0463` (`cx27-arm64`) | Removing a pad made the process of the HID drivers call into freed memory. | One reference per device, released when it is destroyed. |
+| `0464` (`cx27-arm64`) | Vibration ended after a second although the program had not stopped it. | A report every 500 ms while a motor runs; none otherwise. |
 | `0479` (`cx27-arm64`) | A menu, accelerator table or other user object created while another thread destroyed a window could be invalid from the start. | The table entry of a destroyed window is left alone when another object already uses it. |
 
 ## The cx27-arm64 branch
