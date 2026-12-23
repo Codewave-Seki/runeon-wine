@@ -3133,6 +3133,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 117,
+      "path": "patches/runeon/0444-win32u-stale-font-instance.patch",
+      "sha256": "350189b6ad91b64f4b7ef3d9635ed03551e044a7e461a6415c85489438ba5131",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/AsherJN/recall",
+        "commit": "04f82cf4ff966a4057d4c3d96a744d082b0c10a6",
+        "author": "AsherJN",
+        "note": "From patches/wine12-recall.patch. Code unchanged, comment shortened. LGPL-2.1-or-later, as THIRD_PARTY_NOTICES.md of that repository states."
+      },
+      "summary": "win32u (handle_entry(), NtGdiGetFontFileData()): the instance id of a freed font is invalid, and a linked font that is not loaded has no data. No opt-in, see MAINTENANCE.md. No architecture-specific code. No structure shared with other modules, export, unix-call or protocol change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-fontid). x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64, there also as a child of another program: GetFontFileData() with the ids of 25 freed fonts did not return before, and no other thread could use a font; after, each call fails, other threads use fonts, and the id of a font in use still reads its file.",
+      "verification": [
+        {
+          "path": "dlls/win32u/font.c",
+          "contains": "if (idx < MAX_FONT_HANDLES && font_handles[idx].used)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/win32u/font.c",
+          "contains": "if ((font = get_font_from_handle( instance_id )) && !font->private)",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

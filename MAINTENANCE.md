@@ -228,6 +228,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0441` (`cx27-arm64`) | An entry added to an empty cross-process work list after a flush request pointed at memory that is not an entry, and the reader of the list crashed. An emulator reads these lists in every process it runs. | One field of the new entry. The flag stays in the list header, where the reader looks for it. |
 | `0442` (`cx27-arm64`) | `FindWindowEx()` called from a child window during `WM_NCDESTROY` sent wineserver into an endless loop, and every program of the prefix stopped. | Windows that are not in the z-order. They have no next or previous window, as `GetWindow()` already reported. |
 | `0443` (`cx27-arm64`) | On macOS a `select()` that was waiting when a connection was refused went on waiting, for good without a timeout. Windows reports the failure at once. | Stream sockets whose connect fails. A poll that starts after the failure, and connections that succeed, are unchanged. |
+| `0444` (`cx27-arm64`) | Reading the file of a font through an instance id kept longer than the font faulted with the font lock held, and every later use of a font in the process waited forever. | Calls with the id of a freed font, or of a linked font that is not loaded; both fail. Ids of fonts in use are unchanged. |
 
 ## The cx27-arm64 branch
 
