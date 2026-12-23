@@ -230,6 +230,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0443` (`cx27-arm64`) | On macOS a `select()` that was waiting when a connection was refused went on waiting, for good without a timeout. Windows reports the failure at once. | Stream sockets whose connect fails. A poll that starts after the failure, and connections that succeed, are unchanged. |
 | `0444` (`cx27-arm64`) | Reading the file of a font through an instance id kept longer than the font faulted with the font lock held, and every later use of a font in the process waited forever. | Calls with the id of a freed font, or of a linked font that is not loaded; both fail. Ids of fonts in use are unchanged. |
 | `0445` (`cx27-arm64`) | On macOS a thread that moved or shaped a window deadlocked with one that changed the style of any other window of the process. | The order of two steps in `SetWindowPos()`: the shape of the surface is updated after the window is unlocked. What is drawn is unchanged. |
+| `0446` (`cx27-arm64`) | `INTERNET_OPTION_CONNECT_TIMEOUT` had no effect, and a request to a host that does not answer lasted until macOS gave up. | Connections that take longer than the timeout, 60 seconds unless the program sets another one, now fail with `ERROR_INTERNET_CANNOT_CONNECT`. A timeout of 0 stays without a limit; what Windows does with 0 was not checked. |
 
 ## The cx27-arm64 branch
 

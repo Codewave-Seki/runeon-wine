@@ -3189,6 +3189,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 119,
+      "path": "patches/runeon/0446-wininet-connect-timeout.patch",
+      "sha256": "1342add2f5f3392a8aeae1d953a6459a33ee0c2b802033fb677003f58143ac17",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "14603271917802d1c76461e71f26ffee9ca4dcd7",
+        "author": "Alexander Theißen",
+        "note": "Adapted, see the patch header. LGPL-2.1-or-later."
+      },
+      "summary": "wininet (try_create_connect_socket(), create_netconn_socket()): the connect timeout takes effect. Needs 0443 for a refused connection. No opt-in, see MAINTENANCE.md. No architecture-specific code. No structure shared with other modules or export change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-inettime, c4a-inetzero). x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64, there also as a child of another program: with a timeout of 2 seconds, HttpSendRequest() to an address that does not answer was still waiting after 25 seconds before, and fails with ERROR_INTERNET_CANNOT_CONNECT after 2 seconds now.",
+      "verification": [
+        {
+          "path": "dlls/wininet/netconnection.c",
+          "contains": "netconn->is_blocking = TRUE;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/wininet/utility.c",
+          "contains": "select(s + 1, NULL, &write_set, &except_set, !timeout || timeout == INFINITE ? NULL : &timeout_timeval);",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
