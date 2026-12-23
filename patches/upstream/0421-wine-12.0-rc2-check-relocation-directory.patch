@@ -1,0 +1,70 @@
+From: Alexandre Julliard <julliard@winehq.org>
+Subject: [PATCH] server: Check for valid relocation directory to relocate a binary.
+
+Wine-Bug: https://bugs.winehq.org/show_bug.cgi?id=60978
+
+Backport of WineHQ commit 480b235e6c9a4bb053e6f884a57938a991c3f95c
+(wine-12.0-rc2), unchanged. No later commit up to 8233e7e4bd names it.
+
+An executable marked as movable whose relocation directory points outside
+its sections, or to nothing in the file, was mapped at a random address
+although nothing could be relocated, and crashed at its first absolute
+address. Windows keeps it at its base.
+
+The first relocation block is now read before the image is reported as
+relocated, and an image with code that isn't is tried at its own base
+first. The wineserver protocol does not change.
+
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index 2acaef0..01c4e53 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -3465,6 +3465,7 @@ static NTSTATUS map_image_view( struct file_view **view_ret, struct pe_image_inf
+         default:
+             if ((image_info->image_charact & IMAGE_FILE_RELOCS_STRIPPED) ||
+                 !(image_info->dll_charact & IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE) ||
++                image_info->contains_code ||
+                 !(main_image_info.ImageFlags & IMAGE_FLAGS_ImageDynamicallyRelocated))
+                 base = image_info->base;
+             break;
+diff --git a/server/mapping.c b/server/mapping.c
+index 4a608db..ddd8d4a 100644
+--- a/server/mapping.c
++++ b/server/mapping.c
+@@ -1035,13 +1035,6 @@ static unsigned int get_image_params( struct mapping *mapping, file_pos_t file_s
+     mapping->image.wine_fakedll  = (mz_size == sizeof(mz) &&
+                                     !memcmp( mz.buffer, fakedll_signature, sizeof(fakedll_signature) ));
+ 
+-    if (mapping->image.alignment & page_mask)
+-        mapping->image.image_flags |= IMAGE_FLAGS_ImageMappedFlat;
+-    else if ((mapping->image.dll_charact & IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE) &&
+-             !(mapping->image.image_charact & IMAGE_FILE_RELOCS_STRIPPED) &&
+-             (rel_dir || mapping->image.contains_code) && !clr_dir)
+-        mapping->image.image_flags |= IMAGE_FLAGS_ImageDynamicallyRelocated;
+-
+     align_mask = max( mapping->image.alignment - 1, page_mask );
+     mapping->image.map_size = round_size( mapping->image.map_size, align_mask );
+ 
+@@ -1057,6 +1050,22 @@ static unsigned int get_image_params( struct mapping *mapping, file_pos_t file_s
+     ret = STATUS_INVALID_FILE_FOR_SECTION;
+     if (pread( unix_fd, sec, size, pos ) != size) goto done;
+ 
++    if (mapping->image.alignment & page_mask)
++        mapping->image.image_flags |= IMAGE_FLAGS_ImageMappedFlat;
++    else if ((mapping->image.dll_charact & IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE) &&
++             !(mapping->image.image_charact & IMAGE_FILE_RELOCS_STRIPPED) && !clr_dir)
++    {
++        if (rel_dir)
++        {
++            IMAGE_BASE_RELOCATION rel;
++            int ret = load_data_dir( &rel, sizeof(rel), rel_dir->VirtualAddress, rel_dir->Size,
++                                     align_mask, unix_fd, sec, nt.FileHeader.NumberOfSections );
++            if (ret == sizeof(rel)) mapping->image.image_flags |= IMAGE_FLAGS_ImageDynamicallyRelocated;
++        }
++        else if (mapping->image.contains_code)
++            mapping->image.image_flags |= IMAGE_FLAGS_ImageDynamicallyRelocated;
++    }
++
+     mapping->image.header_map_size = mapping->image.map_size;
+     for (i = 0; i < nt.FileHeader.NumberOfSections; i++)
+     {

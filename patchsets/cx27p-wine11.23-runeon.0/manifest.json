@@ -2657,6 +2657,33 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 99,
+      "path": "patches/upstream/0421-wine-12.0-rc2-check-relocation-directory.patch",
+      "sha256": "2e20dcdd91f2a38d619eae8051f15f8b0f4583f85a3e724bc46ab1513fe15558",
+      "kind": "upstream-backport",
+      "status": "active",
+      "risk": "medium",
+      "firstWineRelease": "wine-12.0-rc2",
+      "upstreamCommits": [
+        "480b235e6c9a4bb053e6f884a57938a991c3f95c"
+      ],
+      "adaptation": "None.",
+      "summary": "wineserver (get_image_params()) and ntdll Unix side (map_image_view()): an executable marked as movable whose relocation data cannot be read stays at its preferred base. No architecture-specific code. ABI-sensitive modules (server, ntdll); no structure, export, unix-call or protocol change.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: an executable whose relocation directory lies outside its sections, or in a part of a section the file does not have, crashed at its first absolute address before and runs at its base after; the same program with usable relocations still runs relocated.",
+      "verification": [
+        {
+          "path": "server/mapping.c",
+          "contains": "if (ret == sizeof(rel)) mapping->image.image_flags |= IMAGE_FLAGS_ImageDynamicallyRelocated;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "image_info->contains_code ||",
+          "occurrences": 2
+        }
+      ]
     }
   ]
 }
