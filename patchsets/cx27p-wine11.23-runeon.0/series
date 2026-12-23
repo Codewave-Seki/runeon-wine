@@ -109,3 +109,4 @@ patches/runeon/0430-ntdll-lock-completion-port.patch
 patches/runeon/0431-file-allocation-information.patch
 patches/runeon/0432-server-unconnected-stream-socket.patch
 patches/runeon/0433-package-query-and-pointer-device.patch
+patches/runeon/0434-ntdll-shared-data-qpc-frequency.patch

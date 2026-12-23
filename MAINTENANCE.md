@@ -222,6 +222,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0431` (`cx27-arm64`) | Programs that reserve space for a file before writing it got an error and stopped. | A call that failed before. Space is not reserved, so a full disk shows up at the write. |
 | `0432` (`cx27-arm64`) | A blocking or overlapped send or receive on an unconnected TCP socket hung on macOS. Windows returns an error at once. | Stream sockets that are unconnected or listening. Every other state and type waits as before. |
 | `0433` (`cx27-arm64`) | Programs that import one of the two functions could not start. | New exports of `kernelbase`, `kernel32` and `user32`; no existing function changes. |
+| `0434` (`cx27-arm64`) | Code that takes the counter frequency from the shared page divided by zero. Windows always sets it. | One field that was 0. The bypass fields stay 0, so the counter itself is still read through the system call. |
 
 ## The cx27-arm64 branch
 

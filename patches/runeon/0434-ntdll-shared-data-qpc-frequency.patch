@@ -1,0 +1,26 @@
+From: Avery Felts <averyfelts@aol.com>
+Subject: [PATCH] ntdll: Set QpcFrequency in the user shared data.
+
+Windows keeps the frequency of the performance counter there. Code that
+reads it directly divided by zero.
+
+The value is the one QueryPerformanceFrequency() returns. QpcBypassEnabled
+stays 0, so code that reads the page still gets the counter from the
+system call.
+
+Source: MetalSharp/MetalSharp-Wine commit
+00b04e4f2038c8e5a4b2606569cc1bba2ecefb54. LGPL-2.1-or-later, as Wine.
+Code unchanged.
+
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index 01c4e53..04c3216 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -4724,6 +4724,7 @@ void virtual_init_user_shared_data(void)
+     data->NXSupportPolicy       = NX_SUPPORT_POLICY_OPTIN;
+     data->ActiveProcessorCount  = cpu_count;
+     data->ActiveGroupCount      = 1;
++    data->QpcFrequency          = TICKSPERSEC;
+ 
+     switch (native_machine)
+     {

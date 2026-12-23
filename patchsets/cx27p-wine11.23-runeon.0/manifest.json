@@ -3008,6 +3008,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 112,
+      "path": "patches/runeon/0434-ntdll-shared-data-qpc-frequency.patch",
+      "sha256": "6d07cc643e050ae46b9b040593546eff1f2d4a4a51203da20d64b88e9b708f81",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "00b04e4f2038c8e5a4b2606569cc1bba2ecefb54",
+        "author": "Avery Felts",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "ntdll Unix side (virtual_init_user_shared_data()): KUSER_SHARED_DATA.QpcFrequency gives the frequency of QueryPerformanceFrequency(). The counter bypass stays disabled. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (ntdll); one more field of the shared page is set, no structure, export, unix-call or protocol change.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: the field was 0 before and equals QueryPerformanceFrequency() after; QpcBypassEnabled is 0, and an interval of the counter divided by the field matches GetTickCount64().",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "data->QpcFrequency          = TICKSPERSEC;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
