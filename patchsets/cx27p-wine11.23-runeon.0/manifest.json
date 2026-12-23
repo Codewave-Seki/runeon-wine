@@ -3522,6 +3522,29 @@
     },
     {
       "order": 133,
+      "path": "patches/runeon/0460-winemac-display-mode-queries.patch",
+      "sha256": "521e4bfd62bc673619cf0e78ace3d34427ab83dce35647514132dfbc7112a506",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "4583303d94519c6f0bfa5bbc9870545acbdfa5ae",
+        "author": "Avery Felts",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "winemac.drv (macdrv_set_display_mode()): a thread that changes the display mode does not handle the queries of the main thread while it waits for it. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-mode). x86_64 and i686 programs on arm64 and x86_64 builds, with a helper library in their own processes that plays the part of macOS: a resize query for a window of the thread during ChangeDisplaySettings(), whose WM_GETMINMAXINFO handler asks for the monitor info, hung the program before; with 0461 the change returns after. The mode itself was not changed for real.",
+      "verification": [
+        {
+          "path": "dlls/winemac.drv/cocoa_app.m",
+          "contains": "dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 134,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",

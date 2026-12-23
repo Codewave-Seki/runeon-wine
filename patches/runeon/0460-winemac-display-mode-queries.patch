@@ -1,0 +1,39 @@
+From: Avery Felts <averyfelts@aol.com>
+Subject: [PATCH] winemac.drv: Don't handle queries while waiting for a mode change.
+
+win32u holds its display lock while the driver sets a mode, and
+macdrv_set_display_mode() waited for the main thread with OnMainThread(),
+which handles the main thread's queries meanwhile. A query for one of the
+thread's windows, such as its size limits, sends WM_GETMINMAXINFO, which
+gets the monitor's info and takes the display lock again: the thread hung
+for good. Wait for the main thread without handling queries; they time
+out instead.
+
+Source: MetalSharp/MetalSharp-Wine commit
+4583303d94519c6f0bfa5bbc9870545acbdfa5ae. LGPL-2.1-or-later, as Wine.
+Code unchanged.
+
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+index 5d1df41..88daeec 100644
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -2989,10 +2989,18 @@ void macdrv_beep(void)
+ int macdrv_set_display_mode(CGDirectDisplayID displayID, CGDisplayModeRef display_mode)
+ {
+     __block int ret;
++    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+ 
+-    OnMainThread(^{
++    /* win32u holds its display lock while the driver sets a mode, so this thread must not handle the
++       main thread's queries while it waits, as OnMainThread() does: a query for the size limits of one of its
++       windows (a window going native fullscreen, a resize) gets the monitor's info, which takes that lock again,
++       and the thread hangs for good. The main thread's queries time out instead. */
++    OnMainThreadAsync(^{
+         ret = [[WineApplicationController sharedController] setMode:display_mode forDisplay:displayID];
++        dispatch_semaphore_signal(done);
+     });
++    dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
++    dispatch_release(done);
+ 
+     return ret;
+ }
