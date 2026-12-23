@@ -102,3 +102,4 @@ patches/upstream/0423-wine-12.0-rc2-winhttp-response-timeout.patch
 patches/runeon/0424-winhttp-websocket-owns-connection.patch
 patches/runeon/0425-gdi32-gpu-scheduling-priority.patch
 patches/upstream/0426-wine-12.0-rc2-wined3d-fixes.patch
+patches/upstream/0427-wine-12.0-charprev-dbcs.patch

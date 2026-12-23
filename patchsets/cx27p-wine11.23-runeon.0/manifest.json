@@ -2819,6 +2819,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 105,
+      "path": "patches/upstream/0427-wine-12.0-charprev-dbcs.patch",
+      "sha256": "ed6be63b2989e549efd7fd71c0897f56b3968fbda09105a49292ed96d1524e9c",
+      "kind": "upstream-backport",
+      "status": "active",
+      "risk": "low",
+      "firstWineRelease": "master after wine-12.0-rc3",
+      "upstreamCommits": [
+        "6ae20dbd7622fc54206aa9a2a409d60500e32fc7"
+      ],
+      "adaptation": "None; upstream's test hunk is left out.",
+      "summary": "kernelbase (CharPrevExA(), also behind CharPrevA()): steps back by whole characters in the double-byte code pages. Single-byte code pages and UTF-8 do not change. No architecture-specific code.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: CharPrevExA() at every character boundary of random valid text in code pages 932, 936, 949 and 950: 5 to 14% of 135,000 to 166,000 results were wrong before, none after; 1252 and 65001 are as before.",
+      "verification": [
+        {
+          "path": "dlls/kernelbase/string.c",
+          "contains": "for (p = ptr - 1; p > start && IsDBCSLeadByteEx(codepage, p[-1]); p--)",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
