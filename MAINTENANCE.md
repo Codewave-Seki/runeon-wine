@@ -225,6 +225,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0433` (`cx27-arm64`) | Programs that import one of the two functions could not start. | New exports of `kernelbase`, `kernel32` and `user32`; no existing function changes. |
 | `0434` (`cx27-arm64`) | Code that takes the counter frequency from the shared page divided by zero. Windows always sets it. | One field that was 0. The bypass fields stay 0, so the counter itself is still read through the system call. |
 | `0440` (`cx27-arm64`) | A program that made part of a read-only view copy-on-write, or patched it with `WriteProcessMemory()`, changed the file on disk. Windows keeps the write in the process. | macOS only, and only pages of a view mapped without write access when they become copy-on-write. They stop following the file, on arm64 with 16 KB host pages together with their neighbours in the same host page. Image views and writable views are unchanged. `NtWriteVirtualMemory()` to such a view without a protection change still writes the file. |
+| `0441` (`cx27-arm64`) | An entry added to an empty cross-process work list after a flush request pointed at memory that is not an entry, and the reader of the list crashed. An emulator reads these lists in every process it runs. | One field of the new entry. The flag stays in the list header, where the reader looks for it. |
 
 ## The cx27-arm64 branch
 

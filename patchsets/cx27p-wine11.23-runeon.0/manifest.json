@@ -3059,6 +3059,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 114,
+      "path": "patches/runeon/0441-ntdll-cross-process-work-flush-flag.patch",
+      "sha256": "1f104663d52a29c68623354967786596a620d9fc006ab08bfa95413088e285fa",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "55f9495b3703fd7f236d5d40e5dfd440b36a39ea",
+        "author": "Alexander Theißen",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "ntdll PE side (RtlWow64PushCrossProcessWorkOntoWorkList()): the flush flag of the list header is not copied into the entry. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (ntdll); no structure, export, unix-call or protocol change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-crosswork). x64 programs on arm64 and x86_64 builds and ARM64 programs on arm64, through the exported functions: with the flag set on an empty list, a list of two entries had a third one and following it crashed; after, it has two, and the flag is still returned.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/process.c",
+          "contains": "entry->next = prev.first & ~CROSS_PROCESS_LIST_FLUSH;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
