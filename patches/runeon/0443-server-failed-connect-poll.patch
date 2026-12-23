@@ -1,0 +1,25 @@
+From: Alexander Theißen <alex@theissen.io>
+Subject: [PATCH] server: Complete pending polls when a connect fails under kqueue.
+
+macOS reports a failed connect as a hangup without an error, and a select()
+or poll that was waiting already for the failure never saw it: it lasted
+until its timeout, or for good without one.
+
+Source: athei/wine commit
+46c1683d1bde6bed9d2c79d8e9a9face29458274. LGPL-2.1-or-later, as Wine.
+Code unchanged.
+
+diff --git a/server/sock.c b/server/sock.c
+index 8b57388..3cee576 100644
+--- a/server/sock.c
++++ b/server/sock.c
+@@ -1438,7 +1438,8 @@ static void sock_poll_event( struct fd *fd, int event )
+         if (event & (POLLERR|POLLHUP))
+         {
+             sock->state = SOCK_UNCONNECTED;
+-            event &= ~POLLOUT;
++            /* kqueue reports a failed connect as POLLHUP without POLLERR. */
++            event = (event & ~POLLOUT) | POLLERR;
+         }
+         else if (event & POLLOUT)
+         {

@@ -227,6 +227,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0440` (`cx27-arm64`) | A program that made part of a read-only view copy-on-write, or patched it with `WriteProcessMemory()`, changed the file on disk. Windows keeps the write in the process. | macOS only, and only pages of a view mapped without write access when they become copy-on-write. They stop following the file, on arm64 with 16 KB host pages together with their neighbours in the same host page. Image views and writable views are unchanged. `NtWriteVirtualMemory()` to such a view without a protection change still writes the file. |
 | `0441` (`cx27-arm64`) | An entry added to an empty cross-process work list after a flush request pointed at memory that is not an entry, and the reader of the list crashed. An emulator reads these lists in every process it runs. | One field of the new entry. The flag stays in the list header, where the reader looks for it. |
 | `0442` (`cx27-arm64`) | `FindWindowEx()` called from a child window during `WM_NCDESTROY` sent wineserver into an endless loop, and every program of the prefix stopped. | Windows that are not in the z-order. They have no next or previous window, as `GetWindow()` already reported. |
+| `0443` (`cx27-arm64`) | On macOS a `select()` that was waiting when a connection was refused went on waiting, for good without a timeout. Windows reports the failure at once. | Stream sockets whose connect fails. A poll that starts after the failure, and connections that succeed, are unchanged. |
 
 ## The cx27-arm64 branch
 

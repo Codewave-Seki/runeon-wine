@@ -3110,6 +3110,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 116,
+      "path": "patches/runeon/0443-server-failed-connect-poll.patch",
+      "sha256": "93894893243f3a3c31497e84fa329a40de283f3daa5d26466e0bc65c31341dce",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "46c1683d1bde6bed9d2c79d8e9a9face29458274",
+        "author": "Alexander Theißen",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "wineserver (sock_poll_event()): a connect that fails is reported to waiting polls as POLLERR also when the host reports only POLLHUP, as kqueue does. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (server); no structure or protocol change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-connpoll). x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64, there also as a child of another program: select() on the except set of a non-blocking socket, called before a connect to a closed port of the same machine, ran into its timeout of 6 seconds before and returns about 1 ms after the failure now. WSAEventSelect() reports WSAECONNREFUSED before and after.",
+      "verification": [
+        {
+          "path": "server/sock.c",
+          "contains": "event = (event & ~POLLOUT) | POLLERR;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
