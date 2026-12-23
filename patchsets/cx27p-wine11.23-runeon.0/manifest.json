@@ -11,7 +11,7 @@
       "status": "active",
       "risk": "low",
       "summary": "Sets the default x64 and x86 emulator values in the arm64 section of wine.inf to the FEX modules the runtime installs (libarm64ecfex.dll, libwow64fex.dll) instead of xtajit64.dll, a stub without x64 emulation, and xtajit.dll, which Wine does not build. Data only; prefixes on other hosts are unaffected, and a prefix may still name another emulator.",
-      "testStrategy": "Native arm64 build with the arm64ec, aarch64 and i386 PE targets; in a fresh prefix, wineboot -i writes both values, an x86_64 probe loads libarm64ecfex.dll and an i386 probe loads libwow64fex.dll (+loaddll).",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. Native arm64 build with the arm64ec, aarch64 and i386 PE targets; in a fresh prefix, wineboot -i writes both values, an x86_64 probe loads libarm64ecfex.dll and an i386 probe loads libwow64fex.dll (+loaddll).",
       "verification": [
         {
           "path": "loader/wine.inf.in",
@@ -33,7 +33,7 @@
       "status": "active",
       "risk": "low",
       "summary": "Product identity of the loader, the counterpart of 0177. Both architectures: CFBundleName in the Info.plist embedded in the loader's __TEXT,__info_plist section becomes Runeon, and the loader's in-place rewrite of the bundle name (CrossOver Hack 13438), which makes a signed __TEXT page writable and copies WINEPRELOADERAPPNAME or argv[1] into it, is removed. arm64 only: the loader bundle embeds, and installs as wine.app/Contents/Info.plist, its own wine_app_info.plist with CFBundleIdentifier app.runeon.macos.wine, the identifier the runtime is signed and provisioned for. The x86_64 loader keeps com.codeweavers.CrossOver.wineloader, after which Metal names its shader cache. Not opt-in: it is the product's identity for every program. The loader is ABI-sensitive.",
-      "testStrategy": "arm64 build: the loader's __TEXT,__info_plist section and wine.app/Contents/Info.plist both carry app.runeon.macos.wine and Runeon, and the Developer ID signed bundle starts wineboot. x86_64 build: the loader's __TEXT,__info_plist section carries com.codeweavers.CrossOver.wineloader and Runeon.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. arm64 build: the loader's __TEXT,__info_plist section and wine.app/Contents/Info.plist both carry app.runeon.macos.wine and Runeon, and the Developer ID signed bundle starts wineboot. x86_64 build: the loader's __TEXT,__info_plist section carries com.codeweavers.CrossOver.wineloader and Runeon.",
       "verification": [
         {
           "path": "loader/wine_app_info.plist.in",
@@ -60,7 +60,7 @@
       "status": "active",
       "risk": "medium",
       "summary": "ntdll Unix side, Apple silicon only: adds the __wine_virtual_enable_map_jit() export. Takes effect without an opt-in once the emulator calls it (the pinned FEX fork does at start-up); METALSHARP_NO_MAPJIT=1 disables it. From then on committed W+X allocations without a fixed address whose MemExtendedParameterAttributeFlags carry the Wine-private bit WINE_MEM_EXTENDED_PARAMETER_MAP_JIT (0x80000000) are mapped with MAP_JIT (views marked VPROT_MAPJIT), falling back to ordinary memory with a warning, instead of going through Wine's W^X fault workaround; the emulator switches its threads with pthread_jit_write_protect_np() around its code writes. Protection changes on these views only update page protections; a page made inaccessible is first mapped PROT_NONE for good, and recorded only once that succeeded. A request that would reopen any page of its range, or asks for PAGE_GUARD, is refused with no change (no MAP_FIXED for MAP_JIT), so decommit-then-recommit is not supported there either; if the PROT_NONE mmap() fails partway through a range, the request returns STATUS_ACCESS_DENIED with earlier pages already changed, each recorded as mapped. PAGE_GUARD allocations never get a MAP_JIT view. The W^X fault workaround, write exceptions and forced exec protection skip these views, and a write or execute fault there is logged and raised as an access violation. Release is unchanged. The emulator sets the bit on each call that allocates one of its code buffers, only after calling the export (patches/fex/0001 for the pinned FEX fork); nothing is guessed from other allocation parameters, so an application's own EC_CODE or W+X memory stays on Wine's normal path. Wine keeps only the process-wide state set by the export (map_jit_enabled); the bit is a per-call argument, so no marker waits for a later allocation or passes between threads. The bit is a private convention and authenticates nobody: once the export has been called, any caller that passes it gets MAP_JIT for that allocation. Windows defines no attribute bit above 0x80 and Wine ignores unknown bits, so the bit has no effect elsewhere or before the export is called; check again that it is still free when the Wine base is upgraded. On other hosts VPROT_MAPJIT is 0 and the x86_64 object code is unchanged apart from assert() line numbers. No unix-call table, wineserver protocol or shared structure changes. ABI-sensitive (virtual memory).",
-      "testStrategy": "Native arm64 build with the arm64ec, aarch64 and i386 PE targets, Developer ID signed with allow-jit. +virtual shows the export called and MAP_JIT views created in x86_64 and i386 processes and none with METALSHARP_NO_MAPJIT=1; vmmap shows rwx regions only then; an application's own EC_CODE + RWX (x64, ARM64EC) and high-lower-bound RWX (i386) allocations, also while FEX compiles new code on other threads, stay ordinary memory and are written and executed normally; x86_64 and i386 probes (checksums, multi-threaded JIT-heavy code, self-modifying code with FlushInstructionCache) give the same results as native code and the previous build; a guest store into the code buffer raises an access violation; on a MAP_JIT view a no-access guard page can be set, and a two-page request that would reopen it, or a PAGE_GUARD request, fails and leaves both pages as they were, and an allocation with the bit and PAGE_EXECUTE_READWRITE | PAGE_GUARD is not a MAP_JIT view; repeated process start and exit leaves no process behind. x86_64 virtual.o compiled with and without the patch differs only in assert() line numbers and debug info.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. Native arm64 build with the arm64ec, aarch64 and i386 PE targets, Developer ID signed with allow-jit. +virtual shows the export called and MAP_JIT views created in x86_64 and i386 processes and none with METALSHARP_NO_MAPJIT=1; vmmap shows rwx regions only then; an application's own EC_CODE + RWX (x64, ARM64EC) and high-lower-bound RWX (i386) allocations, also while FEX compiles new code on other threads, stay ordinary memory and are written and executed normally; x86_64 and i386 probes (checksums, multi-threaded JIT-heavy code, self-modifying code with FlushInstructionCache) give the same results as native code and the previous build; a guest store into the code buffer raises an access violation; on a MAP_JIT view a no-access guard page can be set, and a two-page request that would reopen it, or a PAGE_GUARD request, fails and leaves both pages as they were, and an allocation with the bit and PAGE_EXECUTE_READWRITE | PAGE_GUARD is not a MAP_JIT view; repeated process start and exit leaves no process behind. x86_64 virtual.o compiled with and without the patch differs only in assert() line numbers and debug info.",
       "provenance": {
         "repository": "https://github.com/metalsharp/MetalSharp-Wine",
         "commit": "00e93fb8c0536e968f4edb462bc8892fcf0d4d9e",
@@ -98,7 +98,7 @@
       "status": "active",
       "risk": "high",
       "summary": "ntdll Unix side, no architecture-specific code: load_builtin_unixlib() no longer calls dlopen() and dlsym(), and unmap_view_of_section() no longer calls dlclose() for a released builtin, while holding virtual_mutex; these calls wait for dyld's lock, which a thread suspended inside dlopen() keeps, so every memory call of the process blocked until that thread was resumed, also the VirtualQuery() of the thread that would resume it (Chromium's sampling profiler suspends a thread and reads its stack this way). The path is copied under the lock; the handle is stored under it again only if the module at that address still has the same unix library path, and a duplicate reference is closed. These calls keep the server signals blocked, as inside the uninterrupted section. Follows the main-line 0152 (dlopen() only, does not apply to this base) and covers its change. No opt-in, see MAINTENANCE.md. No unix-call table, wineserver protocol or shared structure changes. ABI-sensitive (virtual memory and loader).",
-      "testStrategy": "The upstream project's standalone check (a thread suspended inside dlopen() of a library whose constructor holds dyld's lock for a second; a second thread loads the unix library of avicap32.dll, or unloads avicap32.dll after its unix library was loaded; then VirtualQuery() and resume), built for aarch64, x86_64 and i686, each case in its own process with a time limit, on a native arm64 build, Developer ID signed, fresh prefix. Without this patch: 18 of 18 runs (3 per arch and case) hung in VirtualQuery(), the second thread in dlopen() under virtual_mutex and the first suspended inside dlopen(). With it: 10 runs per arch and case.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. The upstream project's standalone check (a thread suspended inside dlopen() of a library whose constructor holds dyld's lock for a second; a second thread loads the unix library of avicap32.dll, or unloads avicap32.dll after its unix library was loaded; then VirtualQuery() and resume), built for aarch64, x86_64 and i686, each case in its own process with a time limit, on a native arm64 build, Developer ID signed, fresh prefix. Without this patch: 18 of 18 runs (3 per arch and case) hung in VirtualQuery(), the second thread in dlopen() under virtual_mutex and the first suspended inside dlopen(). With it: 10 runs per arch and case.",
       "provenance": {
         "repository": "https://github.com/athei/wine",
         "commit": "286adc7575c774822c3c8024208bba5694418171",
@@ -651,7 +651,7 @@
       "status": "active",
       "risk": "high",
       "summary": "wineserver: in a macOS build that defines RUNEON_MANAGED_LAUNCH_VALIDATION, a new server asks the launcher's local socket to accept its one-time grant before it runs its main loop, and exits with status 1 when a variable is missing, the socket does not answer within a second or the grant is refused. Without the define the check is compiled out and the variable names are not in the binary. Identical to the main line's patch; it contains no architecture-specific code.",
-      "testStrategy": "Both architectures compiled with and without the define, no warnings; the variable names are in the wineserver only with it. Managed builds, arm64 and x86_64: with no grant, no socket, a grant of the wrong length and a refused grant no program runs and no registry file is written. The socket is already listening while the grant is checked, so a client can connect during a slow refusal; the server then closes the connection unanswered and the client ends with status 0. An accepted grant is tested with the launcher only.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. Both architectures compiled with and without the define, no warnings; the variable names are in the wineserver only with it. Managed builds, arm64 and x86_64: with no grant, no socket, a grant of the wrong length and a refused grant no program runs and no registry file is written. The socket is already listening while the grant is checked, so a client can connect during a slow refusal; the server then closes the connection unanswered and the client ends with status 0. An accepted grant is tested with the launcher only.",
       "verification": [
         {
           "path": "server/main.c",
@@ -678,7 +678,7 @@
       "status": "active",
       "risk": "medium",
       "summary": "ntdll Unix side (unix/loadorder.c, unix/loader.c, unix/unix_private.h): one graphics backend directory per process, chosen from the REG_MULTI_SZ route table HKCU\\Software\\Runeon\\GraphicsRoutes\\Routes before any import is resolved: d3dmetal, dxmt, wine, d3dmetal-metalfx, dxmt-metalfx and d3dmetal-steam. Off unless the launcher sets a RUNEON_GFX_DIR_* or NGX path variable. A process outside the MetalFX routes drops their variables and does not load the launcher's NGX core files. Replaces 0313; the code of 0109, 0204, 0205, 0206 and 0224 without the mesagl route of 0113. No structure, export, unix-call or wineserver protocol change; matches installation directories only.",
-      "testStrategy": "tests/graphics-route-check.py compiles the patched functions and covers the table format, limits, overlaps, all routes and the variables they set and drop; scripts/integration-check.sh requires it. On both builds, x64 programs, WINEDEBUG=+module: backend and directory for each route, for a program in no route, in two routes and in a directory whose name only starts like a routed one, for a missing DXMT and a missing Steam directory, and with no variable set. Loading D3DMetal through the routes was tested with 0313 and has to be repeated on the built runtime; DXMT has no arm64 build.",
+      "testStrategy": "tests/graphics-route-check.py compiles the patched functions and covers the table format, limits, overlaps, all routes and the variables they set and drop; scripts/integration-check.sh requires it. On both builds, x64 programs, WINEDEBUG=+module: backend and directory for each route, for a program in no route, in two routes and in a directory whose name only starts like a routed one, for a missing DXMT and a missing Steam directory, and with no variable set. D3DMetal, linked from a separate copy, loads through its route on both builds, and the backend stays with its program when routed and unrouted programs run side by side. DXMT has no arm64 build and was not loaded.",
       "verification": [
         {
           "path": "dlls/ntdll/unix/loader.c",
@@ -720,7 +720,7 @@
       "status": "active",
       "risk": "high",
       "summary": "New module runeondxgi.dll, an optional DXGI shim in front of a provider named rxdg.dll: it replaces a successful driver version of -1 with the one win32u registers for the reported vendor (off with RUNEON_DXGI_DRIVER_VERSION_CORRECTION=0), and with the opt-in policy DXGIWideDisplayModes adds 16:9 modes to a display that has none. Not loaded unless a launcher installs it. The code of 0105, 0215, 0228 and the runeondxgi part of 0221; built as ARM64X on arm64. No change to existing modules, the unix-call table or the wineserver protocol; no process matching in the module.",
-      "testStrategy": "tests/dxgi-wide-display-modes-check.py compiles the mode filter from the patched file; scripts/integration-check.sh requires it. tests/dxgi-driver-version.c covers the version correction. On both builds, an x64 program with the shim in front of Wine's own dxgi: the provider is loaded, and 16:9 modes appear only with the policy, set by name or by path. The version correction needs a provider that returns -1; with D3DMetal it is not yet tested on this base.",
+      "testStrategy": "tests/dxgi-wide-display-modes-check.py compiles the mode filter from the patched file; scripts/integration-check.sh requires it. tests/dxgi-driver-version.c covers the version correction. On both builds, an x64 program with the shim in front of Wine's own dxgi: the provider is loaded, and 16:9 modes appear only with the policy, set by name or by path. Behind the shim, D3DMetal reports the corrected driver version on both builds.",
       "verification": [
         {
           "path": "configure.ac",
@@ -767,7 +767,7 @@
       "status": "active",
       "risk": "low",
       "summary": "win32u (opengl.c): when RUNEON_GFX_DIR_MESAGL is set, log once per process that the program got a legacy OpenGL context, which is OpenGL 2.1 on macOS, and once that it got a core context. Port of 0114 with the same lines, moved from winemac.drv to win32u, because on this base the driver also creates win32u's own core context in every OpenGL process. Refused contexts are not reported. Without the variable nothing changes. Log lines only; no structure, export, unix-call or protocol change.",
-      "testStrategy": "On both builds, x64 and x86 programs: a wglCreateContext() context gives the legacy line once and no core line; a 4.1 core context made after it gives both once; a refused 9.9 context gives no core line; without the variable there is no line.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. On both builds, x64 and x86 programs: a wglCreateContext() context gives the legacy line once and no core line; a 4.1 core context made after it gives both once; a refused 9.9 context gives no core line; without the variable there is no line.",
       "verification": [
         {
           "path": "dlls/win32u/opengl.c",
@@ -839,7 +839,7 @@
       "status": "active",
       "risk": "medium",
       "summary": "win32u (sysparams.c, class.c): with the opt-in policy StandardDisplayMode, by image path or under AppDefaults, a process that emulates mode changes switches at start to the largest 16:10 mode (else 16:9) that fits the host mode, for programs that fail on sizes such as 1512x982. Explorer restores the mode when the process exits. Port of 0149 and the win32u part of 0221, code unchanged. Off by default. No structure, export, unix-call or protocol change; no process matching in Wine.",
-      "testStrategy": "On both builds, a 1512x982 display, x64 programs with EmulateModeset: the policy by name and by path gives 1512x945, and the next program sees 1512x982 again; the policy without EmulateModeset changes nothing.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. On both builds, a 1512x982 display, x64 programs with EmulateModeset: the policy by name and by path gives 1512x945, and the next program sees 1512x982 again; the policy without EmulateModeset changes nothing.",
       "verification": [
         {
           "path": "dlls/win32u/class.c",
@@ -861,7 +861,7 @@
       "status": "active",
       "risk": "low",
       "summary": "Clear light_state->lights[] before wined3d_stateblock_state_cleanup() frees the lights, as state_cleanup() already does. wined3d_stateblock_reset(), which d3d8 and d3d9 call on device Reset(), keeps the same light state, so the array of enabled lights kept pointing at freed lights: applying the stateblock read them, and enabling a light found the stale slots taken. Identical to the main line's patch; WineHQ has the same defect. Always on, see MAINTENANCE.md.",
-      "testStrategy": "On both builds, x64 and x86 d3d9 programs enable eight lights, call Reset(), enable another light and draw a lit triangle, three times: it has the light's colour. On the previous state of this patch set the triangle is black after the first Reset().",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. On both builds, x64 and x86 d3d9 programs enable eight lights, call Reset(), enable another light and draw a lit triangle, three times: it has the light's colour. On the previous state of this patch set the triangle is black after the first Reset().",
       "verification": [
         {
           "path": "dlls/wined3d/stateblock.c",
@@ -878,7 +878,7 @@
       "status": "active",
       "risk": "medium",
       "summary": "ntdll Unix side (unix/env.c, unix/loader.c): with the opt-in policy D3DMetalReportNVIDIA a process sets D3DM_VENDOR_ID, D3DM_DEVICE_ID and D3DM_DEVICE_DESCRIPTION to a fixed NVIDIA adapter before any Windows code runs, unless the caller set one of them, and logs one RUNEON_D3DMETAL_ADAPTER line. Every process drops variables a parent's policy set. Port of 0169, moved out of unix/signal_x86_64.c; the same condition on arm64 and x86_64. Needs 0340. No structure, export, unix-call or protocol change; no process matching in Wine.",
-      "testStrategy": "On both builds, x64 programs: one log line with the fixed values when the policy is on by name or by path, none when it is off, and the caller's own D3DM_VENDOR_ID is kept without mixing. That a child does not inherit the variables is reviewed, not measured. What D3DMetal reports with them on this base, above all on arm64, is not yet tested.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. On both builds, x64 programs: one log line with the fixed values when the policy is on by name or by path, none when it is off, and the caller's own D3DM_VENDOR_ID is kept without mixing. That a child does not inherit the variables is reviewed, not measured. D3DMetal reports the fixed vendor, device and name with the policy and its own identity without it, on both builds.",
       "verification": [
         {
           "path": "dlls/ntdll/unix/env.c",
@@ -900,7 +900,7 @@
       "status": "active",
       "risk": "low",
       "summary": "ntdll Unix side (unix/env.c, unix/loader.c): with the opt-in policy MoltenVKVertexAttributesFromBuffer a process sets MVK_MISSING_VERTEX_ATTRIBUTES_FROM_BUFFER=1 before any Windows code runs, unless the caller set it, and logs one RUNEON_MOLTENVK_VERTEX_ATTRIBUTES line. Every process drops a value a parent's policy set. Port of 0223, moved out of unix/signal_x86_64.c; the same condition on arm64 and x86_64. Needs 0340. No structure, export, unix-call or protocol change; no process matching in Wine.",
-      "testStrategy": "On both builds, x64 programs: one log line with the value 1 when the policy is on, the caller's own value kept, none when the policy is off. What a MoltenVK build draws with it is not covered here.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. On both builds, x64 programs: one log line with the value 1 when the policy is on, the caller's own value kept, none when the policy is off. What a MoltenVK build draws with it is not covered here.",
       "verification": [
         {
           "path": "dlls/ntdll/unix/env.c",
@@ -922,7 +922,7 @@
       "status": "active",
       "risk": "medium",
       "summary": "winemac.drv (opengl.c) and win32u (opengl.c): refuse an OpenGL compatibility context above 2.1, the highest macOS has, instead of answering it with a 2.1 one, so that a program can try a core context. From 3.2 on with ERROR_INVALID_PROFILE_ARB, below with ERROR_INVALID_VERSION_ARB, as the CrossOver 26.3 base did. win32u keeps a requested version above 2.1 for the driver to refuse. No opt-in, see MAINTENANCE.md. Contexts up to 2.1 or without a version, win32u's own contexts and core contexts are unchanged. No structure, export, unix-call or protocol change.",
-      "testStrategy": "x64 and x86 programs on both builds: 38 combinations of version, profile and the forward-compatible flag give a context of at least the requested version or the expected error; a program that asks for 3.3 compatibility and then for 3.3 core gets a 4.1 core context; one that stops after the refusal is reported by 0343 with a legacy context only. Before the patch the 3.3 compatibility request gives a 2.1 context.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. x64 and x86 programs on both builds: 38 combinations of version, profile and the forward-compatible flag give a context of at least the requested version or the expected error; a program that asks for 3.3 compatibility and then for 3.3 core gets a 4.1 core context; one that stops after the refusal is reported by 0343 with a legacy context only. Before the patch the 3.3 compatibility request gives a 2.1 context.",
       "verification": [
         {
           "path": "dlls/winemac.drv/opengl.c",
@@ -1066,7 +1066,7 @@
       "status": "active",
       "risk": "high",
       "summary": "kernelbase CreateProcessInternalW(): the middleware arguments of 0100 and 0212 in one patch. --in-process-gpu for the main process of steamwebhelper.exe, SocialClubHelper.exe and EADesktop.exe, never with --type=; --enable-unsafe-swiftshader and --use-angle=swiftshader for every SocialClubHelper.exe. Same matching and results as the two patches; one function in place of six. Matched by middleware process name, never a game. Always on, see MAINTENANCE.md. No architecture-specific code.",
-      "testStrategy": "On both builds, programs with these names print the command line they get: main processes, --type= children, options already present, a name that only ends like EADesktop.exe, and other programs, each started with an application name and with a command line alone. Steam, the Social Club and the EA app have to be tested on the built runtime.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. On both builds, programs with these names print the command line they get: main processes, --type= children, options already present, a name that only ends like EADesktop.exe, and other programs, each started with an application name and with a command line alone. Steam starts and stops on both builds; the Social Club and the EA app were not started on this base.",
       "verification": [
         {
           "path": "dlls/kernelbase/process.c",
@@ -1303,7 +1303,7 @@
       "status": "active",
       "risk": "low",
       "summary": "Implements _strerror_s, which Windows' CRT provides and Wine only stubbed in msvcr80 to msvcr120 and ucrtbase (also _o__strerror_s), so any caller aborted. The message matches _strerror(); a message that does not fit is truncated as strerror_s() does. Port of 0220 without its conformance test, same code. Always on, see MAINTENANCE.md. No architecture-specific code.",
-      "testStrategy": "On both builds, x64 and x86, each of msvcr80, msvcr90, msvcr100, msvcr110, msvcr120 and ucrtbase: the message with and without a string, truncation, and EINVAL for a NULL buffer and a zero size. Without the patch the first call aborts.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. On both builds, x64 and x86, each of msvcr80, msvcr90, msvcr100, msvcr110, msvcr120 and ucrtbase: the message with and without a string, truncation, and EINVAL for a NULL buffer and a zero size. Without the patch the first call aborts.",
       "verification": [
         {
           "path": "dlls/msvcrt/errno.c",
@@ -1362,7 +1362,7 @@
       "status": "active",
       "risk": "high",
       "summary": "ntdll Unix side (unix/loader.c), arm64 macOS only: a program started from the host ran in a process with 16 KB pages, its children in ones with 4 KB. pre_exec() now asks for the restart through preloader_exec() unless the page size is 4 KB already, so every Windows process has 4 KB pages. The restart is an exec in the same process: pid and parent stay the same, and WINELOADERNOEXEC keeps it from repeating. When posix_spawn() fails the existing execv() keeps 16 KB pages, as before. wineserver keeps 16 KB pages. The x86_64 loader is unchanged. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll).",
-      "testStrategy": "On native arm64: the regions of a program started from the host show 4 KB pages with the patch and 16 KB without, its pid and parent are those of the started process, and wineserver has 16 KB pages. The acceptance probes run as before, and started from the host they now give what they give as a child process. With CrossArchitecture as the emulator, two programs that hung in 3 of 3 starts from the host run. Start time is unchanged (0.21 to 0.25 s). With the restart suppressed by WINELOADERNOEXEC=1 a program runs with 16 KB pages as before.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. On native arm64: the regions of a program started from the host show 4 KB pages with the patch and 16 KB without, its pid and parent are those of the started process, and wineserver has 16 KB pages. The acceptance probes run as before, and started from the host they now give what they give as a child process. With CrossArchitecture as the emulator, two programs that hung in 3 of 3 starts from the host run. Start time is unchanged (0.21 to 0.25 s). With the restart suppressed by WINELOADERNOEXEC=1 a program runs with 16 KB pages as before.",
       "verification": [
         {
           "path": "dlls/ntdll/unix/loader.c",
@@ -1379,7 +1379,7 @@
       "status": "active",
       "risk": "high",
       "summary": "ARM64EC ntdll (signal_arm64ec.c): KiUserExceptionDispatcher() unwound an x64 exception from the ARM64 context of the fault. An emulator that corrects only the x64 context, Apple's CrossArchitecture, left the address in its translated code there: unwind info was not found and the caller's nonvolatile registers were lost after __except. When the two program counters differ, the ARM64 context is made from the x64 one. CrossArchitecture also left InSimulation set, which hung the thread when the program went on in x64 code right after __except; it is cleared. The first access to a guard page, which CrossArchitecture reports as an access violation, keeps its exception code. With FEX the contexts agree and the flag is clear. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll).",
-      "testStrategy": "On native arm64, an x64 program that catches 1000 exceptions with __except in a caller that keeps values in nonvolatile registers, for a null store, ud2, int3, a division by zero, a guard page and RaiseException(), and 20000 vectored continuations; a hardware exception caught by __except with a constant filter, also a second one in the __except block, __finally blocks, longjmp() out of the block and a fault in a callback of native code. With CrossArchitecture and without this patch the constant filter hangs the thread the first time, the registers are lost 1000 of 1000 times in the first five and the guard page has the wrong code; with it, and with FEX with and without it, everything is right.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. On native arm64, an x64 program that catches 1000 exceptions with __except in a caller that keeps values in nonvolatile registers, for a null store, ud2, int3, a division by zero, a guard page and RaiseException(), and 20000 vectored continuations; a hardware exception caught by __except with a constant filter, also a second one in the __except block, __finally blocks, longjmp() out of the block and a fault in a callback of native code. With CrossArchitecture and without this patch the constant filter hangs the thread the first time, the registers are lost 1000 of 1000 times in the first five and the guard page has the wrong code; with it, and with FEX with and without it, everything is right.",
       "provenance": {
         "repository": "https://github.com/metalsharp/MetalSharp-Wine",
         "commit": "5dbad4ca0b3ec3d80a1f044dca37af1423aa0fad",
@@ -1412,7 +1412,7 @@
       "status": "active",
       "risk": "medium",
       "summary": "ARM64EC ntdll (signal_arm64ec.c), only when the loaded emulator module is Apple's CrossArchitecture, by the name in its export directory: code changed by WriteProcessMemory() or NtWriteVirtualMemory(), or through another mapping and then flushed, kept running in its old translation. After those calls the executable pages in the range get the protection they already have once more, which drops the translation. Only within the process: CrossArchitecture never asks for the notifications another process leaves, so code that ran and is then written by another process still runs in its old translation. A flush does it for mapped memory only, so that a JIT compiler does not lose the translations of the page it flushes a function on. No opt-in, see MAINTENANCE.md. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll).",
-      "testStrategy": "On native arm64, x64 program, 1000 rewrites each: with CrossArchitecture and without this patch 999 ran the old code after WriteProcessMemory(), NtWriteVirtualMemory() (also flushed), and a store through a second mapping and FlushInstructionCache() with an RX and an RWX view; none with it. FEX runs new code in all of them with and without it. A second mapping without a flush runs old code with either emulator. Stores by the program itself, alternating with NtWriteVirtualMemory(), run new code too; announcing the protection to the emulator without setting it missed one in two of those. JIT loops keep their speed.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. On native arm64, x64 program, 1000 rewrites each: with CrossArchitecture and without this patch 999 ran the old code after WriteProcessMemory(), NtWriteVirtualMemory() (also flushed), and a store through a second mapping and FlushInstructionCache() with an RX and an RWX view; none with it. FEX runs new code in all of them with and without it. A second mapping without a flush runs old code with either emulator. Stores by the program itself, alternating with NtWriteVirtualMemory(), run new code too; announcing the protection to the emulator without setting it missed one in two of those. JIT loops keep their speed.",
       "provenance": {
         "repository": "https://github.com/metalsharp/MetalSharp-Wine",
         "commit": "e6949e88186e7d43674f992f760735b4c0b9dda6",
@@ -1450,7 +1450,7 @@
       "status": "active",
       "risk": "medium",
       "summary": "server/thread.c, arm64 server only: Apple's CrossArchitecture can keep the suspend signal to itself when it interrupts it on the way into or out of translated code, and a thread that stays in translated code then ran on while GetThreadContext() waited forever. The server signals a thread again every 20 ms until it waits for the cooperative suspend, has sent its context or has ended. An additional signal can't suspend twice, since the suspend count does not change. FEX and native code answer the first signal. No opt-in, see MAINTENANCE.md. No wineserver protocol change; no process matching.",
-      "testStrategy": "On native arm64, x64 program: a thread that rewrites and calls code and makes system calls is suspended, read, optionally set, and resumed in a loop. With CrossArchitecture and without this patch it hangs in most runs, waiting for a context; with it no run hangs, and the slowest answer in ten runs of about 15000 suspends was 389 ms. With a growing delay as in the source commit it was 6139 ms. What it does not fix: at about 1 of 1000 suspends in that loop, a system call of the suspended thread returns a wrong status with CrossArchitecture. FEX answers within 1 ms with and without it, and has no wrong results.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. On native arm64, x64 program: a thread that rewrites and calls code and makes system calls is suspended, read, optionally set, and resumed in a loop. With CrossArchitecture and without this patch it hangs in most runs, waiting for a context; with it no run hangs, and the slowest answer in ten runs of about 15000 suspends was 389 ms. With a growing delay as in the source commit it was 6139 ms. What it does not fix: at about 1 of 1000 suspends in that loop, a system call of the suspended thread returns a wrong status with CrossArchitecture. FEX answers within 1 ms with and without it, and has no wrong results.",
       "provenance": {
         "repository": "https://github.com/metalsharp/MetalSharp-Wine",
         "commit": "30566321bc411be61c57e7387eaf47e580a0e76f",
@@ -1478,7 +1478,7 @@
       "status": "active",
       "risk": "low",
       "summary": "Before mmdevapi asserts that a driver Unix call returned STATUS_SUCCESS, logs the driver name, call code and status on the default err channel. The audio drivers report device errors through their result parameter, so a non-zero status means the call did not complete, for example a fault in the Unix library returned as its exception code; the assertion message alone names neither the call nor the status. Diagnostic only: the assertion and all other behaviour are unchanged, and the line is written only on a path that aborts the process.",
-      "testStrategy": "Both builds compile it without a new warning. The line appears only before an existing assertion; no local reproduction of the failing call exists.",
+      "testStrategy": "Not tested automatically. Both builds compile it without a new warning. The line appears only before an existing assertion; no local reproduction of the failing call exists.",
       "verification": [
         {
           "path": "dlls/mmdevapi/main.c",
@@ -1523,7 +1523,7 @@
       "status": "active",
       "risk": "medium",
       "summary": "On macOS, list NV12 in the winegstreamer video decoders again (removing CrossOver hack 26265's skip) and report MF_SA_D3D_AWARE and MF_SA_D3D11_AWARE as FALSE so frames go to system memory, unlike Windows and WineHQ. Not opt-in and never keyed on a program, see MAINTENANCE.md.",
-      "testStrategy": "Both builds compile it. The base still hides NV12 on macOS. A player that accepts only NV12 has to be tested on the built runtime.",
+      "testStrategy": "Not tested automatically. Both builds compile it. The base still hides NV12 on macOS. A player that accepts only NV12 has to be tested on the built runtime.",
       "verification": [
         {
           "path": "dlls/winegstreamer/video_decoder.c",
@@ -1540,7 +1540,7 @@
       "status": "active",
       "risk": "low",
       "summary": "Applies without an opt-in: mf is not in the module lists that allow behaviour fixes without one, and this fixes wrong audio output (loud noise), not a crash, leak or hang. Windows' streaming audio renderer supports both PCM and float formats; Wine's renderer always renders in the device mix format and copies samples into it unchanged, so it must reject an input type whose subtype differs from that format, or is missing, even when the sample rate, channel count, bits per sample, block alignment and average byte rate match. check_media_type() now also compares MF_MT_SUBTYPE with the renderer's type, so the topology loader inserts a converter. Before, a source exposing 32-bit integer PCM (WMA Lossless 24-bit decoded through the GStreamer fallback) was accepted by a 32-bit float mix format and played as float. Affects IsMediaTypeSupported() and SetCurrentMediaType(); WineHQ master has the same check unfixed.",
-      "testStrategy": "Wine's own mf tests, built from the patched source and run on both builds, x64 and x86: test_sar() passes, with the switched subtypes this patch adds.",
+      "testStrategy": "test_sar() in dlls/mf/tests/mf.c, built from the patched source and run by the maintainer on both builds, x64 and x86, passes, with the switched subtypes this patch adds.",
       "verification": [
         {
           "path": "dlls/mf/sar.c",
@@ -1568,7 +1568,7 @@
         "note": "Proton commit (2023-08-08, CW-Bug-Id #22569), carried on proton_10.0, experimental_10.0 and bleeding-edge; backported unchanged. Proton's Wine tree is LGPL-2.1-or-later. Not in WineHQ master as of 2026-12-07."
       },
       "summary": "The built-in IME UI window returns 0 instead of 1 for WM_IME_CONTROL. The return value depends on the subcommand: for IMC_CLOSESTATUSWINDOW Windows returns 0 on success and does nothing when the status window is already hidden; Wine's built-in IME has no status window yet answered every subcommand with 1, so a program that closes the status window at start and exits on a non-zero result could not start. That subcommand now matches Windows; the others follow Proton's uniform 0, which is not Windows behaviour for all of them: IMC_GETSTATUSWINDOWPOS now reads as position (0, 0), and IMC_GETCOMPOSITIONWINDOW, IMC_GETCANDIDATEPOS and IMC_GETCOMPOSITIONFONT report success with an unfilled output structure, whose use depends on the caller. No Wine component depends on the return value; only the imm32 tests send it. The FIXME and every other message are unchanged. No opt-in. It identifies no process. WineHQ master still returns 1. The unix call table and the server protocol are unchanged. Medium risk: it changes what every program using the built-in IME sees for the query subcommands.",
-      "testStrategy": "A program sends WM_IME_CONTROL to the default IME window, x64 and x86, on both builds: the result is 0. Without the patch it is 1.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. A program sends WM_IME_CONTROL to the default IME window, x64 and x86, on both builds: the result is 0. Without the patch it is 1.",
       "verification": [
         {
           "path": "dlls/imm32/ime.c",
@@ -1607,7 +1607,7 @@
       "status": "active",
       "risk": "low",
       "summary": "Wine's GStreamer media source keeps one decoded buffer per stream, so samples of a stream nobody is reading yet can only wait in decodebin's multiqueue between the demuxer and the decoders, whose only hard limit once playback starts is 8 MiB per stream (since GStreamer 1.20; the buffer-count limit grows while another queue is empty and time is not limited). A program that reads a synchronous Source Reader from one thread and keeps audio a few seconds ahead of video filled the video queue of a high bitrate file; the demuxer blocked on it, the audio queue ran empty and the audio read never returned (a 1024x576 WMV3/WMA2 ASF cutscene). Windows media sources buffer the samples that accumulate between RequestSample() calls. decodebin's max-size-bytes is set to 64 MiB, so each compressed queue may hold up to 64 MiB while its stream is not being read; a stream left further behind still blocks the demuxer, as before. Readers that keep every selected stream in step use no more memory than before; a stream read alone (others deselected or ended) may now be read ahead up to 64 MiB instead of 8 MiB. The buffer-count and time limits, buffering (network) streams and the prerolling limits are unchanged. Applies to every wg_parser user (media source, WM reader, DirectShow parser) without an opt-in: it is a deadlock fix and identifies no process.",
-      "testStrategy": "Both builds compile it, and media sources and media engine probes pass on both. The stall with a high bitrate file was not repeated on this base.",
+      "testStrategy": "Not tested automatically. Both builds compile it, and media sources and media engine probes pass on both. The stall with a high bitrate file was not repeated on this base; tests/mf-source-reader-interleave-probe.c is the probe for it and needs a generated file.",
       "verification": [
         {
           "path": "dlls/winegstreamer/wg_parser.c",
@@ -1630,7 +1630,7 @@
         "note": "Adapted downstream implementation, not a WineHQ backport."
       },
       "summary": "winegstreamer.so (wg_transform.c): a video buffer pool whose allocation caps GStreamer cannot describe is declined instead of offered with buffers of size zero. Port of 0106. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
-      "testStrategy": "Both builds compile it; decoding through the media source, the source reader and the media engine works on both. A decoder that sends unfixed caps was not tested.",
+      "testStrategy": "Not tested automatically. Both builds compile it; decoding through the media source, the source reader and the media engine works on both. A decoder that sends unfixed caps was not tested.",
       "verification": [
         {
           "path": "dlls/winegstreamer/wg_transform.c",
@@ -1669,7 +1669,7 @@
       "status": "active",
       "risk": "medium",
       "summary": "Corrections to upstream commits the base contains: windowscodecs (lock kept on an error path), ieframe (allocation checks), winhttp (option size), ntdll Unix side (free space query without a value), winecoreaudio (spatial mixer with an incomplete channel mask), wbemprox (double free for a key without values) and dbghelp (use after free in three error paths). The parts of 0079, 0087, 0145, 0167 and 0187 that were not upstream code. Error paths and invalid input only. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
-      "testStrategy": "Both builds compile it without a new warning; each defect was confirmed in the base source. The paths need allocation failures, malformed files or unusual audio devices and were not triggered.",
+      "testStrategy": "Not tested automatically. Both builds compile it without a new warning; each defect was confirmed in the base source. The paths need allocation failures, malformed files or unusual audio devices and were not triggered.",
       "verification": [
         {
           "path": "dlls/dbghelp/pdb.c",
@@ -1716,7 +1716,7 @@
       "status": "active",
       "risk": "low",
       "summary": "dsound, i386 code compiled with GCC: scalar floating point math uses SSE instead of the x87 unit, which is slow under Rosetta. Port of 0120 as a pragma, so that the clang of the arm64 build, which uses SSE anyway, ignores it. The module is otherwise unchanged. No opt-in, see MAINTENANCE.md.",
-      "testStrategy": "Disassembly of the i386 objects of the x86_64 build: mixer.o has no x87 arithmetic left (103 x87 instructions before, 4 loads and stores after). The arm64 build had none before either. On both builds an x64 and an x86 program play a 44.1 kHz buffer. Audible stutter was not tested.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. Disassembly of the i386 objects of the x86_64 build: mixer.o has no x87 arithmetic left (103 x87 instructions before, 4 loads and stores after). The arm64 build had none before either. On both builds an x64 and an x86 program play a 44.1 kHz buffer. Audible stutter was not tested.",
       "verification": [
         {
           "path": "dlls/dsound/dsound_private.h",
@@ -1872,7 +1872,7 @@
       ],
       "adaptation": "All eight commits have upstream's production code, at the places upstream has them. Test-only hunks are omitted.",
       "summary": "Eight fixes of wine-12.0-rc1 and rc2, the commits of 0226: setupapi no longer asks forever for a missing source file; xmllite reads documents longer than one chunk with multibyte characters or UTF-16 correctly; wined3d updates the fragment settings when colour keying changes and has the right size for two packed formats, as d3dx9 now has; d3d11 checks the array size of 1D array views. No architecture-specific code.",
-      "testStrategy": "Both builds compile every module without a new warning. Each defect was confirmed in the base source. Not run: Wine's tests of these modules.",
+      "testStrategy": "Not tested automatically. Both builds compile every module without a new warning. Each defect was confirmed in the base source. Not run: Wine's tests of these modules.",
       "verification": [
         {
           "path": "dlls/setupapi/devinst.c",
@@ -1937,7 +1937,7 @@
       "status": "active",
       "risk": "medium",
       "summary": "mfplat and mf: End*() of an asynchronous source resolver request returns the handler's own error and removes the request, and the scheme handlers create media sources asynchronously, so concurrent opens no longer block each other on the I/O queue. One patch for 0189 and 0190. No opt-in, see MAINTENANCE.md. No structure shared between modules, no architecture-specific code.",
-      "testStrategy": "test_source_resolver_async() in dlls/mfplat/tests/mfplat.c, built from the patched source and run on both builds, x64 and x86: errors and handler states of failing requests, and concurrent opens that complete. No failure in the mfplat and mf tests but four in an existing Direct3D texture test.",
+      "testStrategy": "test_source_resolver_async() in dlls/mfplat/tests/mfplat.c, built from the patched source and run by the maintainer on both builds, x64 and x86: errors and handler states of failing requests, and concurrent opens that complete. No failure in the mfplat and mf tests but four in an existing Direct3D texture test.",
       "verification": [
         {
           "path": "dlls/mf/scheme_handler.c",
@@ -1959,7 +1959,7 @@
       "status": "active",
       "risk": "medium",
       "summary": "mf streaming audio renderer: SetPresentationClock() and Shutdown() call the presentation clock after the renderer lock is released, which removes a deadlock between a thread that reads the time and one that shuts the renderer down. Port of 0200 with its tests. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
-      "testStrategy": "test_sar_clock_calls_unlocked() and test_sar_end_of_segment_clock() in dlls/mf/tests/mf.c, built from the patched source and run on both builds, x64 and x86, with the module's other tests: no failure.",
+      "testStrategy": "test_sar_clock_calls_unlocked() and test_sar_end_of_segment_clock() in dlls/mf/tests/mf.c, built from the patched source and run by the maintainer on both builds, x64 and x86, with the module's other tests: no failure.",
       "verification": [
         {
           "path": "dlls/mf/tests/mf.c",
@@ -2009,7 +2009,7 @@
         "note": "Adapted from patches/wine-audio-devices.patch without its Bluetooth microphone policy; 0207 and the changes for this base are by Runeon contributors."
       },
       "summary": "mmdevapi and winecoreaudio: audio devices added, removed or made default while a program runs reach it through IMMNotificationClient, and streams of a removed device return AUDCLNT_E_DEVICE_INVALIDATED. One patch for 0154 and 0207. A new entry at the end of the audio drivers' unix call table; mmdevapi and the drivers have to come from one build, as before. Every process that loads mmdevapi has a thread waiting for changes and keeps mmdevapi loaded. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
-      "testStrategy": "On both builds, x64 and x86, an aggregate device is created and removed while a program runs: it is told about the device, plays to it, gets AUDCLNT_E_DEVICE_INVALIDATED when it goes and can open the default device again. Without the patch the program hears of nothing. A changed default device and real hardware have to be tested by hand.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. On both builds, x64 and x86, an aggregate device is created and removed while a program runs: it is told about the device, plays to it, gets AUDCLNT_E_DEVICE_INVALIDATED when it goes and can open the default device again. Without the patch the program hears of nothing. A changed default device and real hardware have to be tested by hand.",
       "verification": [
         {
           "path": "dlls/mmdevapi/unixlib.h",
@@ -2042,7 +2042,7 @@
       ],
       "adaptation": "97ef6847c6 unchanged. cb34d5d2d9: only the context of SOURCES in dlls/winemac.drv/Makefile.in, where the base has cocoa_icon_utils.m.",
       "summary": "winemac.drv: mouse input is sent from the Cocoa thread, and WM_INPUT raw motion comes from GCMouse on macOS 14 and later, without pointer acceleration, as on Windows. Two upstream commits; 0382 builds on them. The driver links the GameController framework. No architecture-specific code.",
-      "testStrategy": "Both builds compile it without a new warning. WM_INPUT with a real mouse has to be tested by hand: the system posts no GCMouse reports for synthetic events.",
+      "testStrategy": "Not tested automatically. Both builds compile it without a new warning. WM_INPUT with a real mouse has to be tested by hand: the system posts no GCMouse reports for synthetic events.",
       "verification": [
         {
           "path": "dlls/winemac.drv/Makefile.in",
@@ -2065,7 +2065,7 @@
         "note": "Adapted from patches/wine-mouselook.patch by way of 0156; rewritten on the input path of 0381."
       },
       "summary": "winemac.drv: while a client hides the cursor and confines or re-centres it, the Mac pointer is frozen and motion is delivered as relative movement, from GCMouse without pointer acceleration; SetCursorPos() and GetCursorPos() no longer wait for the main thread. Port of 0156 on top of 0381. On by default, as 0156; the Mac Driver option RelativeMouse=N turns it and GCMouse off, also per program. Outside the mode WM_INPUT takes GCMouse motion only while a mouse other than a trackpad reports it. Never keyed on a program. No structure, unix-call or protocol change. No architecture-specific code.",
-      "testStrategy": "Both builds compile it without a new warning. SetCursorPos() and GetCursorPos() agree on both builds, x64 and x86, for a window that hides and confines or re-centres the cursor. The mode itself, clicks, scrolls, switching applications and a real mouse have to be tested by hand on an unlocked screen; this was not done yet.",
+      "testStrategy": "Not tested automatically. Both builds compile it without a new warning. SetCursorPos() and GetCursorPos() agree on both builds, x64 and x86, for a window that hides and confines or re-centres the cursor. The mode itself, clicks, scrolls, switching applications and a real mouse have to be tested by hand on an unlocked screen; this was not done yet.",
       "verification": [
         {
           "path": "dlls/winemac.drv/cocoa_app.m",
@@ -2120,7 +2120,7 @@
         "note": "Adapted from the activation_resync_needed part of patches/wine-winemac-activation.patch."
       },
       "summary": "winemac.drv: the display list is read again on activation only the first time, after a real resign, after a change of the display configuration and after a permission dialog, not for repeated activation notifications. Port of 0153. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
-      "testStrategy": "Both builds compile it. Repeated notifications in a full-screen game were not reproduced; the need for the patch on this base is to be decided there.",
+      "testStrategy": "Not tested automatically. Both builds compile it. Repeated notifications in a full-screen game were not reproduced; the need for the patch on this base is to be decided there.",
       "verification": [
         {
           "path": "dlls/winemac.drv/cocoa_app.m",
@@ -2143,7 +2143,7 @@
         "note": "Patch 0015 by way of 0129; rewritten for this base, which sets the buffer itself."
       },
       "summary": "winecoreaudio: the device I/O buffer is lowered to half the period of a stream instead of set to the whole period, and the default period is 10 ms, as on Windows, instead of the current buffer. A client that keeps between one and two periods queued no longer has part of its sound replaced by silence. Port of 0129. No opt-in, see MAINTENANCE.md. No structure, unix-call or protocol change; no architecture-specific code.",
-      "testStrategy": "On both builds, x64 and x86, three render streams one after the other keep one and a half periods queued for three seconds: at most 0.5% silence and a period of 10 ms each. Without the patch up to 17% silence. A client that keeps exactly one period still has gaps, about half as many. A game's own sound has to be tested on the built runtime.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. On both builds, x64 and x86, three render streams one after the other keep one and a half periods queued for three seconds: at most 0.5% silence and a period of 10 ms each. Without the patch up to 17% silence. A client that keeps exactly one period still has gaps, about half as many. A game's own sound has to be tested on the built runtime.",
       "verification": [
         {
           "path": "dlls/winecoreaudio.drv/coreaudio.c",
@@ -2340,7 +2340,7 @@
       "status": "active",
       "risk": "low",
       "summary": "loader, x86_64 macOS only: a loader started through a symlink into an app bundle loads the ntdll.so next to that symlink. Port of 0126; the packaged layout is the switch, and without it nothing changes. Takes no effect on arm64, where the base has its own lookup for wine.app.",
-      "testStrategy": "On the x86_64 build, with the loader moved to a bundle and lib/wine/x86_64-unix/wine a symlink to it: cmd starts; without the patch it does not. The arm64 object has none of it.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. On the x86_64 build, with the loader moved to a bundle and lib/wine/x86_64-unix/wine a symlink to it: cmd starts; without the patch it does not. The arm64 object has none of it.",
       "verification": [
         {
           "path": "loader/main.c",
@@ -2589,7 +2589,7 @@
       "status": "active",
       "risk": "high",
       "summary": "ntdll Unix side, x86_64 macOS under Rosetta only: opt-in MetalShaderCacheExpand policy that raises Metal's shader cache limit from 1 GiB to 3 GiB in the process. Port of 0165. Without the value, and on arm64, nothing changes. No structure, export, unix-call or protocol change.",
-      "testStrategy": "On the x86_64 build, a program that opens a window with and without the value: the marker says active with the value and is absent without it. A cache of more than 1 GiB was not filled.",
+      "testStrategy": "On the x86_64 build, tests/metal-shader-cache-path-probe.c with and without the value: the marker says active with the value and is absent without it. A cache of more than 1 GiB was not filled.",
       "verification": [
         {
           "path": "dlls/ntdll/unix/signal_x86_64.c",
@@ -2616,7 +2616,7 @@
       "status": "active",
       "risk": "high",
       "summary": "ntdll Unix side, x86_64 macOS under Rosetta only: opt-in MetalShaderCacheOwnDirectory policy that gives a program its own Metal shader cache directory. Port of 0214, same directory names. Without the value, and on arm64, nothing changes. No structure, export, unix-call or protocol change.",
-      "testStrategy": "On the x86_64 build, a program that opens a window with and without the value: the marker says active with the value and is absent without it, also with only the policy of 0407 set. A second start was not timed.",
+      "testStrategy": "On the x86_64 build, tests/metal-shader-cache-path-probe.c with and without the value: the marker says active with the value and is absent without it, also with only the policy of 0407 set. A second start was not timed.",
       "verification": [
         {
           "path": "dlls/ntdll/unix/signal_x86_64.c",
@@ -2649,7 +2649,7 @@
         "note": "Code unchanged. LGPL-2.1-or-later."
       },
       "summary": "libs/ffmpeg, ARM64EC objects only: the YUV to RGB conversion and the horizontal scaler for 16-bit components no longer reuse a register that is still needed. No opt-in, see MAINTENANCE.md. Neither the aarch64 nor the x86_64 objects change. After applying it, rebuild the modules that link FFmpeg.",
-      "testStrategy": "An x64 program on the arm64 build converts a flat NV12 frame with the video processor transform: 1024 of 4096 pixels had a wrong colour before, none after; ARM64 programs and the x86_64 build were right before and after. The two sources of the six 16-bit horizontal scalers, assembled for the host and compared on 1200 random lines: the ARM64EC one crashed before and gives the results of the aarch64 one after. The scaler was not reached through a Windows program.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. An x64 program on the arm64 build converts a flat NV12 frame with the video processor transform: 1024 of 4096 pixels had a wrong colour before, none after; ARM64 programs and the x86_64 build were right before and after. The two sources of the six 16-bit horizontal scalers, assembled for the host and compared on 1200 random lines: the ARM64EC one crashed before and gives the results of the aarch64 one after. The scaler was not reached through a Windows program.",
       "verification": [
         {
           "path": "libs/ffmpeg/libswscale/arm64ec/yuv2rgb_neon.S",
@@ -2671,7 +2671,7 @@
       ],
       "adaptation": "None.",
       "summary": "wineserver (get_image_params()) and ntdll Unix side (map_image_view()): an executable marked as movable whose relocation data cannot be read stays at its preferred base. No architecture-specific code. ABI-sensitive modules (server, ntdll); no structure, export, unix-call or protocol change.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: an executable whose relocation directory lies outside its sections, or in a part of a section the file does not have, crashed at its first absolute address before and runs at its base after; the same program with usable relocations still runs relocated.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: an executable whose relocation directory lies outside its sections, or in a part of a section the file does not have, crashed at its first absolute address before and runs at its base after; the same program with usable relocations still runs relocated.",
       "verification": [
         {
           "path": "server/mapping.c",
@@ -2693,7 +2693,7 @@
       "status": "active",
       "risk": "low",
       "summary": "ntdll Unix side (get_timezone_info()): Singapore, Malaysia, the Dominican Republic and Danmarkshavn no longer get a UTC offset that is an hour off. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (ntdll); no structure, export, unix-call or protocol change.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: GetTimeZoneInformation() and GetDynamicTimeZoneInformation() with TZ set to Asia/Singapore gave a bias of -420 before and -480 after. Fourteen more zones on both builds, among them London, Dublin, Casablanca, Lord Howe and New York: the three other wrong ones are fixed, the rest are as before. The rule was also compared on the host for all 599 zones and 276 months.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: GetTimeZoneInformation() and GetDynamicTimeZoneInformation() with TZ set to Asia/Singapore gave a bias of -420 before and -480 after. Fourteen more zones on both builds, among them London, Dublin, Casablanca, Lord Howe and New York: the three other wrong ones are fixed, the rest are as before. The rule was also compared on the host for all 599 zones and 276 months.",
       "verification": [
         {
           "path": "dlls/ntdll/unix/system.c",
@@ -2715,7 +2715,7 @@
       ],
       "adaptation": "dlls/winhttp/request.c: upstream waits without limit when no response timeout is set. Here the receive timeout of WinHttpSetTimeouts() or WINHTTP_OPTION_RECEIVE_TIMEOUT, 30 seconds by default, limits the wait instead, as Windows documents it for every receive.",
       "summary": "winhttp (get_receive_response_timeout()): without a response timeout of its own, waiting for a response ends with the receive timeout of the request instead of after 21 seconds. No architecture-specific code.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: against a local server, a response after 24 seconds failed with WSAETIMEDOUT at 21 seconds before and arrives after. A 3 second WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT ends the wait at 3 seconds before and after. A 3 second receive timeout of WinHttpSetTimeouts() was ignored before and ends it at 3 seconds after; with an infinite one a response after 33 seconds arrives. The default value reported for the option stays -1. Also checked after: no limit with 0 or -1, the 30 second default, a limit set on the request after it was sent, a redirect and an asynchronous request; a response timeout of its own still wins. A timed out wait reports WSAETIMEDOUT, not ERROR_WINHTTP_TIMEOUT, before and after.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: against a local server, a response after 24 seconds failed with WSAETIMEDOUT at 21 seconds before and arrives after. A 3 second WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT ends the wait at 3 seconds before and after. A 3 second receive timeout of WinHttpSetTimeouts() was ignored before and ends it at 3 seconds after; with an infinite one a response after 33 seconds arrives. The default value reported for the option stays -1. Also checked after: no limit with 0 or -1, the 30 second default, a limit set on the request after it was sent, a redirect and an asynchronous request; a response timeout of its own still wins. A timed out wait reports WSAETIMEDOUT, not ERROR_WINHTTP_TIMEOUT, before and after.",
       "verification": [
         {
           "path": "dlls/winhttp/request.c",
@@ -2738,7 +2738,7 @@
         "note": "Port by TxCsOffc of a MetalHorizon patch, LGPL-2.1-only by its author; the checks for a second upgrade and for WINHTTP_OPTION_SERVER_CBT are added."
       },
       "summary": "winhttp (WinHttpWebSocketCompleteUpgrade(), write_data()): the connection of an upgraded request belongs to the WebSocket and never returns to the keep-alive pool. LGPL-2.1-only. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: against a local server, after an upgrade the program reads the request, sends another one to the same host and uses the WebSocket. Before, that second request went over the connection of the WebSocket, and writing to the upgraded request crashed. After, it has a connection of its own and the WebSocket still echoes, also after the request is closed; writing to the request or upgrading it again fails with ERROR_WINHTTP_INCORRECT_HANDLE_STATE, and ordinary keep-alive still works. WINHTTP_OPTION_SERVER_CBT of a request without a connection, tested on one not sent yet, crashed before and gives the same error after.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: against a local server, after an upgrade the program reads the request, sends another one to the same host and uses the WebSocket. Before, that second request went over the connection of the WebSocket, and writing to the upgraded request crashed. After, it has a connection of its own and the WebSocket still echoes, also after the request is closed; writing to the request or upgrading it again fails with ERROR_WINHTTP_INCORRECT_HANDLE_STATE, and ordinary keep-alive still works. WINHTTP_OPTION_SERVER_CBT of a request without a connection, tested on one not sent yet, crashed before and gives the same error after.",
       "verification": [
         {
           "path": "dlls/winhttp/socket.c",
@@ -2766,7 +2766,7 @@
         "note": "Code unchanged. LGPL-2.1-or-later."
       },
       "summary": "gdi32: adds the exports D3DKMTGetProcessSchedulingPriorityClass() and D3DKMTSetProcessSchedulingPriorityClass(). A priority is accepted without effect and always reported as normal. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: both exports were missing before; after, the calls return the documented status for valid and invalid classes and a null pointer.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: both exports were missing before; after, the calls return the documented status for valid and invalid classes and a null pointer.",
       "verification": [
         {
           "path": "dlls/gdi32/gdi32.spec",
@@ -2796,7 +2796,7 @@
       ],
       "adaptation": "None.",
       "summary": "wined3d: the Vulkan renderer frees a back buffer view once, a partial texture update keeps the rest of the texture, and both ends of the command queue are read with acquire semantics (of effect on ARM64 only). Only programs that use wined3d are affected, not those on D3DMetal or DXMT.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds and ARM64 programs on arm64, with the built-in d3d11 on the Vulkan renderer: 50 rounds of creating, clearing and releasing a view of a back buffer corrupted the heap or crashed in 9 of 18 runs on arm64 and 3 of 6 on x86_64 before, in none after. A 16x16 update of a 64x64 texture drawn with GDI lost the other 3840 pixels before and none after. The two reads of the command queue were checked in the source only: each pairs with the WriteRelease() of the other side, which the base already has.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. x64 and i686 programs on arm64 and x86_64 builds and ARM64 programs on arm64, with the built-in d3d11 on the Vulkan renderer: 50 rounds of creating, clearing and releasing a view of a back buffer corrupted the heap or crashed in 9 of 18 runs on arm64 and 3 of 6 on x86_64 before, in none after. A 16x16 update of a 64x64 texture drawn with GDI lost the other 3840 pixels before and none after. The two reads of the command queue were checked in the source only: each pairs with the WriteRelease() of the other side, which the base already has.",
       "verification": [
         {
           "path": "dlls/wined3d/adapter_vk.c",
@@ -2833,7 +2833,7 @@
       ],
       "adaptation": "None; upstream's test hunk is left out.",
       "summary": "kernelbase (CharPrevExA(), also behind CharPrevA()): steps back by whole characters in the double-byte code pages. Single-byte code pages and UTF-8 do not change. No architecture-specific code.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: CharPrevExA() at every character boundary of random valid text in code pages 932, 936, 949 and 950: 5 to 14% of 135,000 to 166,000 results were wrong before, none after; 1252 and 65001 are as before.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: CharPrevExA() at every character boundary of random valid text in code pages 932, 936, 949 and 950: 5 to 14% of 135,000 to 166,000 results were wrong before, none after; 1252 and 65001 are as before.",
       "verification": [
         {
           "path": "dlls/kernelbase/string.c",
@@ -2855,7 +2855,7 @@
       ],
       "adaptation": "None; upstream's test hunk is left out.",
       "summary": "msvcrt and the other C runtimes built from it (__C_specific_handler()): no __finally handler past the target __except record runs during an unwind. The counterpart of 0326. x86_64, ARM64 and ARM64EC; i386 has another handler.",
-      "testStrategy": "x64 programs on arm64 and x86_64 builds and ARM64 programs on arm64 call __C_specific_handler() of msvcrt, ucrtbase and msvcr120 with the scope table of upstream's test: the outer __finally ran before and does not after.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. x64 programs on arm64 and x86_64 builds and ARM64 programs on arm64 call __C_specific_handler() of msvcrt, ucrtbase and msvcr120 with the scope table of upstream's test: the outer __finally ran before and does not after.",
       "verification": [
         {
           "path": "dlls/msvcrt/except.c",
@@ -2878,7 +2878,7 @@
         "note": "Code unchanged. LGPL-2.1-or-later."
       },
       "summary": "ntdll PE side (perform_relocations()): the header of an image loaded away from its preferred base gives the address it was loaded at. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (ntdll); no structure, export, unix-call or protocol change.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: the second of two DLLs with the same base kept the preferred base in its header before and has its own address after, with the header read-only again; the first one, at its base, is unchanged. ARM64 images are relocated by the Unix side and were right before.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: the second of two DLLs with the same base kept the preferred base in its header before and has its own address after, with the header read-only again; the first one, at its base, is unchanged. ARM64 images are relocated by the Unix side and were right before.",
       "verification": [
         {
           "path": "dlls/ntdll/loader.c",
@@ -2901,7 +2901,7 @@
         "note": "Code unchanged. LGPL-2.1-or-later."
       },
       "summary": "ntdll Unix side (NtLockFile()): a lock granted at once queues its packet on the completion port of the file. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (ntdll); no structure, export, unix-call or protocol change.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: LockFileEx() on a file with a completion port: no packet before, one with the right key and overlapped after. None for a lock that fails, for LockFile(), for an event with its low bit set and with FILE_SKIP_COMPLETION_PORT_ON_SUCCESS. A lock that has to wait first was not tested; its completion is not part of this patch.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: LockFileEx() on a file with a completion port: no packet before, one with the right key and overlapped after. None for a lock that fails, for LockFile(), for an event with its low bit set and with FILE_SKIP_COMPLETION_PORT_ON_SUCCESS. A lock that has to wait first was not tested; its completion is not part of this patch.",
       "verification": [
         {
           "path": "dlls/ntdll/unix/file.c",
@@ -2924,7 +2924,7 @@
         "note": "Mechanism only; implemented anew in the server. LGPL-2.1-or-later."
       },
       "summary": "wineserver (default_fd_set_file_info()), wow64 and kernelbase (SetFileInformationByHandle()): FileAllocationInformation truncates a file to a smaller size, rounded up to a 4 KB cluster as on NTFS, and accepts a larger one without reserving space. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive modules (server, wow64); no structure, export, unix-call or protocol change.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: both calls failed before. After, reserving 1 MiB leaves a 5000 byte file as it is, 4097 bytes keep all of it, 4000 bytes truncate it to 4096 and 0 empties it, with what is left unchanged, a negative size, a short buffer and a handle without write access fail, and a file with a mapped view cannot be truncated, as with FileEndOfFileInfo.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: both calls failed before. After, reserving 1 MiB leaves a 5000 byte file as it is, 4097 bytes keep all of it, 4000 bytes truncate it to 4096 and 0 empties it, with what is left unchanged, a negative size, a short buffer and a handle without write access fail, and a file with a mapped view cannot be truncated, as with FileEndOfFileInfo.",
       "verification": [
         {
           "path": "server/fd.c",
@@ -2962,7 +2962,7 @@
         "note": "Code unchanged. LGPL-2.1-or-later."
       },
       "summary": "wineserver (recv_socket and send_socket): a send or receive on a stream socket that was never connected fails with WSAENOTCONN instead of waiting forever on macOS. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (server); no structure, export, unix-call or protocol change.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: blocking send() and recv(), recv() on a listening socket and an overlapped WSARecv() on an unconnected TCP socket did not return before and fail with WSAENOTCONN after. A non-blocking socket, a ConnectEx() in progress, a connected socket with a receive timeout, a blocked recv() that gets data later, a peer that closed and a datagram socket are as before.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: blocking send() and recv(), recv() on a listening socket and an overlapped WSARecv() on an unconnected TCP socket did not return before and fail with WSAENOTCONN after. A non-blocking socket, a ConnectEx() in progress, a connected socket with a receive timeout, a blocked recv() that gets data later, a peer that closed and a datagram socket are as before.",
       "verification": [
         {
           "path": "server/sock.c",
@@ -2990,7 +2990,7 @@
         "note": "GetPointerDevice() taken over; FindPackagesByPackageFamily() rewritten on the package list of this base. LGPL-2.1-or-later."
       },
       "summary": "kernelbase, kernel32 and user32: adds the exports FindPackagesByPackageFamily(), answered from the registered framework packages, and GetPointerDevice(), which knows no device. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: both exports were missing before, also through the api-ms-win-appmodel-runtime forwarder. After, an unknown family gives no package, the Visual C++ libraries give what GetPackagesByPackageFamily() gives, a too small buffer and missing arguments fail as documented, and GetPointerDevice() fails with ERROR_INVALID_PARAMETER.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: both exports were missing before, also through the api-ms-win-appmodel-runtime forwarder. After, an unknown family gives no package, the Visual C++ libraries give what GetPackagesByPackageFamily() gives, a too small buffer and missing arguments fail as documented, and GetPointerDevice() fails with ERROR_INVALID_PARAMETER.",
       "verification": [
         {
           "path": "dlls/kernelbase/kernelbase.spec",
@@ -3023,7 +3023,7 @@
         "note": "Code unchanged. LGPL-2.1-or-later."
       },
       "summary": "ntdll Unix side (virtual_init_user_shared_data()): KUSER_SHARED_DATA.QpcFrequency gives the frequency of QueryPerformanceFrequency(). The counter bypass stays disabled. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (ntdll); one more field of the shared page is set, no structure, export, unix-call or protocol change.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: the field was 0 before and equals QueryPerformanceFrequency() after; QpcBypassEnabled is 0, and an interval of the counter divided by the field matches GetTickCount64().",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: the field was 0 before and equals QueryPerformanceFrequency() after; QpcBypassEnabled is 0, and an interval of the counter divided by the field matches GetTickCount64().",
       "verification": [
         {
           "path": "dlls/ntdll/unix/virtual.c",
