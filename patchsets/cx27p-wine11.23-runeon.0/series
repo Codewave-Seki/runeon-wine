@@ -126,4 +126,5 @@ patches/upstream/0452-wine-12.0-rc2-winemac-layout-selection.patch
 patches/upstream/0453-wine-12.0-winemac-cursor-names.patch
 patches/runeon/0454-winemac-keys-without-ime-effect.patch
 patches/runeon/0455-winemac-unchanged-keyboard-layout.patch
+patches/runeon/0456-winemac-input-source-changes.patch
 patches/runeon/0479-win32u-reused-window-handle.patch

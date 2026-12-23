@@ -3416,6 +3416,28 @@
     },
     {
       "order": 129,
+      "path": "patches/runeon/0456-winemac-input-source-changes.patch",
+      "sha256": "09ba4b91f43d472adf86e56fd9283204d51689d7e5d9668105455caba65ba846",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "winemac.drv (WineApplicationController): switching the macOS input source while a program runs changes its keyboard layout, also when no text input context is in use. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-sources). x86_64 and i686 programs on arm64 and x86_64 builds, with a helper library in their own processes that plays the part of macOS: the notice of a switch from Pinyin to ABC and back changed nothing before and gives the layouts 0x0409 and 0x0804 after; the same notice without a change sends no WM_CANCELMODE. The delivery by macOS itself needs a person who switches the source.",
+      "verification": [
+        {
+          "path": "dlls/winemac.drv/cocoa_app.m",
+          "contains": "- (void) selectedKeyboardInputSourceChanged",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winemac.drv/cocoa_app.m",
+          "contains": "kTISNotifySelectedKeyboardInputSourceChanged",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 130,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",
