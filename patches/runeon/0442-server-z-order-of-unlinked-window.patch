@@ -1,0 +1,58 @@
+From: Alexander Theißen <alex@theissen.io>
+Subject: [PATCH] server: Don't walk the z-order from a window that is not linked.
+
+A child window that is being destroyed is taken out of the z-order before it
+gets WM_NCDESTROY. FindWindowEx() or a similar call that starts from it at
+that moment sent wineserver into an endless loop, and every program of the
+prefix stopped.
+
+get_next_window() and get_prev_window() return NULL for such a window, as
+get_window_tree() does.
+
+Source: athei/wine commit
+39d4be1d51f20abf013b3e4149c6fefb9b047988. LGPL-2.1-or-later, as Wine.
+Code unchanged. Wine bug 60349.
+
+diff --git a/server/window.c b/server/window.c
+index dbee72f..dfde0b6 100644
+--- a/server/window.c
++++ b/server/window.c
+@@ -242,14 +242,20 @@ static bool has_clipchildren( const struct window *win )
+ /* get next window in Z-order list */
+ static inline struct window *get_next_window( struct window *win )
+ {
+-    struct list *ptr = list_next( &win->parent->children, &win->entry );
++    struct list *ptr;
++
++    if (!win->is_linked) return NULL;
++    ptr = list_next( &win->parent->children, &win->entry );
+     return ptr ? LIST_ENTRY( ptr, struct window, entry ) : NULL;
+ }
+ 
+ /* get previous window in Z-order list */
+ static inline struct window *get_prev_window( struct window *win )
+ {
+-    struct list *ptr = list_prev( &win->parent->children, &win->entry );
++    struct list *ptr;
++
++    if (!win->is_linked) return NULL;
++    ptr = list_prev( &win->parent->children, &win->entry );
+     return ptr ? LIST_ENTRY( ptr, struct window, entry ) : NULL;
+ }
+ 
+@@ -388,6 +394,7 @@ static int link_window( struct window *win, struct window *previous )
+ 
+     old_prev = win->is_linked ? win->entry.prev : NULL;
+     list_remove( &win->entry );  /* unlink it from the previous location */
++    win->is_linked = 1;
+ 
+     if (previous == WINPTR_BOTTOM)
+     {
+@@ -436,7 +443,6 @@ static int link_window( struct window *win, struct window *previous )
+     }
+     SHARED_WRITE_END;
+ 
+-    win->is_linked = 1;
+     return old_prev != win->entry.prev;
+ }
+ 

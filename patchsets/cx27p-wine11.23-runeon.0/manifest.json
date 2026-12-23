@@ -3082,6 +3082,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 115,
+      "path": "patches/runeon/0442-server-z-order-of-unlinked-window.patch",
+      "sha256": "7ae1d5b3dede2e5d7ab4eb7a76168700d3c2ea94531ec112a3d4ea761242805b",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "39d4be1d51f20abf013b3e4149c6fefb9b047988",
+        "author": "Alexander Theißen",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "wineserver (get_next_window(), get_prev_window()): a window that is not linked into the z-order has no neighbours. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (server); no structure or protocol change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-zorder). x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64, there also as a child of another program: FindWindowEx() from a child window in WM_NCDESTROY hung wineserver before, at full processor load, and returns NULL after.",
+      "verification": [
+        {
+          "path": "server/window.c",
+          "contains": "ptr = list_next( &win->parent->children, &win->entry );",
+          "occurrences": 1
+        },
+        {
+          "path": "server/window.c",
+          "contains": "ptr = list_prev( &win->parent->children, &win->entry );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
