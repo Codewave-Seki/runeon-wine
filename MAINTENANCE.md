@@ -254,6 +254,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0479` (`cx27-arm64`) | A menu, accelerator table or other user object created while another thread destroyed a window could be invalid from the start. | The table entry of a destroyed window is left alone when another object already uses it. |
 | `0480` (`cx27-arm64`) | On arm64 a user APC queued with `QUEUE_USER_APC_CALLBACK_DATA_CONTEXT` got its plain parameter where Windows passes a pointer to the callback data, and crashed when it used it. | arm64 only, and only APCs with that flag; each APC takes 32 bytes more stack. The x86_64 build already did this. |
 | `0481` (`cx27-arm64`) | A 64-bit program that started a thread at a 64-bit address in a 32-bit process ended that process, or the thread, with an access violation. | Threads with a 64-bit start address in 32-bit processes. They start without `DLL_THREAD_ATTACH` calls, as a debugger's break-in thread already did; the 64-bit side of such a process has no DLL to call. |
+| `0483` (`cx27-arm64`) | A program that ended the renderer of its own console crashed wineserver, "wineboot -k" among them. Registry changes that were not saved yet were lost. | One null check after the processes have ended. Requests whose caller goes on running are answered as before. |
 
 ## The cx27-arm64 branch
 

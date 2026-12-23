@@ -144,7 +144,7 @@ The same `cx27p-*` patch set and patched source also build for x86_64 (Intel, an
 - `0400`, `0402`, `0407` and `0413` take effect only on x86_64, under Rosetta, and only with their policy values or variable. `0404` and `0410` are x86_64 only as well; `0410` changes the inline `SetLastError()` in `include/winbase.h`, so build every x86_64 PE module again after applying it.
 - `0401`, `0406` and `0409` have code for both hosts. `0124`, `0131`, `0213`, `0405`, `0408`, `0411` and `0412` have no architecture-specific code.
 - `0420` changes only the ARM64EC objects of `libs/ffmpeg`, and `0428` the x86_64, ARM64 and ARM64EC code of the C runtimes. `0421` to `0427` and `0429` to `0434` have no architecture-specific code.
-- `0440` is for macOS on both hosts. `0441` to `0449`, `0479`, `0481` and `0482` have no architecture-specific code. `0480` changes the arm64 build only.
+- `0440` is for macOS on both hosts. `0441` to `0449`, `0479` and `0481` to `0483` have no architecture-specific code. `0480` changes the arm64 build only.
 - `0311` names the loader Runeon here too, but the x86_64 loader keeps the identifier `com.codeweavers.CrossOver.wineloader`, after which Metal names its shader cache, as in the `cx26.3-*` builds (`0177`). Only the arm64 bundle carries `app.runeon.macos.wine`.
 
 ## 4. Build the corresponding-source bundle

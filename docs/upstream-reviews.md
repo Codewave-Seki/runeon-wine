@@ -2468,6 +2468,17 @@ athei/wine (branch `arm64-patched` at `e863504fbd`, a macOS port on wine-12.0-rc
 - Seen on the way and not changed: `NtWriteVirtualMemory()` into a read-only view, without a protection change before it, still writes to the file when the file is open for writing. In an ARM64 program, running a page while another thread changes its protection can raise an access violation, with and without `0440`.
 - Not covered: applications that hit these defects.
 
+<a id="terminate-caller-2026-12-cx27p"></a>
+
+## wineserver crash when a request ends its own caller
+
+Found with `wineboot -k` on `cx27p-wine11.23-runeon.0` and fixed as `0483`; not a backport.
+
+- **Module and change**: `server`, `req_terminate_process()` in `server/process.c`. The caller is checked before it is read. It stops there: no protocol, structure or termination rule changes.
+- **Defect**: present in the pinned base without any patch. WineHQ master at `079aa87996` has the same code.
+- **Same mistake elsewhere**: every other caller of `terminate_process()`, `terminate_job()`, `kill_process()` and `kill_thread()` was read; none uses `current` afterwards without a check.
+- **Validation**: see the manifest entry. `wineboot -k` returns 0 also when wineserver crashed, so its exit status shows nothing.
+
 <a id="input-2026-12-cx27p"></a>
 
 ## Input, window and gamepad fixes of December 2026 for the CrossOver Preview base

@@ -3804,6 +3804,23 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 145,
+      "path": "patches/runeon/0483-server-terminate-process-caller-ended.patch",
+      "sha256": "c97b4cda4b305a60b9942bfb5376871717a0b2614203727840d52e9e1a5fdc4b",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "server (req_terminate_process()): wineserver no longer crashes when a request to end a process also ends the caller, as with \"wineboot -k\" in a console. Only the null check of the caller; which processes end, the wineserver protocol and all structures are unchanged. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (server).",
+      "testStrategy": "Standalone check, run by the maintainer and not carried here: a registry value is written and \"wineboot -k\" run right after it, 6 times each on an arm64 and an x86_64 build. Before, wineserver crashed every time and no value was saved; after, it never crashed and every value was saved. The unpatched base crashes as well. A debugger showed the crash at the read of current->process.",
+      "verification": [
+        {
+          "path": "server/process.c",
+          "contains": "    reply->self = current && current->process == process;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

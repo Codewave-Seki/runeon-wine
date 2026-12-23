@@ -1,0 +1,25 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] server: Do not use a caller that its own request ended.
+
+terminate_process() spares only the calling thread itself. Ending the program
+that renders the caller's console also ends every program attached to that
+console, the caller among them, and kill_thread() then clears "current".
+req_terminate_process() went on to read current->process, and wineserver
+crashed. "wineboot -k" does this when it runs in a console: registry changes
+that were not written to disk yet were lost, and driver processes stayed.
+
+Check "current" first, as call_req_handler() does before it sends the reply.
+
+diff --git a/server/process.c b/server/process.c
+--- a/server/process.c
++++ b/server/process.c
+@@ -1631,7 +1631,8 @@
+     }
+ 
+     terminate_process( process, current, exit_code );
+-    reply->self = (current->process == process);
++    /* killing the process may have killed the caller too */
++    reply->self = current && current->process == process;
+     if (reply->self) reply->exit_code = current->exit_code;
+     release_object( process );
+ }
