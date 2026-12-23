@@ -2472,7 +2472,7 @@ athei/wine (branch `arm64-patched` at `e863504fbd`, a macOS port on wine-12.0-rc
 
 ## Input, window and gamepad fixes of December 2026 for the CrossOver Preview base
 
-The Mac driver, imm32, win32u's cursor clipping, winebus.sys, xinput and Windows.Gaming.Input of `cx27p-wine11.23-runeon.0` were compared with WineHQ up to master at `8233e7e4bd` (after wine-12.0-rc3), MetalSharp/MetalSharp-Wine, athei/wine, MathiasKowoll/MacGameFix and AsherJN/recall. A fix was taken if a program of our own showed the defect on this base or, for three patches named below, if the source leaves no doubt.
+The Mac driver, imm32, win32u's cursor clipping, winebus.sys, xinput and Windows.Gaming.Input of `cx27p-wine11.23-runeon.0` were compared with WineHQ up to master at `8233e7e4bd` (after wine-12.0-rc3), MetalSharp/MetalSharp-Wine, athei/wine, MathiasKowoll/MacGameFix and AsherJN/recall. A fix was taken if a program of our own showed the defect on this base or, for three patches only, if the defect is in the source of this base ("Taken without reproduction" below).
 
 ### Decisions
 
@@ -2482,7 +2482,7 @@ The Mac driver, imm32, win32u's cursor clipping, winebus.sys, xinput and Windows
 | WineHQ `d5fc2b8f63` layout selection, `8233e7e4bd` cursor names | Taken as `0452` and `0453`. The second only concerns the `Cursors` key; the other Mac Driver options are read elsewhere. |
 | MetalSharp `fdbf814e13` Command stays down | Taken as `0457`, extended to keys other than modifiers when the application becomes active. It covers what Recall's key release patches do, so those are not taken as well. |
 | MetalSharp `a5e058e738` with `c4fa57708a`, `4583303d94`, `278fff40e1`, `a09ae405fc`, `2fc555b4e8`, `647d63949b` | Taken unchanged as `0458`, `0460`, `0464` to `0467`. |
-| MetalSharp `01af17e19f`, `3ef19664de`; athei/wine `88d0d6830e` | Taken unchanged as `0459`, `0462` and `0463`, by source only. |
+| MetalSharp `01af17e19f`, `3ef19664de`; athei/wine `88d0d6830e` | Taken unchanged as `0459`, `0462` and `0463`, without reproduction; see below. |
 | athei/wine `96bf4590e8` | Taken unchanged as `0461`. `0460` and `0461` are needed together. |
 | Own | `0450`; `0454`, keys an input method takes without effect; `0455`, `WM_CANCELMODE` without a change; `0456`, changes of the input source while a program runs. |
 | MetalSharp `c1e20bd530` | Not applicable: this base does not set the presentation options. |
@@ -2490,6 +2490,18 @@ The Mac driver, imm32, win32u's cursor clipping, winebus.sys, xinput and Windows
 | MetalSharp `04997ebede` display metrics in every process, `3aa37cf6dd` inverting cursors | Not taken. The first needs Retina mode and a mode change by another process; the second changes how cursors look. |
 | Default display modes, notch area, refresh rate, scroll momentum, system shortcuts | Not taken. Policies that change the default for every program. |
 | DualSense and DualShock 4 features, tablets, 3D mice, force feedback wheels | Not taken. New features, not fixes. |
+
+<a id="input-2026-12-cx27p-by-source"></a>
+
+### Taken without reproduction
+
+A fix from another fork is reproduced on this base before it is taken. These three patches are exceptions: the fault their authors describe was not reproduced here. The exception covers them alone and is not a precedent.
+
+| Patch | Defect in the source of this base | Why it is taken | To be checked |
+|---|---|---|---|
+| `0459` | `-[WineContentView viewWillDraw]` runs on the main thread and calls `macdrv_update_opengl_context()`, which calls `OnMainThread()` without asking which thread it is on. That queues a request only the main thread serves and waits for it. | On the main thread the wait could only end in a hang, so the shortcut replaces no working behaviour, and no other thread takes it. | OpenGL and Direct3D 9 programs that open, resize and move windows while they draw. |
+| `0462` | `iohid_bus_wait()` held `iohid_cs` during a run loop call that returns after a HID event or 10 seconds; `iohid_device_stop()`, called on another thread when a device is removed, takes the same lock. | The lock only protects the device list and is now held wherever the list is used. A real pad is needed to show the fault. | A pad that SDL does not drive: removed while idle and in use, and connected again. |
+| `0463` | The device pointer from the matching callback was stored without a reference. `iohid_device_stop()` uses it after the removal callback, when the IOHID manager has released it. | One retain when the pointer is stored and one release when Wine's device is destroyed. A real pad is needed to show the fault. | As for `0462`, several times in a row. |
 
 ### Validation
 

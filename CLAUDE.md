@@ -41,7 +41,7 @@ Scripts use the newest patch set unless `RUNEON_WINE_PATCHSET_DEFINITION=patchse
 
 ## 3. What may enter a patch set
 
-- WineHQ upstream fixes are the trusted source. A fix from another fork or downstream project is adopted only after its defect is reproduced on this base, and only if its licence is LGPL-compatible.
+- WineHQ upstream fixes are the trusted source. A fix from another fork or downstream project is adopted only after its defect is reproduced on this base (three exceptions are named in "The cx27-arm64 branch" in `MAINTENANCE.md`), and only if its licence is LGPL-compatible.
 - Backport only user-mode fixes in DLLs that Steam, launchers, installers or games load: crashes, memory safety, leaks, hangs and error paths. Features, refactors, test-only commits, toolchain and translation changes stay out.
 - In the DLLs games use for graphics and input (`wined3d`, `d3d8`, `d3d9`, `d3d10*`, `d3d11`, `dxgi`, `ddraw`, `dinput`, `xinput*`, `hid`, `hidclass.sys`, `winebus.sys`, `winexinput.sys`, `windows.gaming.input`), also carry fixes that make rendering or input behave correctly or as on Windows. Code only the Vulkan renderer or Linux device back ends reach, performance work and features still stay out; a small helper a taken fix needs may come with it.
 - `ntdll`, `server`, `wow64`, the loader, `winemac.drv`, `win32u`, Unix library and server protocols, and graphics interfaces are ABI-sensitive and excluded. A single small fix there is carried only when the maintainer decides so for that fix; its review section and manifest `summary` state the module, the change and where it stops.

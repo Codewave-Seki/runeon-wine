@@ -278,6 +278,7 @@ The `cx27-arm64` branch moves both builds, x86_64 under Rosetta and native arm64
 - ARM64-specific changes are accepted: the native arm64 Unix side, ARM64EC, the FEX integration and macOS on Apple silicon. Changes that only take effect under Rosetta are carried too, for the x86_64 build.
 - Where the main-line exceptions require an effect under Rosetta, read an effect on the native arm64 build.
 - All other main-line rules hold: the admission rules in `CLAUDE.md` §3, opt-in downstream behaviour, no matching on game names, Steam AppIDs or game executable names, ABI-sensitive changes decided one by one, and a fix from another fork reproduced on this base and its licence checked first.
+- Of the fixes from other forks first taken on this branch, `0459`, `0462` and `0463` are the only exceptions to that reproduction rule: their original faults were not reproduced on this base, but the defect is in its source. [docs/upstream-reviews.md](docs/upstream-reviews.md#input-2026-12-cx27p-by-source) states for each the defect, why it is carried and what remains to be checked. The exception covers these three patches alone and is never a precedent; any other fix from a fork is reproduced here first.
 - A patch must compile and link for the native arm64 Unix side and for the arm64ec, aarch64 and i386 PE targets.
 - Apple components (D3DMetal, CrossArchitecture, `libd3dshared` and their libraries) are never fetched, built against, linked, copied or bundled. The base's own code that loads them from a user's installation is kept as it is.
 

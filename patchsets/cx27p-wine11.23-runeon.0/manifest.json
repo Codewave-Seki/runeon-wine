@@ -3508,7 +3508,7 @@
         "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
         "commit": "01af17e19feac17a79be125946b4c5062f049221",
         "author": "Avery Felts",
-        "note": "Code unchanged. LGPL-2.1-or-later."
+        "note": "Code unchanged. LGPL-2.1-or-later. Admitted on its source alone, an exception for this patch only: see \"The cx27-arm64 branch\" in MAINTENANCE.md."
       },
       "summary": "winemac.drv (OnMainThread()): a request made on the main thread runs at once instead of waiting for the main thread. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
       "testStrategy": "Not tested automatically. The hang was not reproduced: macdrv_update_opengl_context() calls OnMainThread() without the check its neighbours have, and -[WineContentView viewWillDraw] calls it on the main thread. The c4b cases, run by the maintainer on both builds, pass with it.",
@@ -3582,7 +3582,7 @@
         "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
         "commit": "3ef19664de0b741d84df41ab95c70912271d2ddf",
         "author": "Avery Felts",
-        "note": "Code unchanged. LGPL-2.1-or-later."
+        "note": "Code unchanged. LGPL-2.1-or-later. Admitted on its source alone, an exception for this patch only: see \"The cx27-arm64 branch\" in MAINTENANCE.md."
       },
       "summary": "winebus.sys (bus_iohid.c): the removal of a HID device, such as a PlayStation or Switch pad, no longer waits for the next HID event. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
       "testStrategy": "Not tested automatically. It needs a real pad that is removed: iohid_bus_wait() held the lock that iohid_device_stop() takes across a run loop call of up to 10 seconds. Pads through SDL work as before (c4b-pad-xinput, c4b-pad-wgi, run by the maintainer).",
@@ -3605,7 +3605,7 @@
         "repository": "https://github.com/athei/wine",
         "commit": "88d0d6830e586c0d84ce12c3550e6d657ea68213",
         "author": "Alexander Theissen",
-        "note": "Code unchanged. LGPL-2.1-or-later."
+        "note": "Code unchanged. LGPL-2.1-or-later. Admitted on its source alone, an exception for this patch only: see \"The cx27-arm64 branch\" in MAINTENANCE.md."
       },
       "summary": "winebus.sys (bus_iohid.c): a HID device is retained until Wine's device is destroyed, so stopping it after its removal does not use freed memory. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
       "testStrategy": "Not tested automatically. It needs a real pad that is removed: the device pointer was stored without a reference and used after the removal callback.",
