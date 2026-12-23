@@ -217,6 +217,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0422` (`cx27-arm64`) | In Singapore and Malaysia, local time was an hour off, because a daylight saving rule of the 1930s was taken for a current one. There is only one right offset. | Only zones whose two answers differ by something other than an hour: five of 599. |
 | `0424` (`cx27-arm64`) | A request sent after a WebSocket upgrade could go out over the WebSocket's connection, and both broke. | Upgraded requests only. What is left of the request has no connection, so options about it report none. |
 | `0425` (`cx27-arm64`) | Programs that import the two functions could not start. | Two new exports of `gdi32`; no existing function changes. |
+| `0429` (`cx27-arm64`) | Code that adds an RVA to the image base of the header went to the wrong address in a DLL that was moved. Windows stores the load address. | Relocated images only. The header page of such an image becomes private to the process, as its relocated pages are. |
 
 ## The cx27-arm64 branch
 

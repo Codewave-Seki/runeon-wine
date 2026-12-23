@@ -2863,6 +2863,29 @@
           "occurrences": 2
         }
       ]
+    },
+    {
+      "order": 107,
+      "path": "patches/runeon/0429-ntdll-relocated-image-base.patch",
+      "sha256": "3684665f64d4ccccb983a3d8832ab19afda7391bef1843a477a59b59b2903306",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "cc3b6701bcd97782a87f88e9f5eeb21bd9ec21ab",
+        "author": "Avery Felts",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "ntdll PE side (perform_relocations()): the header of an image loaded away from its preferred base gives the address it was loaded at. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (ntdll); no structure, export, unix-call or protocol change.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: the second of two DLLs with the same base kept the preferred base in its header before and has its own address after, with the header read-only again; the first one, at its base, is unchanged. ARM64 images are relocated by the Unix side and were right before.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/loader.c",
+          "contains": "As on Windows, the header of a relocated image gives the base it was loaded at",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
