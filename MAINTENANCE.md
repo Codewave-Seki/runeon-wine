@@ -227,25 +227,25 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 
 ## The cx27-arm64 branch
 
-The `cx27-arm64` branch builds Wine natively for Apple silicon. Its patch sets, named `cx27p-wine<version>-runeon.N`, apply to the Wine tree of CrossOver Preview 20261211 (`base/crossover-preview-20261211-wine-11.23.json`, Wine 11.23). The `cx26.3-*` and `cx27p-*` patch sets never share a base.
+The `cx27-arm64` branch moves both builds, x86_64 under Rosetta and native arm64, to one base with one patch set. Its patch sets, named `cx27p-wine<version>-runeon.N`, apply to the Wine tree of CrossOver Preview 20261211 (`base/crossover-preview-20261211-wine-11.23.json`, Wine 11.23). The `cx26.3-*` and `cx27p-*` patch sets never share a base.
 
-- `cx27-arm64` is a temporary development branch. After each reviewed batch it is merged into `main`.
+- `cx27-arm64` is a development branch. It is merged into `main` once, when both builds of its candidate are accepted, not after each batch.
 - `main` stays the x86_64 release branch. An x86_64 fix is made on `main` as a new `cx26.3-*` patch set, then merged or cherry-picked into `cx27-arm64` and ported to `cx27p-*` where it applies.
 - A merge into `main` requires all of these:
   1. the static and integration checks of the newest `cx26.3-*` patch set pass;
   2. the scripts' default patch-set selection still picks that patch set;
-  3. the merge adds only `cx27p-*` patch sets, `03NN` patches, base definitions and script changes that leave the `cx26.3-*` builds unchanged;
+  3. the merge adds only `cx27p-*` patch sets, their `03NN`, `04NN` and `patches/fex/` patches, base definitions and script changes that leave the `cx26.3-*` builds unchanged;
   4. an x86_64 fix release can still be made from `main` afterwards.
 - A patch file referenced by any tagged patch set, or merged into `main`, never changes from the first time either holds; later revisions get a new patch number. A development patch not yet in `main` and not referenced by any tagged patch set may be revised in place during review, with its manifest SHA-256 updated. Manifest SHA-256 values only prove that a patch matches its manifest, not that it is unchanged.
-- ARM-only logic is guarded (`__aarch64__`, `__arm64ec__`, arm64-only `wine.inf` sections), so the same patch set can later build x86_64 unchanged.
+- ARM-only logic is guarded (`__aarch64__`, `__arm64ec__`, arm64-only `wine.inf` sections), and code that only Rosetta needs is guarded for x86_64, so the same patch set builds both.
 - CI's integration check covers the newest `cx26.3-*` patch set only, because the `cx27p-*` base has no public `sourceUrl`; `cx27p-*` integration checks run locally before every commit.
-- Transition: once the first ARM milestone that runs end to end is merged into `main`, `cx27-arm64` is deleted and ARM work continues on short-lived topic branches from `main`. When x86_64 also moves to this base there is one patch set and one source with two builds, and `main` is the only line.
-- ARM patches are numbered `03NN` (`patches/runeon/03NN-<slug>.patch`). WineHQ backports made on this branch continue the same numbers under `patches/upstream/`, so they never collide with those of `main`. A main-line patch ported to this base keeps its number when it applies unchanged; otherwise the port gets a `03NN` number and names the main-line patch it follows.
+- Transition: before the merge a `cx26.3` maintenance branch is cut from `main` for urgent fixes of the released line. It keeps every published tag, patch set and release. After the merge `main` is the only development line: one source, one patch set, two builds. The `cx27p-*` patch set is renamed `cx27-*` then.
+- Patches made on this branch are numbered `03NN`, and `04NN` since `0400`, for either architecture (`patches/runeon/<number>-<slug>.patch`). Existing numbers do not change. WineHQ backports made on this branch continue the same numbers under `patches/upstream/`, so they never collide with those of `main`. A main-line patch ported to this base keeps its number when it applies unchanged; otherwise the port gets a new number of this range and names the main-line patch it follows.
 - A `cx27p-*` patch set is always selected explicitly with `RUNEON_WINE_PATCHSET_DEFINITION=patchsets/<id>`; the scripts' default stays on the newest `cx26.3-*` patch set.
 - The base archive has no public download: it is placed in the work root by hand and accepted only at the recorded SHA-256 (`BUILDING.md` §1).
 - FEX, the x86 emulator, is the MetalSharp-Wine fork pinned to one commit in `base/metalsharp-fex-b5585a79595d.json`, packed from that commit and its recursive submodules and accepted only at the recorded SHA-256.
 - FEX changes are limited to what Wine on this base needs: the WOW64 and ARM64EC modules and their Unix library. FEX's Linux front ends and tools stay out. They are carried as `patches/fex/NNNN-<slug>.patch`, listed with their SHA-256 under `patches` in the FEX definition, and applied with zero fuzz after the pinned source is unpacked. `0001` and `0002` belong to the Wine patches `0312` and `0333`. `0003` stands alone: before a process ends, its other threads stop outside FEX, so that none is killed with a lock of FEX held and the last thread can still run its DLLs' exit code; a thread that starts or ends is not suspended while it holds one either.
-- ARM64-specific changes are accepted: the native arm64 Unix side, ARM64EC, the FEX integration and macOS on Apple silicon. Changes that only take effect under Rosetta stay on the main line.
+- ARM64-specific changes are accepted: the native arm64 Unix side, ARM64EC, the FEX integration and macOS on Apple silicon. Changes that only take effect under Rosetta are carried too, for the x86_64 build.
 - Where the main-line exceptions require an effect under Rosetta, read an effect on the native arm64 build.
 - All other main-line rules hold: the admission rules in `CLAUDE.md` §3, opt-in downstream behaviour, no matching on game names, Steam AppIDs or game executable names, ABI-sensitive changes decided one by one, and a fix from another fork reproduced on this base and its licence checked first.
 - A patch must compile and link for the native arm64 Unix side and for the arm64ec, aarch64 and i386 PE targets.
