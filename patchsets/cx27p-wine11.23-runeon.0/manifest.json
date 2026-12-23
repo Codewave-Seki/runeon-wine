@@ -3683,6 +3683,29 @@
     },
     {
       "order": 140,
+      "path": "patches/runeon/0467-windows-gaming-input-sustained-vibration.patch",
+      "sha256": "67be3db25fd6831b6388ec62b857de535e3d52dcff856eefd5060444e92b9d8f",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "647d63949b035f2b6c1c31e66e701aea1de993a7",
+        "author": "Avery Felts",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "windows.gaming.input (provider.c): Gamepad.Vibration lasts until the program changes it instead of ending after a second. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-pad-wgi). x86_64 and i686 programs on arm64 and x86_64 builds: with a virtual SDL pad, a vibration set once ran for 1.0 seconds before and for the 3.5 seconds until it was cleared after. Not covered: a real pad.",
+      "verification": [
+        {
+          "path": "dlls/windows.gaming.input/provider.c",
+          "contains": "static void CALLBACK vibration_timer_proc( TP_CALLBACK_INSTANCE *instance, void *context, TP_TIMER *timer )",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 141,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",

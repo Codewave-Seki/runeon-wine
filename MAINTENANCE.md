@@ -249,6 +249,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0464` (`cx27-arm64`) | Vibration ended after a second although the program had not stopped it. | A report every 500 ms while a motor runs; none otherwise. |
 | `0465` (`cx27-arm64`) | Triggers and sticks were described as nearly digital. | The capability fields only; the values of the axes do not change. |
 | `0466` (`cx27-arm64`) | The query failed for every connected pad, which programs can take for a missing pad. | A fixed answer. The real charge of a wireless pad is not known. |
+| `0467` (`cx27-arm64`) | Vibration ended after a second although the program had not stopped it. | A report every 500 ms while a motor runs; none otherwise. |
 | `0479` (`cx27-arm64`) | A menu, accelerator table or other user object created while another thread destroyed a window could be invalid from the start. | The table entry of a destroyed window is left alone when another object already uses it. |
 
 ## The cx27-arm64 branch
