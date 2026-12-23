@@ -3355,6 +3355,28 @@
     },
     {
       "order": 126,
+      "path": "patches/upstream/0453-wine-12.0-winemac-cursor-names.patch",
+      "sha256": "751a820775792efb0898a6f475f3ef0d1bcea4b55142145795f5880bdc04bdba",
+      "kind": "upstream-backport",
+      "status": "active",
+      "risk": "low",
+      "firstWineRelease": "master after wine-12.0-rc3",
+      "upstreamCommits": [
+        "8233e7e4bd1561efabb57705300cf413f03c2f64"
+      ],
+      "adaptation": "None.",
+      "summary": "winemac.drv (copy_system_cursor_name()): the cursor names in HKCU\\Software\\Wine\\Mac Driver\\Cursors are used again. No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-cursor). x86_64 and i686 programs on arm64 and x86_64 builds: with user32.dll,32512 set to crosshairCursor, the arrow stayed an arrow before and becomes the crosshair after.",
+      "verification": [
+        {
+          "path": "dlls/winemac.drv/mouse.c",
+          "contains": "if ((key = open_hkcu_key(",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 127,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",
