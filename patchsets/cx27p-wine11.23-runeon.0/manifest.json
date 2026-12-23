@@ -2947,6 +2947,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 110,
+      "path": "patches/runeon/0432-server-unconnected-stream-socket.patch",
+      "sha256": "5e1192e2cd9012011e48984a152a3bb5345ad2f71de19a38114ab6e793c8dd7b",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "e38e10ff2796651318c82e0a04b296728c1e053f",
+        "author": "Avery Felts",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "wineserver (recv_socket and send_socket): a send or receive on a stream socket that was never connected fails with WSAENOTCONN instead of waiting forever on macOS. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (server); no structure, export, unix-call or protocol change.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: blocking send() and recv(), recv() on a listening socket and an overlapped WSARecv() on an unconnected TCP socket did not return before and fail with WSAENOTCONN after. A non-blocking socket, a ConnectEx() in progress, a connected socket with a receive timeout, a blocked recv() that gets data later, a peer that closed and a datagram socket are as before.",
+      "verification": [
+        {
+          "path": "server/sock.c",
+          "contains": "static int is_unconnected_stream( struct sock *sock )",
+          "occurrences": 1
+        },
+        {
+          "path": "server/sock.c",
+          "contains": "|| is_unconnected_stream( sock ) ||",
+          "occurrences": 2
+        }
+      ]
     }
   ]
 }

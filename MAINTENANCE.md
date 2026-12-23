@@ -220,6 +220,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0429` (`cx27-arm64`) | Code that adds an RVA to the image base of the header went to the wrong address in a DLL that was moved. Windows stores the load address. | Relocated images only. The header page of such an image becomes private to the process, as its relocated pages are. |
 | `0430` (`cx27-arm64`) | A program that waits for its file lock on the completion port never got an answer. | Overlapped locks granted at once on a file with a completion port. Files without one, and callers without a context, see no change. |
 | `0431` (`cx27-arm64`) | Programs that reserve space for a file before writing it got an error and stopped. | A call that failed before. Space is not reserved, so a full disk shows up at the write. |
+| `0432` (`cx27-arm64`) | A blocking or overlapped send or receive on an unconnected TCP socket hung on macOS. Windows returns an error at once. | Stream sockets that are unconnected or listening. Every other state and type waits as before. |
 
 ## The cx27-arm64 branch
 
