@@ -3240,6 +3240,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 121,
+      "path": "patches/runeon/0448-setupapi-cabinet-truncate-target.patch",
+      "sha256": "b0df13aefd5cda9344da323183ab419a1ede64d0acf28411b64c6e55206e4fab",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "d501ed928f649325fcde6e2b7fd49a81297472e3",
+        "author": "Alexander Theißen",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "setupapi (sc_FNNOTIFY_A()): the target of an extracted file is truncated. No opt-in, see MAINTENANCE.md. No architecture-specific code. No structure or export change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-cabtrunc). x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64, there also as a child of another program: a file of 5 bytes from a cabinet, extracted over one of 18 bytes, had 18 bytes before and has 5 after.",
+      "verification": [
+        {
+          "path": "dlls/setupapi/setupcab.c",
+          "contains": "_O_BINARY | _O_CREAT | _O_TRUNC | _O_WRONLY",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
