@@ -120,4 +120,4 @@ Each Release carries the patch-set bundle, the complete corresponding source and
 
 ## License
 
-Wine and the modifications derived from Wine/CrossOver Wine in this repository are licensed under LGPL-2.1-or-later. See [`LICENSE`](LICENSE). Upstream commits keep their original authorship. This repository does not change the license of the Runeon App.
+Wine and the modifications derived from Wine/CrossOver Wine in this repository are licensed under LGPL-2.1-or-later. See [`LICENSE`](LICENSE). One patch, `0424`, is licensed by its author under LGPL-2.1-only, as its header says; a build that contains it is therefore under version 2.1. Upstream commits keep their original authorship. This repository does not change the license of the Runeon App.

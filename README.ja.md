@@ -120,4 +120,4 @@ scripts/build-patchset-bundle.sh dist
 
 ## ライセンス
 
-このリポジトリの Wine と、Wine/CrossOver Wine に由来する変更は LGPL-2.1-or-later でライセンスされています。[`LICENSE`](LICENSE) を参照してください。上流のコミットは元の作者情報を保持します。このリポジトリは Runeon App のライセンスを変更しません。
+このリポジトリの Wine と、Wine/CrossOver Wine に由来する変更は LGPL-2.1-or-later でライセンスされています。[`LICENSE`](LICENSE) を参照してください。パッチ `0424` だけは作者が LGPL-2.1 のみでライセンスしており（パッチのヘッダーを参照）、これを含むビルドにはバージョン 2.1 が適用されます。上流のコミットは元の作者情報を保持します。このリポジトリは Runeon App のライセンスを変更しません。

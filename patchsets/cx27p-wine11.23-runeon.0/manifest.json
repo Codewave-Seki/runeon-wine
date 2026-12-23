@@ -2723,6 +2723,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 102,
+      "path": "patches/runeon/0424-winhttp-websocket-owns-connection.patch",
+      "sha256": "4e649f771cc199e904496e8e327d7dddd67cb7f82631641e50ffa439252a8641",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/gauthierpiarrette/highball-engine",
+        "commit": "9e01771fdbae7048d90188e41512804781f62329",
+        "author": "alexandreunitypro",
+        "note": "Port by TxCsOffc of a MetalHorizon patch, LGPL-2.1-only by its author; the check for a second upgrade is added."
+      },
+      "summary": "winhttp (WinHttpWebSocketCompleteUpgrade(), write_data()): the connection of an upgraded request belongs to the WebSocket and never returns to the keep-alive pool. LGPL-2.1-only. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: against a local server, after an upgrade the program reads the request, sends another one to the same host and uses the WebSocket. Before, that second request went over the connection of the WebSocket, and writing to the upgraded request crashed. After, it has a connection of its own and the WebSocket still echoes, also after the request is closed; writing to the request or upgrading it again fails with ERROR_WINHTTP_INCORRECT_HANDLE_STATE, and ordinary keep-alive still works.",
+      "verification": [
+        {
+          "path": "dlls/winhttp/socket.c",
+          "contains": "The connection belongs to the WebSocket alone now.",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winhttp/request.c",
+          "contains": "if (!request->netconn) ret = ERROR_WINHTTP_INCORRECT_HANDLE_STATE;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
