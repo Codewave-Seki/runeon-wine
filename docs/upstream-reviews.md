@@ -2410,3 +2410,31 @@ Ten WineHQ commits first released in wine-12.0-rc1 and wine-12.0-rc2, taken for 
 
 - Both patches compile without new warnings on arm64 and x86_64 builds.
 - Not covered: Wine's own tests of the modules of `0388`, and GCMouse with a real mouse. The system posts no GCMouse reports for synthetic events.
+
+<a id="fixes-2026-12-cx27p"></a>
+
+## Upstream and downstream fixes of December 2026 for the CrossOver Preview base
+
+WineHQ after wine-11.23 up to master at `8233e7e4bd` (after wine-12.0-rc3), MetalSharp/MetalSharp-Wine, gauthierpiarrette/highball-engine and MathiasKowoll/MacGameFix were searched for defects that `cx27p-wine11.23-runeon.0` still has. A fix was taken only after a program of our own showed the defect on this base. All of them apply without fuzz, and no later upstream commit names one of the eight taken.
+
+### Decisions
+
+| Source | Decision |
+|---|---|
+| WineHQ `480b235e6c` Check for valid relocation directory to relocate a binary | Taken as `0421`. The wineserver protocol does not change. |
+| WineHQ `db8ab14355` Restore default infinite response timeout | Taken as `0423`, adapted. Upstream waits without limit unless the program sets a response timeout. The base also ignores the receive timeout of `WinHttpSetTimeouts()` during that wait, so a program that relies on it would hang; the receive timeout applies instead. |
+| WineHQ `182f51d957`, `aad77110c0`, `7c1a2f86e0`, `929cac9527` in wined3d | Taken as `0426`. The first two were reproduced; the two acquire reads follow from the source and matter on ARM64 only. |
+| WineHQ `6ae20dbd76` Handle DBCS trail bytes correctly in CharPrevExA | Taken as `0427`. Not in a release yet. |
+| WineHQ `91c8ca4b61` Stop at the target `__except` record in msvcrt | Taken as `0428`, the counterpart of `0326`. |
+| MetalSharp `20a19fc7d2`, `35a61446b0`, `cc3b6701bc`, `1d7d69e7ef`, `e38e10ff27`, `00b04e4f20` | Taken unchanged as `0420`, `0425`, `0429`, `0430`, `0432` and `0434`. |
+| MetalSharp `9ebcbeb317` FileAllocationInformation | Mechanism only, as `0431`: the server of this base handles the related classes, so the new one goes there. |
+| highball-engine `9e01771fdb` A WebSocket owns its connection | Taken as `0424`, LGPL-2.1-only by its author, with a check for a second upgrade. |
+| MacGameFix patches 0035 and 0041 | Taken as `0433`. `FindPackagesByPackageFamily()` is rewritten to answer from the packages this base registers instead of always finding none. |
+| Own | `0422`, the UTC offset of Singapore and Malaysia. Upstream master still has the defect. |
+
+### Validation
+
+- Each patch header or manifest entry gives the result before and after. The programs ran as x64 and i686 on arm64 and x86_64 builds and as ARM64 on arm64, there both started from the host and as a child of another Windows program, which decides the size of the host's pages.
+- Wine's own winhttp tests and the files of the kernelbase, kernel32, ntdll, msvcrt, ucrtbase, msvcr120, ws2_32 and gdi32 tests that use the changed code (29 in all), as x86_64 and i386 programs on both builds, before and after: no new failure. Tests whose result varies from run to run, on the old builds too, were compared or repeated by failing line: out-of-band data in `afd.c` and `sock.c`, `test_shutdown()`, `test_connect_udp()`, and address space totals in `info.c`. Every test of `sock.c` ran in a process of its own, because four of them hang on macOS with and without the patches. Another one, `test_WSASendMsg()`, hung only before `0432`, and `test_completion_port()` failed only before it.
+- Not covered: applications that hit these defects; the memory order of `0426` on a running system; a full disk with `0431`; the scaler of `0420` through a Windows program.
+- Seen on the way and not changed: `UpdateSubresource()` on part of a staging texture has no effect in wined3d, before and after `0426`. An i686 process on arm64 often does not end when one of its threads ends at the same moment, with and without these patches.

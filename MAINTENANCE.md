@@ -72,6 +72,7 @@ Release status lives in the [README](README.md) table, the GitHub Releases and `
 | [ICU-COMPONENT](docs/upstream-reviews.md#icu-component) | `icu.dll`, `icuuc.dll`, `icuin.dll` and `icudtl.dat` built from unmodified upstream Wine 12.0-rc2 (`base/wine-12.0-rc2-icu.json`, `scripts/build-icu-component.sh`); a feature carried as an individual exception, not a patch | `.51` |
 | [BACKPORTS-12.0-RC3-CX27P](docs/upstream-reviews.md#backports-12.0-rc3-cx27p) | Five `ntdll` and wineserver commits of wine-12.0-rc1 to rc3 for the CrossOver Preview base: four taken (`0325`, `0326`, `0327`, `0412`), one not | `cx27p-wine11.23-runeon.0` |
 | [BACKPORTS-12.0-RC2-CX27P](docs/upstream-reviews.md#backports-12.0-rc2-cx27p) | Ten commits of wine-12.0-rc1 and rc2 for the CrossOver Preview base: the eight of `0226` (`0388`) and GCMouse raw input in winemac.drv (`0381`) | `cx27p-wine11.23-runeon.0` |
+| [FIXES-2026-12-CX27P](docs/upstream-reviews.md#fixes-2026-12-cx27p) | Fixes from WineHQ after wine-11.23, MetalSharp, highball-engine and MacGameFix, and one of our own, for the CrossOver Preview base (`0420` to `0434`) | `cx27p-wine11.23-runeon.0` |
 
 The complete audit boundary is `wine-11.15`; later releases were reviewed with the filtered sweep rules. An audit is a point-in-time decision record, not a permanent allowlist: a deferred commit may enter a later patch set once its dependency chain, tests, probe and Runeon impact are established, and inclusion in an audit does not authorize publishing a runtime.
 
