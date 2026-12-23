@@ -2975,6 +2975,39 @@
           "occurrences": 2
         }
       ]
+    },
+    {
+      "order": 111,
+      "path": "patches/runeon/0433-package-query-and-pointer-device.patch",
+      "sha256": "a8424b121acb53c7b300dd64fa79988fe4513fc8b93133d53065c21d19697d34",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/MathiasKowoll/MacGameFix",
+        "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+        "author": "NotProtonNot",
+        "note": "GetPointerDevice() taken over; FindPackagesByPackageFamily() rewritten on the package list of this base. LGPL-2.1-or-later."
+      },
+      "summary": "kernelbase, kernel32 and user32: adds the exports FindPackagesByPackageFamily(), answered from the registered framework packages, and GetPointerDevice(), which knows no device. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: both exports were missing before, also through the api-ms-win-appmodel-runtime forwarder. After, an unknown family gives no package, the Visual C++ libraries give what GetPackagesByPackageFamily() gives, a too small buffer and missing arguments fail as documented, and GetPointerDevice() fails with ERROR_INVALID_PARAMETER.",
+      "verification": [
+        {
+          "path": "dlls/kernelbase/kernelbase.spec",
+          "contains": "@ stdcall FindPackagesByPackageFamily(wstr long ptr ptr ptr ptr ptr)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/version.c",
+          "contains": "if (!(filters & PACKAGE_FILTER_HEAD))",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/user32/user32.spec",
+          "contains": "@ stdcall GetPointerDevice(ptr ptr)",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

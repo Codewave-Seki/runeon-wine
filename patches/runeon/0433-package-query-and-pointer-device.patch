@@ -1,0 +1,139 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] kernelbase, user32: Add FindPackagesByPackageFamily(), GetPointerDevice().
+
+Programs that import one of them did not start, or called a null pointer.
+
+FindPackagesByPackageFamily() answers from the package list behind
+GetPackagesByPackageFamily(). That list has framework packages only, such
+as the Visual C++ libraries, so they are returned as frameworks and only
+if the caller asks for head packages; every other filter finds none.
+
+GetPointerDevice() fails with ERROR_INVALID_PARAMETER. There is no valid
+handle, as GetPointerDevices() reports no device.
+
+GetPointerDevice() is from MathiasKowoll/MacGameFix commit
+312036025c192a1b5bf5d0717b076df51c4cfc6a by NotProtonNot; the other
+function follows its patch, which always finds none.
+LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/kernel32/kernel32.spec b/dlls/kernel32/kernel32.spec
+index e191149..b626d96 100644
+--- a/dlls/kernel32/kernel32.spec
++++ b/dlls/kernel32/kernel32.spec
+@@ -514,6 +514,7 @@
+ @ stdcall -import FindNextVolumeW(long ptr long)
+ @ stdcall -import FindNLSString(long long wstr long wstr long ptr)
+ @ stdcall -import FindNLSStringEx(wstr long wstr long wstr long ptr ptr ptr long)
++@ stdcall FindPackagesByPackageFamily(wstr long ptr ptr ptr ptr ptr) kernelbase.FindPackagesByPackageFamily
+ @ stdcall FindResourceA(long str str)
+ @ stdcall FindResourceExA(long str str long)
+ @ stdcall -import FindResourceExW(long wstr wstr long)
+diff --git a/dlls/kernelbase/kernelbase.spec b/dlls/kernelbase/kernelbase.spec
+index 441491c..3fbc27a 100644
+--- a/dlls/kernelbase/kernelbase.spec
++++ b/dlls/kernelbase/kernelbase.spec
+@@ -380,7 +380,7 @@
+ @ stdcall FindNextFileW(long ptr)
+ @ stdcall FindNextStreamW(long ptr)
+ @ stdcall FindNextVolumeW(long ptr long)
+-# @ stub FindPackagesByPackageFamily
++@ stdcall FindPackagesByPackageFamily(wstr long ptr ptr ptr ptr ptr)
+ @ stdcall FindResourceExW(long wstr wstr long)
+ @ stdcall FindResourceW(long wstr wstr)
+ @ stdcall FindStringOrdinal(long wstr long wstr long long)
+diff --git a/dlls/kernelbase/version.c b/dlls/kernelbase/version.c
+index 4992ced..843e1a1 100644
+--- a/dlls/kernelbase/version.c
++++ b/dlls/kernelbase/version.c
+@@ -1759,6 +1759,38 @@ LONG WINAPI GetPackagesByPackageFamily(const WCHAR *family_name, UINT32 *count,
+     return short_buffer ? ERROR_INSUFFICIENT_BUFFER : ERROR_SUCCESS;
+ }
+ 
++/***********************************************************************
++ *         FindPackagesByPackageFamily   (kernelbase.@)
++ */
++LONG WINAPI FindPackagesByPackageFamily(const WCHAR *family_name, UINT32 filters, UINT32 *count,
++        WCHAR **full_names, UINT32 *buffer_length, WCHAR *buffer, UINT32 *properties)
++{
++    LONG ret;
++    UINT32 i;
++
++    TRACE("family_name %s, filters %#x, count %p, full_names %p, buffer_length %p, buffer %p, properties %p.\n",
++            debugstr_w(family_name), filters, count, full_names, buffer_length, buffer, properties);
++
++    if (!buffer_length || !count || !family_name)
++        return ERROR_INVALID_PARAMETER;
++
++    /* Only framework packages are registered, none with resource, bundle or optional packages. */
++    if (!(filters & PACKAGE_FILTER_HEAD))
++    {
++        *count = 0;
++        *buffer_length = 0;
++        return ERROR_SUCCESS;
++    }
++
++    ret = GetPackagesByPackageFamily(family_name, count, full_names, buffer_length, buffer);
++    if (!ret && properties)
++    {
++        for (i = 0; i < *count; ++i)
++            properties[i] = PACKAGE_PROPERTY_FRAMEWORK;
++    }
++    return ret;
++}
++
+ /***********************************************************************
+  *         GetPackagePathByFullName   (kernelbase.@)
+  */
+diff --git a/dlls/user32/misc.c b/dlls/user32/misc.c
+index 0fa04b8..c010c9a 100644
+--- a/dlls/user32/misc.c
++++ b/dlls/user32/misc.c
+@@ -467,6 +467,20 @@ BOOL WINAPI RegisterPointerDeviceNotifications(HWND hwnd, BOOL notifyrange)
+     return TRUE;
+ }
+ 
++/**********************************************************************
++ * GetPointerDevice [USER32.@]
++ */
++BOOL WINAPI GetPointerDevice(HANDLE device, POINTER_DEVICE_INFO *info)
++{
++    static int once;
++
++    /* GetPointerDevices() lists none, so no handle is valid */
++    if (!once++) FIXME("(%p %p): stub\n", device, info);
++
++    SetLastError(ERROR_INVALID_PARAMETER);
++    return FALSE;
++}
++
+ /**********************************************************************
+  * GetPointerDevices [USER32.@]
+  */
+diff --git a/dlls/user32/user32.spec b/dlls/user32/user32.spec
+index 241b400..69f2a69 100644
+--- a/dlls/user32/user32.spec
++++ b/dlls/user32/user32.spec
+@@ -625,7 +625,7 @@
+ @ stdcall GetParent(long)
+ @ stdcall GetPhysicalCursorPos(ptr)
+ # @ stub GetPointerCursorId
+-# @ stub GetPointerDevice
++@ stdcall GetPointerDevice(ptr ptr)
+ # @ stub GetPointerDeviceCursors
+ # @ stub GetPointerDeviceInputSpace
+ # @ stub GetPointerDeviceOrientation
+diff --git a/include/appmodel.h b/include/appmodel.h
+index d9744c2..34985f7 100644
+--- a/include/appmodel.h
++++ b/include/appmodel.h
+@@ -58,6 +58,10 @@
+ #define PACKAGE_VERSION_MIN_LENGTH 7
+ #define PACKAGE_VERSION_MAX_LENGTH 23
+ 
++/* FindPackagesByPackageFamily() */
++#define PACKAGE_FILTER_HEAD        0x00000010
++#define PACKAGE_PROPERTY_FRAMEWORK 0x00000001
++
+ #if defined(__cplusplus)
+ extern "C" {
+ #endif
