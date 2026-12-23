@@ -3294,6 +3294,23 @@
     },
     {
       "order": 123,
+      "path": "patches/runeon/0450-imm32-open-input-contexts-for-ime-layouts.patch",
+      "sha256": "6953be5a9a2bbe7d5288b40ba2b28318ef12a01be7ac8367093ee141e1fe8333",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "imm32 (ImeSelect()): an input context starts open when the keyboard layout belongs to an input method. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-open). x86_64 and i686 programs on arm64 and x86_64 builds, with a helper library in their own processes that plays the part of macOS: with Pinyin selected, a context from ImmCreateContext() was closed before and is open after; the default context at start, after it was removed and restored, and in a second thread are open before and after.",
+      "verification": [
+        {
+          "path": "dlls/imm32/ime.c",
+          "contains": "ImmSetOpenStatus( himc, is_ime_hkl( GetKeyboardLayout( 0 ) ) );",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 124,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",
