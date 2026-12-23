@@ -11,17 +11,26 @@ out instead.
 
 Source: MetalSharp/MetalSharp-Wine commit
 4583303d94519c6f0bfa5bbc9870545acbdfa5ae. LGPL-2.1-or-later, as Wine.
-Code unchanged.
+One addition: a call on the main thread sets the mode itself, as
+OnMainThread() does since "winemac.drv: Run OnMainThread() blocks directly
+on the main thread.". Without OnMainThread() that thread would wait for
+itself. Nothing in Wine changes the mode on that thread today.
 
 diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
 index 52e7702..391ad71 100644
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
-@@ -3017,10 +3017,18 @@ void macdrv_beep(void)
+@@ -3017,10 +3017,24 @@ void macdrv_beep(void)
  int macdrv_set_display_mode(CGDirectDisplayID displayID, CGDisplayModeRef display_mode)
  {
      __block int ret;
-+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
++    dispatch_semaphore_t done;
++
++    /* As in OnMainThread(): the main thread would wait for a request only it can service. */
++    if ([NSThread isMainThread])
++        return [[WineApplicationController sharedController] setMode:display_mode forDisplay:displayID];
++
++    done = dispatch_semaphore_create(0);
  
 -    OnMainThread(^{
 +    /* win32u holds its display lock while the driver sets a mode, so this thread must not handle the

@@ -243,7 +243,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0457` (`cx27-arm64`) | Keys released while another application had the keyboard stayed down for Windows, most often Command as Alt. | Only keys that macOS reports as up: modifiers when a window gets the keyboard, others when the application becomes active. |
 | `0458` (`cx27-arm64`) | A side button stayed down after another one was clicked while it was held. | Buttons past the right one. Buttons past the fifth are dropped, as on Windows without a vendor driver. |
 | `0459` (`cx27-arm64`) | Such a request could only end in a hang. | Calls on the main thread itself; no other thread takes this path. |
-| `0460` (`cx27-arm64`) | A program that changed the display mode could hang for good. | Queries that arrive during the change: they time out instead of being answered, those for the size of a window after 0.1 to 0.5 seconds. |
+| `0460` (`cx27-arm64`) | A program that changed the display mode could hang for good. | A change asked for on the main thread is made at once, as before `0460`. Queries that arrive during the change: they time out instead of being answered, those for the size of a window after 0.1 to 0.5 seconds. |
 | `0461` (`cx27-arm64`) | A click during a change of the display mode could hang the program for good. | Left and right button presses that do not come from the window's own thread. The confinement itself is the same. |
 | `0462` (`cx27-arm64`) | Removing a pad could block for 10 seconds or longer. | The lock is held only around the device list. Pads that SDL drives do not use this code. |
 | `0463` (`cx27-arm64`) | Removing a pad made the process of the HID drivers call into freed memory. | One reference per device, released when it is destroyed. |

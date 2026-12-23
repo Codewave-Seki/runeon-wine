@@ -3523,7 +3523,7 @@
     {
       "order": 133,
       "path": "patches/runeon/0460-winemac-display-mode-queries.patch",
-      "sha256": "6064532e5212b43b1ba8f0196dce4b49cac585f342f8ecdbab8cc07f586d908a",
+      "sha256": "40bbbceaa497c190f5fe739fb3f901ac7f0cc0023761a7f0a22d4af2593731ac",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
@@ -3531,14 +3531,19 @@
         "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
         "commit": "4583303d94519c6f0bfa5bbc9870545acbdfa5ae",
         "author": "Avery Felts",
-        "note": "Code unchanged. LGPL-2.1-or-later."
+        "note": "One addition: on the main thread the mode is set at once. LGPL-2.1-or-later."
       },
-      "summary": "winemac.drv (macdrv_set_display_mode()): a thread that changes the display mode does not handle the queries of the main thread while it waits for it. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
-      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-mode). x86_64 and i686 programs on arm64 and x86_64 builds, with a helper library in their own processes that plays the part of macOS: a resize query for a window of the thread during ChangeDisplaySettings(), whose WM_GETMINMAXINFO handler asks for the monitor info, hung the program before; with 0461 the change returns after. The mode itself was not changed for real.",
+      "summary": "winemac.drv (macdrv_set_display_mode()): a thread that changes the display mode does not handle the queries of the main thread while it waits for it; on the main thread itself nothing waits. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-mode). x86_64 and i686 programs on arm64 and x86_64 builds, with a helper library in their own processes that plays the part of macOS: a resize query for a window of the thread during ChangeDisplaySettings(), whose WM_GETMINMAXINFO handler asks for the monitor info, hung the program before; with 0461 the change returns after. c4b-mode-main calls macdrv_set_display_mode() on the main thread: without the check there it hung, with it both changes return. Nothing in Wine does that today. The mode itself was not changed for real.",
       "verification": [
         {
           "path": "dlls/winemac.drv/cocoa_app.m",
           "contains": "dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winemac.drv/cocoa_app.m",
+          "contains": "/* As in OnMainThread(): the main thread would wait for a request only it can service. */",
           "occurrences": 1
         }
       ]
