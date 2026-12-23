@@ -3161,6 +3161,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 118,
+      "path": "patches/runeon/0445-win32u-surface-flush-without-user-lock.patch",
+      "sha256": "0677b7f7bafd8175455701c4755feabdd360745a4384144faf1e348ac7d42d11",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "138047e20ff14f82d2a9c1e183ae2d4b2fdb6bc8",
+        "author": "Alexander Theißen",
+        "note": "One part of the commit, see the patch header. LGPL-2.1-or-later."
+      },
+      "summary": "win32u (update_surface_region(), apply_window_pos()): the shape and clip region of a window surface are updated without the user lock. No opt-in, see MAINTENANCE.md. No architecture-specific code. No structure, export, unix-call or protocol change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-styledead, c4a-topexit). x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64, there also as a child of another program: one thread moves and shapes a window while another changes the style of a second one: both were stuck within seconds before in every run, and after the threads make thousands of turns until the program ends.",
+      "verification": [
+        {
+          "path": "dlls/win32u/window.c",
+          "contains": "window_surface_set_shape( surface, shape );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/win32u/window.c",
+          "contains": "if (ex_style & WS_EX_LAYOUTRTL) NtUserMirrorRgn( hwnd, shape );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
