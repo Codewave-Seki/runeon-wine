@@ -3660,6 +3660,29 @@
     },
     {
       "order": 139,
+      "path": "patches/runeon/0466-xinput-battery-information.patch",
+      "sha256": "3cf3c1f2def670df1cac9d4cfced450b4c8a6ccf7a2895c55a9b21e6a2275ce6",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "2fc555b4e8cdcd828338db78a6868ab2e6157279",
+        "author": "Avery Felts",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "xinput1_3 (XInputGetBatteryInformation()): succeeds for a connected pad, as a wired one, instead of failing with ERROR_NOT_SUPPORTED. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-pad-xinput). x86_64 and i686 programs on arm64 and x86_64 builds: with a virtual SDL pad: ERROR_NOT_SUPPORTED and an untouched structure before, success with a wired and full state after; an empty slot gives ERROR_DEVICE_NOT_CONNECTED before and after.",
+      "verification": [
+        {
+          "path": "dlls/xinput1_3/main.c",
+          "contains": "battery->BatteryType = BATTERY_TYPE_WIRED;",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 140,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",

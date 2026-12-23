@@ -136,4 +136,5 @@ patches/runeon/0462-winebus-iohid-device-removal.patch
 patches/runeon/0463-winebus-iohid-device-reference.patch
 patches/runeon/0464-xinput-sustained-vibration.patch
 patches/runeon/0465-xinput-axis-resolutions.patch
+patches/runeon/0466-xinput-battery-information.patch
 patches/runeon/0479-win32u-reused-window-handle.patch
