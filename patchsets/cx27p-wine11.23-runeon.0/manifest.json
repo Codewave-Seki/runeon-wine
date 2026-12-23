@@ -3438,6 +3438,39 @@
     },
     {
       "order": 130,
+      "path": "patches/runeon/0457-winemac-release-stale-keys.patch",
+      "sha256": "b497d04e53f6a5fa463b33e90f7db4d692babd70ed1121d9b9d3e5075be35c1b",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "fdbf814e136b828cbfc63405d241e6046c5f6d48",
+        "author": "Avery Felts",
+        "note": "Extended to all keys; the synthetic event has a time and a keyboard type. LGPL-2.1-or-later."
+      },
+      "summary": "winemac.drv: when a window becomes key, keys and modifiers that Windows holds down but that are up on the keyboard are released. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-keys). x86_64 and i686 programs on arm64 and x86_64 builds, with a helper library in their own processes that plays the part of macOS: Command and W that go up while another application has the keyboard, and Alt left down by a program that is gone, stayed down before and are up after the next focus. W and Shift still held stay down.",
+      "verification": [
+        {
+          "path": "dlls/winemac.drv/keyboard.c",
+          "contains": "void macdrv_release_stale_modifiers(void)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winemac.drv/cocoa_window.m",
+          "contains": "!CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, key))",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winemac.drv/window.c",
+          "contains": "macdrv_release_stale_modifiers();",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 131,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",

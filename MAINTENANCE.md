@@ -239,6 +239,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0454` (`cx27-arm64`) | With an input method selected, key presses that it took without using them were lost to the program. Windows delivers them. | Keys outside of a composition that enter no text. A key that composes, enters text or is a command of the input method is handled as before. |
 | `0455` (`cx27-arm64`) | The first notice of the input source cancelled the mouse capture or menu of the program although nothing had changed. | Notices whose layout data, keyboard type, layout and open status all equal what the thread has. |
 | `0456` (`cx27-arm64`) | Switching the input source while a program ran had no effect on it. | One more notification of macOS. The program gets the same messages as for a switch that was noticed before. |
+| `0457` (`cx27-arm64`) | Keys released while another application had the keyboard stayed down for Windows, most often Command as Alt. | Only when a window gets the keyboard, and only keys that macOS reports as up. |
 | `0479` (`cx27-arm64`) | A menu, accelerator table or other user object created while another thread destroyed a window could be invalid from the start. | The table entry of a destroyed window is left alone when another object already uses it. |
 
 ## The cx27-arm64 branch

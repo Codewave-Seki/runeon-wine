@@ -1,0 +1,227 @@
+From: Avery Felts <averyfelts@aol.com>
+Subject: [PATCH] winemac.drv: Release keys that went up in another application.
+
+Wine maps Command to Alt. If Command went down while a Wine window had the
+keyboard and came up in another application (Command-Tab, or a process
+quit with Command-Q), Alt stayed down for Windows, and every later letter
+became an Alt shortcut.
+
+- A window becoming key syncs from the modifiers down now, not from the
+  last flags-changed event the application saw, which is stale after
+  another application had the keyboard.
+- A window getting focus releases the modifiers Windows holds down that
+  are up on the Mac, which also clears a key state left behind by a
+  process that is gone.
+
+Source: MetalSharp/MetalSharp-Wine commit
+fdbf814e136b828cbfc63405d241e6046c5f6d48. LGPL-2.1-or-later, as Wine.
+
+Changed here: other keys the application saw go down and that are up now
+are released as well. The event for the modifiers has a time and the
+keyboard type of the last key; without them the key time was invalid and
+the driver took the event for a change of the keyboard. The stored last
+event is gone.
+
+diff --git a/dlls/winemac.drv/cocoa_app.h b/dlls/winemac.drv/cocoa_app.h
+index b35b096..5c7bd58 100644
+--- a/dlls/winemac.drv/cocoa_app.h
++++ b/dlls/winemac.drv/cocoa_app.h
+@@ -56,7 +56,6 @@ @interface WineApplicationController : NSObject <NSApplicationDelegate>
+     TISInputSourceRef lastKeyboardInputSource;
+     TISInputSourceRef lastKeyboardLayoutInputSource;
+     CGEventSourceKeyboardType keyboardType;
+-    NSEvent* lastFlagsChanged;
+     BOOL inputSourceIsInputMethod;
+     uint32_t pressedKeyCodes[128 / 32];
+ 
+@@ -115,7 +114,6 @@ @interface WineApplicationController : NSObject <NSApplicationDelegate>
+ }
+ 
+ @property (nonatomic) CGEventSourceKeyboardType keyboardType;
+-@property (readonly, copy, nonatomic) NSEvent* lastFlagsChanged;
+ @property (readonly, nonatomic) BOOL areDisplaysCaptured;
+ @property (readonly, nonatomic) BOOL displaysTemporarilyUncapturedForDialog;
+ @property (readonly, nonatomic) BOOL temporarilyIgnoreResignEventsForDialog;
+@@ -138,6 +136,7 @@ - (void) windowGotFocus:(WineWindow*)window;
+ 
+     - (BOOL) waitUntilQueryDone:(bool*)done timeout:(NSDate*)timeout processEvents:(BOOL)processEvents;
+ 
++    - (BOOL) isKeyPressed:(uint16_t)keyCode;
+     - (void) noteKey:(uint16_t)keyCode pressed:(BOOL)pressed;
+ 
+     - (void) window:(WineWindow*)window isBeingDragged:(BOOL)dragged;
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+index aa45fee..5042f2e 100644
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -156,7 +156,6 @@ - (void) setWineController:(WineApplicationController*)newController
+ 
+ @interface WineApplicationController ()
+ 
+-@property (readwrite, copy, nonatomic) NSEvent* lastFlagsChanged;
+ @property (copy, nonatomic) NSArray* cursorFrames;
+ @property (retain, nonatomic) NSTimer* cursorTimer;
+ @property (retain, nonatomic) NSCursor* cursor;
+@@ -175,7 +174,7 @@ - (void) handleApplicationShouldTerminateReply:(BOOL)reply;  /* CW Hack 22310 */
+ 
+ @implementation WineApplicationController
+ 
+-    @synthesize keyboardType, lastFlagsChanged;
++    @synthesize keyboardType;
+     @synthesize displaysTemporarilyUncapturedForDialog, temporarilyIgnoreResignEventsForDialog;
+     @synthesize applicationIcon;
+     @synthesize cursorFrames, cursorTimer, cursor;
+@@ -2144,9 +2143,7 @@ - (BOOL) handleEvent:(NSEvent*)anEvent
+         BOOL ret = FALSE;
+         NSEventType type = [anEvent type];
+ 
+-        if (type == NSEventTypeFlagsChanged)
+-            self.lastFlagsChanged = anEvent;
+-        else if (type == NSEventTypeMouseMoved || type == NSEventTypeLeftMouseDragged ||
++        if (type == NSEventTypeMouseMoved || type == NSEventTypeLeftMouseDragged ||
+                  type == NSEventTypeRightMouseDragged || type == NSEventTypeOtherMouseDragged)
+         {
+             [self handleMouseMove:anEvent];
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+index b07ce2c..ff49152 100644
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -193,6 +193,17 @@ static void update_key_repeat(void)
+     NtUserCallOneParam(delay > 0, NtUserCallOneParam_SetKeyboardAutoRepeat);
+ }
+ 
++/***********************************************************************
++ *              macdrv_get_modifier_flags
++ *
++ * The modifier keys down now, with the device-dependent flags, as the
++ * keyboard driver sees them (after the Option and Command settings).
++ */
++uint64_t macdrv_get_modifier_flags(void)
++{
++    return adjusted_modifiers_for_settings(CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState));
++}
++
+ static inline BOOL stage_manager_enabled(void)
+ {
+     /* There is no documented way to determine if Stage Manager is enabled,
+@@ -2779,10 +2790,32 @@ - (NSSize) window:(NSWindow*)window willUseFullScreenContentSize:(NSSize)propose
+     - (void)windowDidBecomeKey:(NSNotification *)notification
+     {
+         WineApplicationController* controller = [WineApplicationController sharedController];
+-        NSEvent* event = [controller lastFlagsChanged];
+-        if (event)
++        CGEventRef cgevent = CGEventCreateKeyboardEvent(NULL, 0, false);
++        uint16_t key;
++
++        /* Keys can go up while another application has the keyboard, which
++           then gets the event.  Go by what is down now: a Command key held
++           to switch away would stay down as Alt. */
++        if (cgevent)
++        {
++            NSEvent* event;
++
++            CGEventSetType(cgevent, kCGEventFlagsChanged);
++            CGEventSetFlags(cgevent, CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState));
++            CGEventSetTimestamp(cgevent, clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
++            event = [NSEvent eventWithCGEvent:cgevent];
++            CFRelease(cgevent);
+             [self flagsChanged:event];
+ 
++            for (key = 0; key < 128; key++)
++            {
++                if (key >= kVK_RightCommand && key <= kVK_Function) continue; /* modifiers */
++                if ([controller isKeyPressed:key] &&
++                    !CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, key))
++                    [self postKey:key pressed:FALSE modifiers:lastModifierFlags event:event];
++            }
++        }
++
+         /* CrossOver Hack #18896: don't return here based on causing_becomeKeyWindow */
+ 
+         [controller windowGotFocus:self];
+diff --git a/dlls/winemac.drv/keyboard.c b/dlls/winemac.drv/keyboard.c
+index b863a85..2ff4ed9 100644
+--- a/dlls/winemac.drv/keyboard.c
++++ b/dlls/winemac.drv/keyboard.c
+@@ -1229,6 +1229,44 @@ void macdrv_edit_menu_command(const macdrv_event *event)
+ }
+ 
+ 
++/***********************************************************************
++ *              macdrv_release_stale_modifiers
++ *
++ * Releases the modifier keys that Windows holds down but that are up now:
++ * their key-up went to another application (Command held to switch away
++ * with Command-Tab, or a process that quit with Command-Q, leaves Alt down
++ * in the desktop's key state, and letters become Alt shortcuts that beep).
++ */
++void macdrv_release_stale_modifiers(void)
++{
++    static const struct
++    {
++        uint64_t mask;
++        WORD vkey, scan;
++    } keys[] = {
++        { NX_DEVICELCMDKEYMASK,   VK_LMENU,    0x38 },
++        { NX_DEVICERCMDKEYMASK,   VK_RMENU,    0x138 },
++        { NX_DEVICELCTLKEYMASK,   VK_LCONTROL, 0x1D },
++        { NX_DEVICERCTLKEYMASK,   VK_RCONTROL, 0x11D },
++        { NX_DEVICELSHIFTKEYMASK, VK_LSHIFT,   0x2A },
++        { NX_DEVICERSHIFTKEYMASK, VK_RSHIFT,   0x36 },
++    };
++    uint64_t modifiers = macdrv_get_modifier_flags();
++    BYTE keystate[256];
++    unsigned int i;
++
++    if (!NtUserGetAsyncKeyboardState(keystate)) return;
++    for (i = 0; i < ARRAY_SIZE(keys); i++)
++    {
++        if (!(keystate[keys[i].vkey] & 0x80) || (modifiers & keys[i].mask)) continue;
++        TRACE_(key)("releasing vkey 0x%04x, up since another application had the keyboard\n", keys[i].vkey);
++        macdrv_send_keyboard_input(NULL, keys[i].vkey, keys[i].scan & 0xff,
++                                   KEYEVENTF_KEYUP | ((keys[i].scan & 0x100) ? KEYEVENTF_EXTENDEDKEY : 0),
++                                   NtGetTickCount());
++    }
++}
++
++
+ /***********************************************************************
+  *              macdrv_hotkey_press
+  *
+diff --git a/dlls/winemac.drv/macdrv.h b/dlls/winemac.drv/macdrv.h
+index 8ebc322..a2a8376 100644
+--- a/dlls/winemac.drv/macdrv.h
++++ b/dlls/winemac.drv/macdrv.h
+@@ -296,6 +296,7 @@ extern void macdrv_send_mouse_input(HWND hwnd, UINT flags, int x, int y,
+ extern void macdrv_keyboard_changed(const macdrv_event *event);
+ extern void macdrv_key_event(HWND hwnd, const macdrv_event *event);
+ extern void macdrv_hotkey_press(const macdrv_event *event);
++extern void macdrv_release_stale_modifiers(void);
+ extern HKL macdrv_get_hkl_from_source(TISInputSourceRef input_source);
+ 
+ extern void macdrv_displays_changed(const macdrv_event *event);
+diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+index d2febdc..52dee6d 100644
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -529,6 +529,7 @@ extern void macdrv_get_input_source_info(CFDataRef* uchr,CGEventSourceKeyboardTy
+ extern const CFStringRef macdrv_input_source_type_key;
+ extern const CFStringRef macdrv_input_source_lang_key;
+ extern int macdrv_layout_list_needs_update;
++extern uint64_t macdrv_get_modifier_flags(void);
+ 
+ 
+ /* clipboard */
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+index 53daba2..ac0f9b4 100644
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -1900,6 +1900,8 @@ bool macdrv_window_got_focus(HWND hwnd)
+           hwnd, NtUserIsWindowEnabled(hwnd), NtUserIsWindowVisible(hwnd), style,
+           NtUserGetForegroundWindow());
+ 
++    macdrv_release_stale_modifiers();
++
+     if (!can_window_become_foreground(hwnd))
+     {
+         TRACE("win %p rejecting focus\n", hwnd);
