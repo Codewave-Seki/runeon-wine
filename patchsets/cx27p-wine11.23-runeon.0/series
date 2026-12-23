@@ -120,3 +120,4 @@ patches/runeon/0446-wininet-connect-timeout.patch
 patches/runeon/0447-crypt32-generalizedtime-fraction.patch
 patches/runeon/0448-setupapi-cabinet-truncate-target.patch
 patches/runeon/0449-win32u-menu-bar-layout-lock.patch
+patches/runeon/0479-win32u-reused-window-handle.patch

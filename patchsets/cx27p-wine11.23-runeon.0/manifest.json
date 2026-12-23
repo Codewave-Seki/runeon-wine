@@ -3291,6 +3291,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 123,
+      "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
+      "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "138047e20ff14f82d2a9c1e183ae2d4b2fdb6bc8",
+        "author": "Alexander Theißen",
+        "note": "One part of the commit, see the patch header. LGPL-2.1-or-later."
+      },
+      "summary": "win32u (free_window_handle()): only the entry of the destroyed window is cleared. No opt-in, see MAINTENANCE.md. No architecture-specific code. No structure, export, unix-call or protocol change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-reuse). x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64, there also as a child of another program: one thread creates and destroys menus while three others create and destroy windows, for 15 seconds. Before, 149 to 252 of 430,000 to 490,000 new menus were invalid; after, none.",
+      "verification": [
+        {
+          "path": "dlls/win32u/window.c",
+          "contains": "InterlockedCompareExchangePointer( &client_objects[USER_HANDLE_TO_INDEX( hwnd )], NULL, win );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
