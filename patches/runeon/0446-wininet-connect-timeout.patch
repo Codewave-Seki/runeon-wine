@@ -4,11 +4,13 @@ Subject: [PATCH] wininet: Connect in non-blocking mode in try_create_connect_soc
 The two values that switch a socket between blocking and non-blocking were
 exchanged, so the connect blocked and INTERNET_OPTION_CONNECT_TIMEOUT had no
 effect: a request to a host that does not answer lasted until macOS gave up.
-The default of WinINet is 60 seconds.
+Unless a program sets the option, Wine uses 60 seconds.
 
 Source: athei/wine commit
 14603271917802d1c76461e71f26ffee9ca4dcd7. LGPL-2.1-or-later, as Wine.
-Adapted: a timeout of 0 stays without a limit, as it was in effect.
+Adapted: a timeout of 0, whose meaning is not documented, stays without a
+limit, as it was in effect, and the other addresses of a host are tried with
+it as well.
 
 diff --git a/dlls/wininet/netconnection.c b/dlls/wininet/netconnection.c
 index 5741cc4..7caa3f9 100644
@@ -23,7 +25,7 @@ index 5741cc4..7caa3f9 100644
      flag = 1;
      if(setsockopt(netconn->socket, IPPROTO_TCP, TCP_NODELAY, (void*)&flag, sizeof(flag)) < 0)
 diff --git a/dlls/wininet/utility.c b/dlls/wininet/utility.c
-index 666843d..f38eed9 100644
+index 666843d..a7a47b6 100644
 --- a/dlls/wininet/utility.c
 +++ b/dlls/wininet/utility.c
 @@ -96,10 +96,10 @@ server_addr_t *GetAddress(const WCHAR *name, INTERNET_PORT port)
@@ -62,7 +64,7 @@ index 666843d..f38eed9 100644
 +    FD_SET(s, &write_set);
 +    FD_ZERO(&except_set);
 +    FD_SET(s, &except_set);
-+    res = select(s + 1, NULL, &write_set, &except_set, !timeout || timeout == INFINITE ? NULL : &timeout_timeval);
++    res = select(s + 1, NULL, &write_set, &except_set, timeout == INFINITE ? NULL : &timeout_timeval);
      len = sizeof(res);
      if(!res || res == SOCKET_ERROR || getsockopt(s, SOL_SOCKET, SO_ERROR, (void *)&res, &len) || res)
      {
@@ -77,3 +79,11 @@ index 666843d..f38eed9 100644
      if (hdr)
          INTERNET_SendCallback(hdr, callback_context, INTERNET_STATUS_CONNECTED_TO_SERVER,
                                addr->addr_str, strlen(addr->addr_str) + 1);
+@@ -152,6 +154,7 @@ int create_connect_socket(server_addr_t *addr, int af, DWORD timeout, object_hea
+     server_addr_t *a, tmp;
+     int s;
+ 
++    if (!timeout) timeout = INFINITE;  /* the option never limited anything with 0 */
+     if (timeout != INFINITE)
+     {
+         QueryPerformanceFrequency(&qpf);
