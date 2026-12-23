@@ -124,4 +124,5 @@ patches/runeon/0450-imm32-open-input-contexts-for-ime-layouts.patch
 patches/upstream/0451-wine-12.0-rc3-imm32-closed-ime-keys.patch
 patches/upstream/0452-wine-12.0-rc2-winemac-layout-selection.patch
 patches/upstream/0453-wine-12.0-winemac-cursor-names.patch
+patches/runeon/0454-winemac-keys-without-ime-effect.patch
 patches/runeon/0479-win32u-reused-window-handle.patch

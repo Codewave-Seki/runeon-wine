@@ -3377,6 +3377,28 @@
     },
     {
       "order": 127,
+      "path": "patches/runeon/0454-winemac-keys-without-ime-effect.patch",
+      "sha256": "50d65a6d38879cd63694314f31812660cefc77255686618f45bc79cffa7c9cbe",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "winemac.drv (macdrv_send_keydown_to_input_source()): a key press that the input method reports as handled, but that neither belongs to a composition nor enters text, reaches the program as a normal key press. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-ime). x86_64 and i686 programs on arm64 and x86_64 builds, with a helper library in their own processes that plays the part of macOS: Enter and C that the input context takes without effect gave no WM_KEYDOWN and no WM_CHAR before and one of each after. Keys that start, continue, commit or cancel a composition of the helper's reach the program no more often than before. A real input method needs a person at the keyboard and is not covered.",
+      "verification": [
+        {
+          "path": "dlls/winemac.drv/cocoa_window.m",
+          "contains": "window.commandDone = ![(id <NSTextInputClient>)[window contentView] hasMarkedText];",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/winemac.drv/cocoa_window.m",
+          "contains": "window.commandDone = FALSE;",
+          "occurrences": 2
+        }
+      ]
+    },
+    {
+      "order": 128,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",

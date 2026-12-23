@@ -1,0 +1,46 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] winemac.drv: Pass on keys that an input method leaves without effect.
+
+While a layout of an input method is active, every key press goes to the
+Cocoa input context first. For a window that is not taking text, the
+context can report a key as handled and do nothing with it. The key was
+then gone: no text and no WM_KEYDOWN, only the WM_KEYUP.
+
+Take a key as handled only if a composition is in progress, or if the key
+starts one or enters text. The callbacks for those come while the event
+is handled; the update structure of win32u depends on that already.
+
+LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+index f24b643..b07ce2c 100644
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -675,6 +675,7 @@ - (void) completeText:(NSString*)text
+     {
+         WineWindow* window = (WineWindow*)[self window];
+ 
++        window.commandDone = FALSE;
+         macdrv_ime_set_text(window.hwnd, (CFStringRef)text, true, 0, 0, [window ime_update]);
+         [self clearMarkedText];
+     }
+@@ -745,6 +746,7 @@ - (void) setMarkedText:(id)string selectedRange:(NSRange)selectedRange
+             [markedText replaceCharactersInRange:NSMakeRange(0, [markedText length]) withString:string];
+             markedTextSelection = selectedRange;
+ 
++            window.commandDone = FALSE;
+             macdrv_ime_set_text(window.hwnd, (CFStringRef)[markedText string], false,
+                                 markedTextSelection.location,
+                                 markedTextSelection.location + markedTextSelection.length,
+@@ -4072,7 +4074,10 @@ bool macdrv_send_keydown_to_input_source(int keyc, unsigned int flags, int repea
+             event = [NSEvent eventWithCGEvent:c];
+             CFRelease(c);
+ 
+-            window.commandDone = FALSE;
++            // An input method can report a key as handled without doing anything
++            // with it.  Unless it's composing or changes the text, let Windows
++            // have the key.
++            window.commandDone = ![(id <NSTextInputClient>)[window contentView] hasMarkedText];
+             ret = [[[window contentView] inputContext] handleEvent:event] && !window.commandDone;
+             window.ime_update = NULL;
+         }
