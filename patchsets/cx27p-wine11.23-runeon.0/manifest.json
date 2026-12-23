@@ -3591,6 +3591,29 @@
     },
     {
       "order": 136,
+      "path": "patches/runeon/0463-winebus-iohid-device-reference.patch",
+      "sha256": "94a119ba0f72a600f6fc4b8fcb062c19b0d39c83e12d70355e2f8f43a2cd332b",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "88d0d6830e586c0d84ce12c3550e6d657ea68213",
+        "author": "Alexander Theissen",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "winebus.sys (bus_iohid.c): a HID device is retained until Wine's device is destroyed, so stopping it after its removal does not use freed memory. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Not tested automatically. It needs a real pad that is removed: the device pointer was stored without a reference and used after the removal callback.",
+      "verification": [
+        {
+          "path": "dlls/winebus.sys/bus_iohid.c",
+          "contains": "impl->device = (IOHIDDeviceRef)CFRetain(IOHIDDevice);",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 137,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",

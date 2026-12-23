@@ -133,4 +133,5 @@ patches/runeon/0459-winemac-main-thread-requests.patch
 patches/runeon/0460-winemac-display-mode-queries.patch
 patches/runeon/0461-win32u-clip-from-window-thread.patch
 patches/runeon/0462-winebus-iohid-device-removal.patch
+patches/runeon/0463-winebus-iohid-device-reference.patch
 patches/runeon/0479-win32u-reused-window-handle.patch
