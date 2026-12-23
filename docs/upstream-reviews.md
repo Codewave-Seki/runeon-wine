@@ -2451,8 +2451,8 @@ athei/wine (branch `arm64-patched` at `e863504fbd`, a macOS port on wine-12.0-rc
 |---|---|
 | athei/wine `7f3c148691` Keep writes to copy-on-write pages of read-only views private on macOS | Taken as `0440`, adapted: the pages are not writable before their new protection is recorded. |
 | athei/wine `55f9495b37`, `39d4be1d51`, `46c1683d1b`, `0e1c8511a4`, `d501ed928f`, `3d918cfa7c` | Taken unchanged as `0441`, `0442`, `0443`, `0447`, `0448` and `0449`. |
-| athei/wine `138047e20f` Fix a window handle race, glyph metrics and painting problems | Only the part about the user lock, as `0445`. The handle race did not show in 200,000 windows made by eight threads; the rest changes how text and windows are drawn. |
-| athei/wine `1460327191` Connect in non-blocking mode in WinINet | Taken as `0446`, adapted: a timeout of 0 stays without a limit. |
+| athei/wine `138047e20f` Fix a window handle race, glyph metrics and painting problems | The part about the user lock as `0445`, with two additions: regions are updated by one thread at a time, and winemac.drv checks that the window still has its Cocoa window. The handle race as `0479`; it needs an object other than a window that takes over the handle. The rest changes how text and windows are drawn. |
+| athei/wine `1460327191` Connect in non-blocking mode in WinINet | Taken as `0446`, adapted: a timeout of 0 stays without a limit, for every address of the host. |
 | Recall, `patches/wine12-recall.patch`: the font handle change | Taken as `0444`, with a shorter comment. |
 | athei/wine `2fcc0f9ae5`, `707110256a`, `b7002d9ccc` | Not taken. An `OVERLAPPED` at an odd address faults in ARM64 programs only; `QueueUserAPC2()` with the context flag passes no context on arm64, and its special form is not delivered on either host; a 64-bit thread started in a 32-bit process fails. All three were seen on this base, and no program that needs them is known. |
 | athei/wine `14ad3d7120`, `f32001ae1f`, `e12def48ca`, `f851c3db45`, `e863504fbd` | Not taken: the defect did not show on this base. |
