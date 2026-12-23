@@ -3568,6 +3568,29 @@
     },
     {
       "order": 135,
+      "path": "patches/runeon/0462-winebus-iohid-device-removal.patch",
+      "sha256": "ab13d68efc05d912293c05fb330351f4afbd6a9ce11108a03b1d3410e61891c2",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "3ef19664de0b741d84df41ab95c70912271d2ddf",
+        "author": "Avery Felts",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "winebus.sys (bus_iohid.c): the removal of a HID device, such as a PlayStation or Switch pad, no longer waits for the next HID event. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Not tested automatically. It needs a real pad that is removed: iohid_bus_wait() held the lock that iohid_device_stop() takes across a run loop call of up to 10 seconds. Pads through SDL work as before (c4b-pad-xinput, c4b-pad-wgi, run by the maintainer).",
+      "verification": [
+        {
+          "path": "dlls/winebus.sys/bus_iohid.c",
+          "contains": "/* don't hold iohid_cs here: iohid_device_stop() would wait for the",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 136,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",
