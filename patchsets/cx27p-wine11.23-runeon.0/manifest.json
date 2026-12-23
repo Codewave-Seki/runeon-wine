@@ -3754,6 +3754,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 143,
+      "path": "patches/runeon/0481-ntdll-64-bit-thread-in-wow64-process.patch",
+      "sha256": "e3643b2c57e52010d95289883450008800d16e96acc5a29c395b67ff0b8eebce",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "b7002d9ccc786c6745910a3d48a86b5f305fb4c2",
+        "author": "Alexander Theißen",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "ntdll PE side, 64-bit (loader_init()): a thread with a 64-bit start address in a 32-bit process starts without the thread attach. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (ntdll); no structure, export, unix-call or protocol change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-wowthread). An x64 program on the x86_64 build and an ARM64 program on arm64, there also as a child of another program, start threads at functions of the 64-bit ntdll in an i686 process: before, the i686 process ended with an access violation (x86_64) or hung (arm64); after, the thread returns its exit code, also 50 times in a row, and the i686 process can still start 20 threads, load a DLL and end with its own exit code, also while such a thread waits. Attaching a debugger works before and after. Not covered: x64 programs that do this on arm64.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/loader.c",
+          "contains": "/* init_wow64() does not return, so this is a thread with a 64-bit entry",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
