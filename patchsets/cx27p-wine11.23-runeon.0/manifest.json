@@ -2684,6 +2684,23 @@
           "occurrences": 2
         }
       ]
+    },
+    {
+      "order": 100,
+      "path": "patches/runeon/0422-ntdll-timezone-former-dst-offset.patch",
+      "sha256": "e4030858fc89edc4561f0d2a09930d874e0963c438dde686ac8712282cdcb4ab",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "ntdll Unix side (get_timezone_info()): Singapore, Malaysia, the Dominican Republic and Danmarkshavn no longer get a UTC offset that is an hour off. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (ntdll); no structure, export, unix-call or protocol change.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: GetTimeZoneInformation() and GetDynamicTimeZoneInformation() with TZ set to Asia/Singapore gave a bias of -420 before and -480 after. Fourteen more zones on both builds, among them London, Dublin, Casablanca, Lord Howe and New York: the three other wrong ones are fixed, the rest are as before. The rule was also compared on the host for all 599 zones and 276 months.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/system.c",
+          "contains": "inverted_dst = mktime(&tm2) - mktime(&tm1) == 3600;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

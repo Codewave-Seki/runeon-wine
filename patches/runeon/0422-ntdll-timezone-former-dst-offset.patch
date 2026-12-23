@@ -1,0 +1,38 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Do not take a former UTC offset for negative daylight saving.
+
+get_timezone_info() asks mktime() for the same local time with and
+without daylight saving to find zones whose daylight time is behind
+standard time, as Ireland's and Morocco's are in one form of the tz
+database, and then moves the bias by an hour. A zone without daylight
+saving now can still give two different answers, from its rules of long
+ago: Singapore and Malaysia had a daylight time of UTC+7:20 in the 1930s,
+behind today's UTC+8. Programs there saw UTC+7, one hour off, under the
+name of another zone.
+
+Require the difference to be the hour the code then adds.
+
+Compared on macOS for every zone of the tz database, version 2026f, and
+every month from 2015 to 2037: the answers of five zones change
+(Singapore, Asia/Singapore, Asia/Kuala_Lumpur, America/Santo_Domingo,
+America/Danmarkshavn), all from wrong to right. macOS builds its database
+without negative daylight saving; a system that has it gives exactly an
+hour for Ireland and Morocco.
+
+LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/ntdll/unix/system.c b/dlls/ntdll/unix/system.c
+index b0ea9af..f0ddf49 100644
+--- a/dlls/ntdll/unix/system.c
++++ b/dlls/ntdll/unix/system.c
+@@ -3364,7 +3364,9 @@ static void get_timezone_info( RTL_DYNAMIC_TIME_ZONE_INFORMATION *tzi )
+     tm1 = tm2 = *tm;
+     tm1.tm_isdst = 0;
+     tm2.tm_isdst = 1;
+-    inverted_dst = mktime(&tm1) < mktime(&tm2);
++    /* Where DST is an hour behind standard time. Any other difference comes from a rule
++     * the zone gave up long ago: Singapore's DST of the 1930s was UTC+7:20. */
++    inverted_dst = mktime(&tm2) - mktime(&tm1) == 3600;
+     if (inverted_dst) bias += 60;
+ 
+     memset(tzi, 0, sizeof(*tzi));
