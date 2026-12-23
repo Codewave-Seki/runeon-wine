@@ -119,3 +119,4 @@ patches/runeon/0445-win32u-surface-flush-without-user-lock.patch
 patches/runeon/0446-wininet-connect-timeout.patch
 patches/runeon/0447-crypt32-generalizedtime-fraction.patch
 patches/runeon/0448-setupapi-cabinet-truncate-target.patch
+patches/runeon/0449-win32u-menu-bar-layout-lock.patch

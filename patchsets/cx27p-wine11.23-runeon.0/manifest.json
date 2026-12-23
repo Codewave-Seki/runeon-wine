@@ -3263,6 +3263,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 122,
+      "path": "patches/runeon/0449-win32u-menu-bar-layout-lock.patch",
+      "sha256": "b2ee130d3eaad3279eb01b402f7b0262ad841cfc68b4a13216e3b45792bcc156",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "3d918cfa7ccd9e0755df87c448f9585a3e59e813",
+        "author": "Alexander Theißen",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "win32u (update_invalid_menu_bar_layout() and its callers): the layout is computed before the menu pointer is taken. No opt-in, see MAINTENANCE.md. No architecture-specific code. No structure, export, unix-call or protocol change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-menurect). x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64, there also as a child of another program: after an owner-drawn item is added to a menu bar, GetMenuItemRect() returned an exception code and no item was measured, or the program ended, before; after, the items are measured and both calls find the first item.",
+      "verification": [
+        {
+          "path": "dlls/win32u/menu.c",
+          "contains": "static void update_invalid_menu_bar_layout( HMENU handle )",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

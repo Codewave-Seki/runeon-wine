@@ -233,6 +233,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0446` (`cx27-arm64`) | `INTERNET_OPTION_CONNECT_TIMEOUT` had no effect, and a request to a host that does not answer lasted until macOS gave up. | Connections that take longer than the timeout, 60 seconds unless the program sets another one, now fail with `ERROR_INTERNET_CANNOT_CONNECT`. A timeout of 0 stays without a limit; what Windows does with 0 was not checked. |
 | `0447` (`cx27-arm64`) | A `GeneralizedTime` with one or two digits after the decimal point, which DER prescribes when the rest are zeros, failed to decode. | Times with a fraction. Three digits and more give the result as before; a decimal point without a digit is still an error. |
 | `0448` (`cx27-arm64`) | A file that `SetupIterateCabinet()` extracted over a longer one kept the end of the old file. | Files extracted from a cabinet over an existing longer file. |
+| `0449` (`cx27-arm64`) | `GetMenuItemRect()` and `MenuItemFromPoint()` on a menu bar with owner-drawn items that had changed failed an assertion. | Menu bars whose layout is out of date. The layout is computed as before, but before the menu is locked. |
 
 ## The cx27-arm64 branch
 
