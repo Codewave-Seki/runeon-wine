@@ -3417,7 +3417,7 @@
     {
       "order": 129,
       "path": "patches/runeon/0456-winemac-input-source-changes.patch",
-      "sha256": "09ba4b91f43d472adf86e56fd9283204d51689d7e5d9668105455caba65ba846",
+      "sha256": "f9ac023e499526dc8ac521dfea7797d8680d00f63d7c66f4d4acc35617d0187e",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
@@ -3426,7 +3426,7 @@
       "verification": [
         {
           "path": "dlls/winemac.drv/cocoa_app.m",
-          "contains": "- (void) selectedKeyboardInputSourceChanged",
+          "contains": "- (void) selectedKeyboardInputSourceChanged:(NSNotification*)notification",
           "occurrences": 1
         },
         {

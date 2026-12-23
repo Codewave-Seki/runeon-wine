@@ -41,7 +41,7 @@ index 12ea682..aa45fee 100644
 +            [self keyboardSelectionDidChange:NO];
 +    }
 +
-+    - (void) selectedKeyboardInputSourceChanged
++    - (void) selectedKeyboardInputSourceChanged:(NSNotification*)notification
      {
          [self keyboardSelectionDidChange:NO];
      }
@@ -52,7 +52,7 @@ index 12ea682..aa45fee 100644
 +        /* AppKit's notification above only comes while a text input context is
 +           in use, which it isn't before the first key goes to an input method. */
 +        [dnc addObserver:self
-+                selector:@selector(selectedKeyboardInputSourceChanged)
++                selector:@selector(selectedKeyboardInputSourceChanged:)
 +                    name:(NSString*)kTISNotifySelectedKeyboardInputSourceChanged
 +                  object:nil];
 +
