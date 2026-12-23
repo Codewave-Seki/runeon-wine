@@ -2456,6 +2456,7 @@ athei/wine (branch `arm64-patched` at `e863504fbd`, a macOS port on wine-12.0-rc
 | Recall, `patches/wine12-recall.patch`: the font handle change | Taken as `0444`, with a shorter comment. |
 | athei/wine `707110256a` Support QUEUE_USER_APC_CALLBACK_DATA_CONTEXT on ARM64 | Taken unchanged as `0480`. The special form is still only delivered in an alertable wait, on both hosts. In a 32-bit program the 64-bit pointer to the data is cut to 32 bits, now on arm64 as on x86_64 before; the APC got no usable data there before either. |
 | athei/wine `b7002d9ccc` Skip the thread attach of a 64-bit thread in a wow64 process | Taken unchanged as `0481`. |
+| WineHQ `ca34ce600d` Revert "Use NtUserDrawMenuBarTemp to recompute menu bar height" (wine-12.0-rc3) | Taken unchanged as `0482`. `0449` keeps `NtUserDrawMenuBarTemp()` where it is, as upstream does. |
 | athei/wine `2fcc0f9ae5` | Not taken. An `OVERLAPPED` at an odd address faults in ARM64 programs only. This was seen on this base, and no program that needs it is known. |
 | athei/wine `14ad3d7120`, `f32001ae1f`, `e12def48ca`, `f851c3db45`, `e863504fbd` | Not taken: the defect did not show on this base. |
 | Code signature checks, wined3d, display mode and cursor changes, thread and wait performance of athei/wine; the media, headphone and Battle.net changes of Recall | Not taken: large, stricter than the base, or in need of an application that shows the effect. |

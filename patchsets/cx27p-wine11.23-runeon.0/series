@@ -141,3 +141,4 @@ patches/runeon/0467-windows-gaming-input-sustained-vibration.patch
 patches/runeon/0479-win32u-reused-window-handle.patch
 patches/runeon/0480-ntdll-apc-callback-data-context.patch
 patches/runeon/0481-ntdll-64-bit-thread-in-wow64-process.patch
+patches/upstream/0482-wine-12.0-rc3-win32u-menu-bar-height.patch

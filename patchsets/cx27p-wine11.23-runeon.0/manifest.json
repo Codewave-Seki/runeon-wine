@@ -3777,6 +3777,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 144,
+      "path": "patches/upstream/0482-wine-12.0-rc3-win32u-menu-bar-height.patch",
+      "sha256": "03dc02534c5d624292afb5c9f4f2baa94cb877bd5b83ca0f6f1e97487f4367c6",
+      "kind": "upstream-backport",
+      "status": "active",
+      "risk": "low",
+      "firstWineRelease": "wine-12.0-rc3",
+      "upstreamCommits": [
+        "ca34ce600d9b137cb2a6714344e54d460c5240ab"
+      ],
+      "adaptation": "None.",
+      "summary": "win32u (get_menu_bar_height()): the height of a menu bar is calculated without drawing it. No architecture-specific code. No structure, export, unix-call or protocol change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-menucalc, c4a-menurect). x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64, there also as a child of another program: WM_NCCALCSIZE for a window whose menu bar has 3 and 15 owner-drawn items sent as many WM_DRAWITEM before and none after; the items are still measured, and the heights are the same, also for text items on one and more lines. A menu bar without items had the height of a line before and none after. The case of 0449 passes as before.",
+      "verification": [
+        {
+          "path": "dlls/win32u/menu.c",
+          "contains": "calc_menu_bar_size( hdc, pos, width, menu, hwnd );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
