@@ -62,6 +62,30 @@ for shell_script in "$repo_root"/scripts/*.sh; do
   bash -n "$shell_script"
 done
 
+# Tests keep up with the patches. Every file under tests/ is named by a script,
+# a document or a patch set, and a CrossOver 27 patch either names a check that
+# exists or says that it is run by the maintainer or not tested automatically.
+# This sees whether a test is recorded, not whether it finds the defect.
+python3 - "$repo_root" "$patch_manifest" <<'PY' || die "test records do not match tests/"
+import json, pathlib, re, sys
+
+root, manifest = pathlib.Path(sys.argv[1]), json.loads(pathlib.Path(sys.argv[2]).read_text())
+tests = {path.name for path in (root / "tests").iterdir() if path.is_file()}
+places = [*(root / "scripts").glob("*.sh"), *root.glob("*.md"), *(root / "docs").glob("*.md"),
+          *root.glob("patchsets/*/manifest.json"), *root.glob("patches/manifest.json")]
+text = "\n".join(path.read_text() for path in places)
+bad = [f"tests/{name} is not named anywhere" for name in sorted(tests) if name not in text]
+if manifest["patchSetId"].startswith("cx27"):
+    for patch in manifest["patches"]:
+        strategy = patch.get("testStrategy", "")
+        named = {name.rstrip(".") for name in re.findall(r"(?<![\w/])tests/([\w.-]+)", strategy)}
+        bad += [f"{patch['path']} names tests/{name}, which does not exist" for name in sorted(named - tests)]
+        if not named and "run by the maintainer" not in strategy and not strategy.startswith("Not tested automatically."):
+            bad.append(f"{patch['path']} names no test and gives no reason")
+print("\n".join(bad), file=sys.stderr)
+sys.exit(bool(bad))
+PY
+
 # Documents are a fixed set: review records and patch notes are sections of the
 # two files under docs/, in English. Only the README is translated.
 for root_document in "$repo_root"/*.md; do

@@ -86,6 +86,7 @@ Scripts use the newest patch set unless `RUNEON_WINE_PATCHSET_DEFINITION=patchse
 
 - Scripts are Bash with `set -euo pipefail` and source `scripts/common.sh`. Fail with `die` rather than skipping silently. Quote paths.
 - Checks under `tests/` are self-contained. They use a C probe built with MinGW, or Python using only the standard library and the system compiler. They clean up their temporary files and state exactly what they do and do not cover.
+- A test lives and dies with its patch. A new patch names its check in `testStrategy`, or says "run by the maintainer" or "Not tested automatically." with the reason; a patch that is dropped or replaced takes the checks only it used with it, unless a published patch set names them. `static-check.sh` compares the records with `tests/`; it cannot tell whether a check finds the defect, so break the patched code once and see the check fail.
 - C compiled by a check must build with both clang (macOS) and GCC (CI, Ubuntu) under the check's warning flags. The integration check of a `cx27p-*` patch set runs locally, with the base archive placed by hand. GCC rejects things clang accepts, such as a statement on the same line after a single-line `for` body under `-Werror`.
 
 ## 7. Validation and evidence

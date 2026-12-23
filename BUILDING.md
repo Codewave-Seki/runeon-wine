@@ -170,7 +170,9 @@ If a patch-set ID already has a tag with the same name, bundle scripts permit re
 
 The [tests](tests) directory is included in both patch-set and corresponding-source bundles. Use a source tree with the intended patch set already applied as `source_root`. The product configuration above disables upstream Wine tests; affected upstream suites require a separate test-enabled build. Keep the compiler and dependency `PATH` consistent between `configure` and `make`.
 
-`lifetime-check.py` uses Python's standard library and `clang` on macOS. It extracts the real Direct2D/EVR functions, compiles them with small failure-injection dependencies, and checks 51 ownership assertions. Its temporary C source and executable are cleaned automatically. It does not start Wine or use a GPU.
+`scripts/integration-check.sh` runs the checks that go with the selected patch set, and CI runs it for the newest CrossOver 26.3 patch set only; for a `cx27p-*` patch set run it locally, where it also fails when a required check did not run. The commands in this section are not part of it: they belong to the first backports, are run by hand, and nothing runs them automatically.
+
+`lifetime-check.py` applies to CrossOver 26.3 sources only; in CrossOver 27 a helper it replaces returns another type. It uses Python's standard library and `clang` on macOS. It extracts the real Direct2D/EVR functions, compiles them with small failure-injection dependencies, and checks 51 ownership assertions. Its temporary C source and executable are cleaned automatically. It does not start Wine or use a GPU.
 
 `stream-read-check.py` similarly extracts the real WIC `stream_read` function and runs nine scenarios with 38 assertions. It covers NULL/non-NULL count pointers, full reads, successful short reads normalized to `S_FALSE`, existing `S_FALSE`, and unchanged `E_FAIL` without reading an unwritten count. A protected output slot checks the failure path. It uses dependency stubs, not Wine or real codecs, and automatically cleans its temporary build files.
 
