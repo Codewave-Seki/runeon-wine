@@ -2427,8 +2427,8 @@ WineHQ after wine-11.23 up to master at `8233e7e4bd` (after wine-12.0-rc3), Meta
 | WineHQ `6ae20dbd76` Handle DBCS trail bytes correctly in CharPrevExA | Taken as `0427`. Not in a release yet. |
 | WineHQ `91c8ca4b61` Stop at the target `__except` record in msvcrt | Taken as `0428`, the counterpart of `0326`. |
 | MetalSharp `20a19fc7d2`, `35a61446b0`, `cc3b6701bc`, `1d7d69e7ef`, `e38e10ff27`, `00b04e4f20` | Taken unchanged as `0420`, `0425`, `0429`, `0430`, `0432` and `0434`. |
-| MetalSharp `9ebcbeb317` FileAllocationInformation | Mechanism only, as `0431`: the server of this base handles the related classes, so the new one goes there. |
-| highball-engine `9e01771fdb` A WebSocket owns its connection | Taken as `0424`, LGPL-2.1-only by its author, with a check for a second upgrade. |
+| MetalSharp `9ebcbeb317` FileAllocationInformation | Mechanism only, as `0431`: the server of this base handles the related classes, so the new one goes there. It also rounds up to a cluster before truncating, as NTFS does; the source truncates to the exact size. |
+| highball-engine `9e01771fdb` A WebSocket owns its connection | Taken as `0424`, LGPL-2.1-only by its author, with checks for a second upgrade and for an option query without a connection. |
 | MacGameFix patches 0035 and 0041 | Taken as `0433`. `FindPackagesByPackageFamily()` is rewritten to answer from the packages this base registers instead of always finding none. |
 | Own | `0422`, the UTC offset of Singapore and Malaysia. Upstream master still has the defect. |
 

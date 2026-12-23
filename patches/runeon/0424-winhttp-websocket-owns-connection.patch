@@ -11,7 +11,8 @@ Move the connection to the WebSocket. WinHttpWriteData() on the request
 then fails with ERROR_WINHTTP_INCORRECT_HANDLE_STATE.
 
 Added here: the same error for a second upgrade of the request, which
-would have no connection to use.
+would have no connection to use, and for a query of
+WINHTTP_OPTION_SERVER_CBT, the only option that did not check for one.
 
 Source: gauthierpiarrette/highball-engine commit
 9e01771fdbae7048d90188e41512804781f62329. TxCsOffc ported it from
@@ -35,6 +36,22 @@ index b44b067..ecc1a3e 100644
  
      if (async)
      {
+diff --git a/dlls/winhttp/session.c b/dlls/winhttp/session.c
+index 3f8f71f..66de3eb 100644
+--- a/dlls/winhttp/session.c
++++ b/dlls/winhttp/session.c
+@@ -1005,6 +1005,11 @@ static BOOL request_query_option( struct object_header *hdr, DWORD option, void
+         SECURITY_STATUS status;
+         DWORD size;
+ 
++        if (!request->netconn)
++        {
++            SetLastError( ERROR_WINHTTP_INCORRECT_HANDLE_STATE );
++            return FALSE;
++        }
+         status = QueryContextAttributesW( &request->netconn->ssl_ctx, SECPKG_ATTR_ENDPOINT_BINDINGS, (void *)&cbt );
+         if (status != SEC_E_OK) return FALSE;
+ 
 diff --git a/dlls/winhttp/socket.c b/dlls/winhttp/socket.c
 index 03be9cd..224dfa1 100644
 --- a/dlls/winhttp/socket.c

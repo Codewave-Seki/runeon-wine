@@ -2715,7 +2715,7 @@
       ],
       "adaptation": "dlls/winhttp/request.c: upstream waits without limit when no response timeout is set. Here the receive timeout of WinHttpSetTimeouts() or WINHTTP_OPTION_RECEIVE_TIMEOUT, 30 seconds by default, limits the wait instead, as Windows documents it for every receive.",
       "summary": "winhttp (get_receive_response_timeout()): without a response timeout of its own, waiting for a response ends with the receive timeout of the request instead of after 21 seconds. No architecture-specific code.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: against a local server, a response after 24 seconds failed with ERROR_WINHTTP_TIMEOUT at 21 seconds before and arrives after. A 3 second WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT ends the wait at 3 seconds before and after. A 3 second receive timeout of WinHttpSetTimeouts() was ignored before and ends it at 3 seconds after; with an infinite one a response after 33 seconds arrives. The default value reported for the option stays -1.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: against a local server, a response after 24 seconds failed with WSAETIMEDOUT at 21 seconds before and arrives after. A 3 second WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT ends the wait at 3 seconds before and after. A 3 second receive timeout of WinHttpSetTimeouts() was ignored before and ends it at 3 seconds after; with an infinite one a response after 33 seconds arrives. The default value reported for the option stays -1. Also checked after: no limit with 0 or -1, the 30 second default, a limit set on the request after it was sent, a redirect and an asynchronous request; a response timeout of its own still wins. A timed out wait reports WSAETIMEDOUT, not ERROR_WINHTTP_TIMEOUT, before and after.",
       "verification": [
         {
           "path": "dlls/winhttp/request.c",
@@ -2727,7 +2727,7 @@
     {
       "order": 102,
       "path": "patches/runeon/0424-winhttp-websocket-owns-connection.patch",
-      "sha256": "4e649f771cc199e904496e8e327d7dddd67cb7f82631641e50ffa439252a8641",
+      "sha256": "d9826283993ea9b0ce12f339eca73b2a4a5806b9bad1607c9f814e77bb6a2c71",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
@@ -2735,10 +2735,10 @@
         "repository": "https://github.com/gauthierpiarrette/highball-engine",
         "commit": "9e01771fdbae7048d90188e41512804781f62329",
         "author": "alexandreunitypro",
-        "note": "Port by TxCsOffc of a MetalHorizon patch, LGPL-2.1-only by its author; the check for a second upgrade is added."
+        "note": "Port by TxCsOffc of a MetalHorizon patch, LGPL-2.1-only by its author; the checks for a second upgrade and for WINHTTP_OPTION_SERVER_CBT are added."
       },
       "summary": "winhttp (WinHttpWebSocketCompleteUpgrade(), write_data()): the connection of an upgraded request belongs to the WebSocket and never returns to the keep-alive pool. LGPL-2.1-only. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: against a local server, after an upgrade the program reads the request, sends another one to the same host and uses the WebSocket. Before, that second request went over the connection of the WebSocket, and writing to the upgraded request crashed. After, it has a connection of its own and the WebSocket still echoes, also after the request is closed; writing to the request or upgrading it again fails with ERROR_WINHTTP_INCORRECT_HANDLE_STATE, and ordinary keep-alive still works.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: against a local server, after an upgrade the program reads the request, sends another one to the same host and uses the WebSocket. Before, that second request went over the connection of the WebSocket, and writing to the upgraded request crashed. After, it has a connection of its own and the WebSocket still echoes, also after the request is closed; writing to the request or upgrading it again fails with ERROR_WINHTTP_INCORRECT_HANDLE_STATE, and ordinary keep-alive still works. WINHTTP_OPTION_SERVER_CBT of a request without a connection, tested on one not sent yet, crashed before and gives the same error after.",
       "verification": [
         {
           "path": "dlls/winhttp/socket.c",
@@ -2913,7 +2913,7 @@
     {
       "order": 109,
       "path": "patches/runeon/0431-file-allocation-information.patch",
-      "sha256": "2852458c95399f414050f2d5827e05bddf9279f4a190bf87e9a520edd1fdfd7c",
+      "sha256": "ceb4356cd55312f91837716cca2d4888a656a5a7f0f3f14448e115497e8efccc",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
@@ -2923,12 +2923,12 @@
         "author": "Avery Felts",
         "note": "Mechanism only; implemented anew in the server. LGPL-2.1-or-later."
       },
-      "summary": "wineserver (default_fd_set_file_info()), wow64 and kernelbase (SetFileInformationByHandle()): FileAllocationInformation truncates a file to a smaller size and accepts a larger one without reserving space. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive modules (server, wow64); no structure, export, unix-call or protocol change.",
-      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: both calls failed before. After, reserving 1 MiB leaves a 100 byte file at 100 bytes, 10 bytes truncate it, a negative size, a short buffer and a handle without write access fail, and a file with a mapped view cannot be truncated, as with FileEndOfFileInfo.",
+      "summary": "wineserver (default_fd_set_file_info()), wow64 and kernelbase (SetFileInformationByHandle()): FileAllocationInformation truncates a file to a smaller size, rounded up to a 4 KB cluster as on NTFS, and accepts a larger one without reserving space. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive modules (server, wow64); no structure, export, unix-call or protocol change.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: both calls failed before. After, reserving 1 MiB leaves a 5000 byte file as it is, 4097 bytes keep all of it, 4000 bytes truncate it to 4096 and 0 empties it, with what is left unchanged, a negative size, a short buffer and a handle without write access fail, and a file with a mapped view cannot be truncated, as with FileEndOfFileInfo.",
       "verification": [
         {
           "path": "server/fd.c",
-          "contains": "set_fd_eof( fd, info->AllocationSize.QuadPart, 0 );",
+          "contains": "set_fd_eof( fd, ((file_pos_t)info->AllocationSize.QuadPart + 0xfff) & ~(file_pos_t)0xfff, 0 );",
           "occurrences": 1
         },
         {

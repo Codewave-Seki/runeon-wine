@@ -8,8 +8,9 @@ for a file gave up.
 
 As on Windows, a size below the end of file truncates the file, with the
 checks an end of file set by the program goes through, and a larger one
-leaves the end of file alone. Write access is required, a negative size
-is invalid.
+leaves the end of file alone. The size is rounded up to a cluster first,
+as NTFS does ([MS-FSA] 2.1.5.15.1), so data in the last cluster is not
+lost. Write access is required, a negative size is invalid.
 
 Space is not reserved: the host file system allocates it as the file
 grows, so a full disk is seen by the write and not by this call.
@@ -56,7 +57,7 @@ index 1e35b62..f4b5e8b 100644
      case FilePipeInformation:   /* FILE_PIPE_INFORMATION */
      case FileMailslotSetInformation:   /* FILE_MAILSLOT_SET_INFORMATION */
 diff --git a/server/fd.c b/server/fd.c
-index 7384cf0..e8b608f 100644
+index 7384cf0..3092fbb 100644
 --- a/server/fd.c
 +++ b/server/fd.c
 @@ -2647,7 +2647,7 @@ void default_fd_get_file_info( struct fd *fd, obj_handle_t handle, unsigned int
@@ -77,7 +78,7 @@ index 7384cf0..e8b608f 100644
  }
  
  /* default set_file_info() routine */
-@@ -2721,7 +2721,28 @@ void default_fd_set_file_info( struct fd *fd, struct async *async, unsigned int
+@@ -2721,7 +2721,29 @@ void default_fd_set_file_info( struct fd *fd, struct async *async, unsigned int
                  return;
              }
  
@@ -101,13 +102,14 @@ index 7384cf0..e8b608f 100644
 +                return;
 +            }
 +
-+            /* a size below the end of file truncates the file, any other one only
-+             * reserves space, which the host file system does as the file grows */
-+            set_fd_eof( fd, info->AllocationSize.QuadPart, 0 );
++            /* a size below the end of file truncates the file, any other one only reserves
++             * space, which the host file system does as the file grows. NTFS rounds up to a
++             * whole cluster before it truncates, so data in the last one is kept. */
++            set_fd_eof( fd, ((file_pos_t)info->AllocationSize.QuadPart + 0xfff) & ~(file_pos_t)0xfff, 0 );
              break;
          }
  
-@@ -3027,6 +3048,7 @@ static unsigned int get_set_info_class_access( unsigned int class )
+@@ -3027,6 +3049,7 @@ static unsigned int get_set_info_class_access( unsigned int class )
  {
      switch (class)
      {
