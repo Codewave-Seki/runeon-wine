@@ -3311,6 +3311,28 @@
     },
     {
       "order": 124,
+      "path": "patches/upstream/0451-wine-12.0-rc3-imm32-closed-ime-keys.patch",
+      "sha256": "4901b4cf8662d401e9dc9742e247951e7c4f6f6c5fc2facaee1f3d494b0073a1",
+      "kind": "upstream-backport",
+      "status": "active",
+      "risk": "low",
+      "firstWineRelease": "wine-12.0-rc3",
+      "upstreamCommits": [
+        "92fa9c735c2186ef126818b21c2d97bac6e2ce2c"
+      ],
+      "adaptation": "None. 0450 comes first, or contexts a program creates itself would stay closed.",
+      "summary": "imm32 (ImeProcessKey()): keys do not go to the input method while the program has it closed with ImmSetOpenStatus(). No architecture-specific code.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4b-ime). x86_64 and i686 programs on arm64 and x86_64 builds, with a helper library in their own processes that plays the part of macOS: with Pinyin selected and the context closed, V arrived as VK_PROCESSKEY only before and as V after.",
+      "verification": [
+        {
+          "path": "dlls/imm32/ime.c",
+          "contains": "ret = ctx->fOpen;",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 125,
       "path": "patches/runeon/0479-win32u-reused-window-handle.patch",
       "sha256": "4a6133d3473c156837129528234708c45bcd5beddf58a2c1f68a4248c7868181",
       "kind": "runeon-product",
