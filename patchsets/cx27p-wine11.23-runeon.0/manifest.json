@@ -2909,6 +2909,44 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 109,
+      "path": "patches/runeon/0431-file-allocation-information.patch",
+      "sha256": "2852458c95399f414050f2d5827e05bddf9279f4a190bf87e9a520edd1fdfd7c",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/MetalSharp/MetalSharp-Wine",
+        "commit": "9ebcbeb317b42ac2ce43db58cc961dcbd5739968",
+        "author": "Avery Felts",
+        "note": "Mechanism only; implemented anew in the server. LGPL-2.1-or-later."
+      },
+      "summary": "wineserver (default_fd_set_file_info()), wow64 and kernelbase (SetFileInformationByHandle()): FileAllocationInformation truncates a file to a smaller size and accepts a larger one without reserving space. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive modules (server, wow64); no structure, export, unix-call or protocol change.",
+      "testStrategy": "x64 and i686 programs on arm64 and x86_64 builds, ARM64 programs on arm64: both calls failed before. After, reserving 1 MiB leaves a 100 byte file at 100 bytes, 10 bytes truncate it, a negative size, a short buffer and a handle without write access fail, and a file with a mapped view cannot be truncated, as with FileEndOfFileInfo.",
+      "verification": [
+        {
+          "path": "server/fd.c",
+          "contains": "set_fd_eof( fd, info->AllocationSize.QuadPart, 0 );",
+          "occurrences": 1
+        },
+        {
+          "path": "server/fd.c",
+          "contains": "case FileAllocationInformation: return FILE_WRITE_DATA;",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/wow64/file.c",
+          "contains": "case FileAllocationInformation:   /* FILE_ALLOCATION_INFORMATION */",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/kernelbase/file.c",
+          "contains": "status = NtSetInformationFile( file, &io, info, size, FileAllocationInformation );",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
