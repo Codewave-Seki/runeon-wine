@@ -73,7 +73,7 @@ Release status lives in the [README](README.md) table, the GitHub Releases and `
 | [BACKPORTS-12.0-RC3-CX27P](docs/upstream-reviews.md#backports-12.0-rc3-cx27p) | Five `ntdll` and wineserver commits of wine-12.0-rc1 to rc3 for the CrossOver Preview base: four taken (`0325`, `0326`, `0327`, `0412`), one not | `cx27p-wine11.23-runeon.0` |
 | [BACKPORTS-12.0-RC2-CX27P](docs/upstream-reviews.md#backports-12.0-rc2-cx27p) | Ten commits of wine-12.0-rc1 and rc2 for the CrossOver Preview base: the eight of `0226` (`0388`) and GCMouse raw input in winemac.drv (`0381`) | `cx27p-wine11.23-runeon.0` |
 | [FIXES-2026-12-CX27P](docs/upstream-reviews.md#fixes-2026-12-cx27p) | Fixes from WineHQ after wine-11.23, MetalSharp, highball-engine and MacGameFix, and one of our own, for the CrossOver Preview base (`0420` to `0434`) | `cx27p-wine11.23-runeon.0` |
-| [FIXES-2026-12-B-CX27P](docs/upstream-reviews.md#fixes-2026-12-b-cx27p) | Fixes from athei/wine and Recall for the CrossOver Preview base (`0440` to `0449`, `0479`) | `cx27p-wine11.23-runeon.0` |
+| [FIXES-2026-12-B-CX27P](docs/upstream-reviews.md#fixes-2026-12-b-cx27p) | Fixes from athei/wine and Recall for the CrossOver Preview base (`0440` to `0449`, `0479`, `0480`) | `cx27p-wine11.23-runeon.0` |
 | [INPUT-2026-12-CX27P](docs/upstream-reviews.md#input-2026-12-cx27p) | Fixes for input methods, keys, mouse buttons, display mode changes and gamepads from WineHQ, MetalSharp and athei/wine, and four of our own, for the CrossOver Preview base (`0450` to `0467`) | `cx27p-wine11.23-runeon.0` |
 
 The complete audit boundary is `wine-11.15`; later releases were reviewed with the filtered sweep rules. An audit is a point-in-time decision record, not a permanent allowlist: a deferred commit may enter a later patch set once its dependency chain, tests, probe and Runeon impact are established, and inclusion in an audit does not authorize publishing a runtime.
@@ -252,6 +252,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0466` (`cx27-arm64`) | The query failed for every connected pad, which programs can take for a missing pad. | A fixed answer. The real charge of a wireless pad is not known. |
 | `0467` (`cx27-arm64`) | Vibration ended after a second although the program had not stopped it. | A report every 500 ms while a motor runs; none otherwise. |
 | `0479` (`cx27-arm64`) | A menu, accelerator table or other user object created while another thread destroyed a window could be invalid from the start. | The table entry of a destroyed window is left alone when another object already uses it. |
+| `0480` (`cx27-arm64`) | On arm64 a user APC queued with `QUEUE_USER_APC_CALLBACK_DATA_CONTEXT` got its plain parameter where Windows passes a pointer to the callback data, and crashed when it used it. | arm64 only, and only APCs with that flag; each APC takes 32 bytes more stack. The x86_64 build already did this. |
 
 ## The cx27-arm64 branch
 

@@ -139,3 +139,4 @@ patches/runeon/0465-xinput-axis-resolutions.patch
 patches/runeon/0466-xinput-battery-information.patch
 patches/runeon/0467-windows-gaming-input-sustained-vibration.patch
 patches/runeon/0479-win32u-reused-window-handle.patch
+patches/runeon/0480-ntdll-apc-callback-data-context.patch

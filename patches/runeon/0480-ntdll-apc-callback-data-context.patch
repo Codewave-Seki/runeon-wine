@@ -1,0 +1,79 @@
+From: Alexander Theißen <alex@theissen.io>
+Subject: [PATCH] ntdll: Support QUEUE_USER_APC_CALLBACK_DATA_CONTEXT on ARM64.
+
+An APC queued with this flag gets a pointer to an APC_CALLBACK_DATA
+structure as its second argument, with the parameter and the interrupted
+context. On arm64 it got the parameter itself and crashed when it used it.
+Build the structure on the stack behind the context, as the x86_64 version
+does; in ARM64EC, point it at the converted x64 context.
+
+QUEUE_USER_APC_FLAGS_SPECIAL_USER_APC is not changed: such an APC still waits
+for an alertable wait on both hosts. Neither are 32-bit programs, where the
+64-bit pointer does not fit the 32-bit argument, on x86_64 as well.
+
+Source: athei/wine commit
+707110256af57dabf143c9b6abd92601497ec5f3. LGPL-2.1-or-later, as Wine.
+Code unchanged.
+
+diff --git a/dlls/ntdll/signal_arm64ec.c b/dlls/ntdll/signal_arm64ec.c
+index 51ea5f4..f283a62 100644
+--- a/dlls/ntdll/signal_arm64ec.c
++++ b/dlls/ntdll/signal_arm64ec.c
+@@ -1609,9 +1609,12 @@ static void __attribute__((used)) dispatch_apc( void (CALLBACK *func)(ULONG_PTR,
+                                                 ULONG_PTR arg1, ULONG_PTR arg2, ULONG_PTR arg3,
+                                                 BOOLEAN alertable, ARM64_NT_CONTEXT *arm_ctx )
+ {
++    /* with QUEUE_USER_APC_CALLBACK_DATA_CONTEXT, arg2 points to the callback data after the context */
++    APC_CALLBACK_DATA *callback_data = (APC_CALLBACK_DATA *)(arm_ctx + 1);
+     struct xcontext context;
+ 
+     init_xcontext( &context, arm_ctx );
++    if (arg2 == (ULONG_PTR)callback_data) callback_data->ContextRecord = &context.c.AMD64_Context;
+     func( arg1, arg2, arg3, &context.c.AMD64_Context );
+     NtContinue( &context.c.AMD64_Context, alertable );
+ }
+diff --git a/dlls/ntdll/unix/signal_arm64.c b/dlls/ntdll/unix/signal_arm64.c
+index c67f2b5..942a098 100644
+--- a/dlls/ntdll/unix/signal_arm64.c
++++ b/dlls/ntdll/unix/signal_arm64.c
+@@ -165,10 +165,12 @@ struct apc_stack_layout
+     ULONG64              alertable;      /* 020 */
+     ULONG64              align;          /* 028 */
+     CONTEXT              context;        /* 030 */
+-    ULONG64              redzone[2];     /* 3c0 */
++    APC_CALLBACK_DATA    callback_data;  /* 3c0 */
++    ULONG64              redzone[2];     /* 3e0 */
+ };
+ C_ASSERT( offsetof(struct apc_stack_layout, context) == 0x30 );
+-C_ASSERT( sizeof(struct apc_stack_layout) == 0x3d0 );
++C_ASSERT( offsetof(struct apc_stack_layout, callback_data) == 0x3c0 );
++C_ASSERT( sizeof(struct apc_stack_layout) == 0x3f0 );
+ 
+ /* stack layout when calling KiUserCallbackDispatcher */
+ struct callback_stack_layout
+@@ -896,7 +898,7 @@ NTSTATUS call_user_apc_dispatcher( CONTEXT *context, unsigned int flags, ULONG_P
+     ULONG64 sp = context ? context->Sp : frame->sp;
+     struct apc_stack_layout *stack;
+ 
+-    if (flags) FIXME( "flags %#x are not supported.\n", flags );
++    if (flags & ~SERVER_USER_APC_CALLBACK_DATA_CONTEXT) FIXME( "flags %#x are not supported.\n", flags );
+ 
+     sp &= ~15;
+     stack = (struct apc_stack_layout *)sp - 1;
+@@ -913,7 +915,15 @@ NTSTATUS call_user_apc_dispatcher( CONTEXT *context, unsigned int flags, ULONG_P
+     }
+     stack->func      = func;
+     stack->args[0]   = arg1;
+-    stack->args[1]   = arg2;
++    if (flags & SERVER_USER_APC_CALLBACK_DATA_CONTEXT)
++    {
++        stack->callback_data.ContextRecord = &stack->context;
++        stack->callback_data.Parameter = arg2;
++        stack->callback_data.Reserved0 = 0;
++        stack->callback_data.Reserved1 = 0;
++        stack->args[1] = (ULONG_PTR)&stack->callback_data;
++    }
++    else stack->args[1] = arg2;
+     stack->args[2]   = arg3;
+     stack->alertable = TRUE;
+ 

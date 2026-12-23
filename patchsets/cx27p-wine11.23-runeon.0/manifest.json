@@ -3726,6 +3726,34 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 142,
+      "path": "patches/runeon/0480-ntdll-apc-callback-data-context.patch",
+      "sha256": "52949559c2c40c13dfae586e480b19a7aa26bdf2563ee90147e73cb43f99c968",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "707110256af57dabf143c9b6abd92601497ec5f3",
+        "author": "Alexander Theißen",
+        "note": "Code unchanged. LGPL-2.1-or-later."
+      },
+      "summary": "ntdll, arm64 only (call_user_apc_dispatcher() on the Unix side, dispatch_apc() in ARM64EC): a user APC queued with QUEUE_USER_APC_CALLBACK_DATA_CONTEXT gets its callback data with the context. No opt-in, see MAINTENANCE.md. ABI-sensitive module (ntdll); the APC stack layout grows by 32 bytes behind the context, where only the two changed functions read it; no export, unix-call or protocol change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here (c4a-apcdata). x64 programs on arm64 and x86_64 builds, ARM64 programs on arm64, there also as a child of another program, through NtQueueApcThreadEx2(): on arm64 the second argument was the plain parameter before and is the structure with the parameter and the context the fourth argument names after, also 20,000 times in a row, for one APC in another and for the special form in an alertable wait. APCs without the flag get the same arguments before and after. The x86_64 build passes before and after. 32-bit programs do not get usable data on either build.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/signal_arm64.c",
+          "contains": "C_ASSERT( offsetof(struct apc_stack_layout, callback_data) == 0x3c0 );",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/signal_arm64ec.c",
+          "contains": "if (arg2 == (ULONG_PTR)callback_data) callback_data->ContextRecord = &context.c.AMD64_Context;",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
