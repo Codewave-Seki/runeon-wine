@@ -15,7 +15,9 @@ haptics couldn't be opened.
 
 Source: MetalSharp/MetalSharp-Wine commit
 647d63949b035f2b6c1c31e66e701aea1de993a7. LGPL-2.1-or-later, as Wine.
-Code unchanged.
+One addition: get_Vibration takes the critical section as well. It copied
+the state while another thread could be changing it, and a 32-bit program
+could read half of the old and half of the new motor speeds.
 
 diff --git a/dlls/windows.gaming.input/provider.c b/dlls/windows.gaming.input/provider.c
 index e8ce9ae..b558b34 100644
@@ -47,7 +49,13 @@ index e8ce9ae..b558b34 100644
          IDirectInputDevice8_Release( impl->dinput_device );
          HidD_FreePreparsedData( impl->preparsed );
          CloseHandle( impl->device );
-@@ -305,9 +316,19 @@ static HRESULT WINAPI wine_provider_get_Vibration( IWineGameControllerProvider *
+@@ -301,13 +312,25 @@ static HRESULT WINAPI wine_provider_get_Vibration( IWineGameControllerProvider *
+ {
+     struct provider *impl = impl_from_IWineGameControllerProvider( iface );
+     TRACE( "iface %p, out %p.\n", iface, out );
++    EnterCriticalSection( &impl->vibration_cs );
+     *out = impl->vibration;
++    LeaveCriticalSection( &impl->vibration_cs );
      return S_OK;
  }
  
@@ -69,7 +77,7 @@ index e8ce9ae..b558b34 100644
      ULONG report_len = impl->caps.OutputReportByteLength;
      PHIDP_PREPARSED_DATA preparsed = impl->preparsed;
      char *report_buf = impl->report_buf;
-@@ -315,11 +336,6 @@ static HRESULT WINAPI wine_provider_put_Vibration( IWineGameControllerProvider *
+@@ -315,11 +338,6 @@ static HRESULT WINAPI wine_provider_put_Vibration( IWineGameControllerProvider *
      NTSTATUS status;
      BOOL ret;
  
@@ -81,7 +89,7 @@ index e8ce9ae..b558b34 100644
      status = HidP_InitializeReportForID( HidP_Output, impl->haptics_report, preparsed, report_buf, report_len );
      if (status != HIDP_STATUS_SUCCESS) WARN( "HidP_InitializeReportForID returned %#lx\n", status );
  
-@@ -345,7 +361,55 @@ static HRESULT WINAPI wine_provider_put_Vibration( IWineGameControllerProvider *
+@@ -345,7 +363,55 @@ static HRESULT WINAPI wine_provider_put_Vibration( IWineGameControllerProvider *
  
      ret = HidD_SetOutputReport( impl->device, report_buf, report_len );
      if (!ret) WARN( "HidD_SetOutputReport failed with error %lu\n", GetLastError() );
@@ -137,7 +145,7 @@ index e8ce9ae..b558b34 100644
      return S_OK;
  }
  
-@@ -792,6 +856,8 @@ void provider_create( const WCHAR *device_path )
+@@ -792,6 +858,8 @@ void provider_create( const WCHAR *device_path )
      IDirectInputDevice_AddRef( dinput_device );
      impl->dinput_device = dinput_device;
      impl->ref = 1;
