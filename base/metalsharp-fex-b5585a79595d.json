@@ -25,6 +25,14 @@
     {
       "path": "patches/fex/0003-windows-stop-threads-before-terminating.patch",
       "sha256": "3f1f138f04c4cd8fd91a9185de640eb973d090b9d4e35e34e707c343aa00efb2"
+    },
+    {
+      "path": "patches/fex/0004-fexcore-tso-emulation-by-default.patch",
+      "sha256": "576e25a1c184862d66d86b43b08b144ad810cc8562bd306f7600d4b54a5d4c20"
+    },
+    {
+      "path": "patches/fex/0005-windows-hardware-tso-per-thread.patch",
+      "sha256": "fbfca4607dc5e785acfb751acffd022e56b0de3cfb565efc950da33f16c89b7b"
     }
   ]
 }

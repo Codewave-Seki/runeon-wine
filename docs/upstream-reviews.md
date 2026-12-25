@@ -2527,3 +2527,40 @@ A fix from another fork is reproduced on this base before it is taken. These thr
 - The windows of `0383` were looked at on the screen for the first time: the transparent part, the control window and the state after the frame is reset are as intended on both builds.
 - `0454` with an input method played by the helper library: keys that start, continue, commit or cancel a composition reach the program no more often than without the patch.
 - Not covered: composing text and switching the input source by hand, Command-Tab with real focus, a real mouse, a real pad and its removal.
+
+<a id="fex-memory-order-2026-12-cx27p"></a>
+
+## x86 memory order in FEX
+
+x86 keeps the order of a program's stores and of its loads; Arm does not. The fork pinned in `base/metalsharp-fex-b5585a79595d.json` turned FEX's emulation of that order off in its configuration and sets `FEX_TSOENABLED` in the `ntdll` of its own Wine instead. This base has no such code, so every i386 and x64 program ran without the order. FEX up to `430bc73b52` and the fork up to `469b43766c` were read for changes to it.
+
+### Decisions
+
+| Source | Decision |
+|---|---|
+| Own | Taken as FEX `0004`: `TSOEnabled` is on by default again, as in FEX itself. |
+| MetalSharp `26fe32820d` hardware TSO per thread | Taken as FEX `0005`, placed before the code of `0003`. If a thread cannot enable it once the process has settled on hardware, the process now ends with `NtTerminateProcess()`: with the original assertion an i386 process went on without the thread, and an x64 one with a vectored exception handler hung. A failed call is reported on stderr, and `FEX_DISABLE_HW_TSO` is read once per process. |
+| MetalSharp `11557e5416` code cache configuration, `c5182a17ff` redundant barriers | Not taken. The code cache is off by default, and the second is an optimisation of the software emulation. |
+| MetalSharp `afa5a21673` 64-bit FIST | Not taken here: it has nothing to do with memory order and is decided separately. This build has the fault. i386 programs use reduced x87 precision by default, and there `FISTP` to 64 bits stored the integer indefinite value for a small number, every time, when a vector load before it in the same block had left a NaN or a value beyond 64 bits, such as four floats of 500, in the register; `FISTTP` of a number too large stored the largest integer. Full precision and Rosetta give the right results. |
+
+### Behaviour
+
+- `0004` alone restores FEX's default emulation for ordinary loads and stores. Vector accesses, and a flag written by a string instruction, stay unordered, as with FEX's defaults.
+- With `0005` macOS orders all of these. `thread_set_x86_64_compat()` failed in a process without the entitlement `com.apple.developer.cross-architecture-support`; Wine itself does not start without it either, so the fallback was tested with calls made to fail.
+- FEX tries twice while a process starts, before it translates code: when it creates its context and when it sets up its handler for unaligned accesses. It uses software only if both fail. From then on the mode is fixed; with hardware, a thread whose call fails ends the process, the first thread included.
+- The call also lets the host set x86's PF and AF in NZCV. FEX does not use them on macOS.
+
+### Validation
+
+Native arm64 build on an M3 Max, x64 and i386 programs. "Software" is `FEX_DISABLE_HW_TSO=1`.
+
+- Two threads that pass data with a flag, 5 seconds for each kind of store: without the order 35 to 2075 violations everywhere, in two series. Software: none with ordinary stores or a string operation before an ordinary flag, 726 to 3764 with vector stores, 10 and 16 with a flag written by a string instruction (x64). Hardware: none. The same probe finds none under Rosetta.
+- With the calls of the later threads skipped but reported as successful, the violations return.
+- Only the first call made to fail: the second succeeds and the process runs with hardware, without violations. The first two made to fail: it runs with software, with none for ordinary stores and 623 (x64) and 3026 (i386) for vector stores, as with `FEX_DISABLE_HW_TSO=1`.
+- One later call made to fail, also in 80 runs with threads that start all the time: every process ended at once and none was left. The exit code seen on the host was 187, the low byte of the `STATUS_NOT_SUPPORTED` in the source.
+- Without the order, an i386 Direct3D 9 loop on wined3d crashed or hung in half of the runs, some with an invalid command in wined3d's queue; with either way of ordering in none.
+- Flags and floating point results of random operations are the same with and without hardware TSO.
+- Time against software, less is faster: a queue between two threads -71 to -76%, an i386 sort -11%, an unrolled vector loop over 256 KB +18% on x64 and none on i386, another one +1 to +3% on x64 and +9 to +13% on i386, a benchmark of `REP MOVS` +12% on x64 and +25% on i386. The x64 loop is as slow with no ordering at all, which suggests the layout of the code rather than the ordering; that is not proven. Frame times: a Direct3D 9 loop +4% on x64 and +1% on i386, an x64 Direct3D 11 loop equal.
+- Throughput against software: copies of 256 KB and more 11 to 15% lower, fills of that size 27 to 33% lower. For small `REP MOVS` and `REP STOS` on i386 it is several times higher, but there software is as slow as no ordering, so this is not a gain from ordering.
+- Of the four settings tested (off, software, software with vector and `REP` ordering, hardware), hardware passes every order test and avoids the cost of the third, where a `REP MOVS` copy takes about 16 times as long.
+- Not covered: games, other Apple silicon generations, macOS other than 27.0.1.

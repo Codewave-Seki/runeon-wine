@@ -1,0 +1,120 @@
+From: José Luis Huertas <jhuertas@ingsw.com>
+Subject: [PATCH] Windows/macOS: Enable Apple silicon hardware TSO per guest thread.
+
+MetalSharp-Wine commit 26fe32820d767165fd21fa54d5910e0da3f92679 (#308).
+
+macOS can switch single threads to the memory order of x86 with
+thread_set_x86_64_compat(). FEX then needs no ordered instructions, and
+vector and REP MOVS/STOS accesses are ordered as well, which its software
+emulation leaves out by default. The call needs the entitlement
+com.apple.developer.cross-architecture-support; without it, or with
+FEX_DISABLE_HW_TSO=1, FEX emulates the order in software as before. It
+tries twice while a process starts, before any code is translated, and
+uses software only if both fail.
+
+Adapted:
+- In ThreadInit() and BTCpuThreadInit() the call is placed before patch
+  0003's code: no lock is held, and the thread is not registered yet.
+- A process that started with hardware TSO has code without software
+  ordering, so a later thread that cannot enable it must not run. The
+  commit uses ERROR_AND_DIE_FMT() there, which raises an illegal
+  instruction exception. With one call made to fail, an i386 process went
+  on without the thread, and an x64 one with a vectored exception handler
+  hung. End the process with NtTerminateProcess().
+- A failed call is reported on stderr with its result, since FEX's log is
+  off by default. FEX_DISABLE_HW_TSO is read once per process.
+
+The call also lets the host set x86's PF and AF in NZCV (APFLG). FEX does
+not use them on macOS and reads the other bits one by one.
+
+FEX is MIT licensed (SPDX headers of the files kept); this change is
+provided under the same licence.
+
+---
+--- a/Source/Windows/ARM64EC/Module.cpp
++++ b/Source/Windows/ARM64EC/Module.cpp
+@@ -1054,6 +1054,7 @@
+     FEX_CONFIG_OPT(TSOEnabled, TSOENABLED);
+     if (TSOEnabled() && FEX::Windows::UnixLib::TryEnableHardwareTSO()) {
+       HostFeatures.SupportsHardwareTSO = true;
++      LogMan::Msg::IFmt("FEX: Hardware TSO enabled!");
+     }
+     CTX = FEXCore::Context::Context::CreateNewContext(HostFeatures);
+   }
+@@ -1524,6 +1525,12 @@
+   if (CPUFeatures) {
+     CPUFeatures->EnableAPFLGForCurrentThread();
+   }
++  if (CTX && CTX->IsHardwareTSOSupported() && !FEX::Windows::UnixLib::TryEnableHardwareTSO()) {
++    // The process has code without software ordering, which this thread must not run. Not ERROR_AND_DIE_FMT:
++    // an exception this early does not end the process reliably.
++    LogMan::Msg::EFmt("FEX: Failed to enable hardware TSO on guest thread");
++    NtTerminateProcess(NtCurrentProcess(), STATUS_NOT_SUPPORTED);
++  }
+ 
+   const auto CPUArea = GetCPUArea();
+   // Until the thread has a doorbell this one keeps it from being suspended while it holds a lock.
+--- a/Source/Windows/UnixLib/FEXUnixLib.cpp
++++ b/Source/Windows/UnixLib/FEXUnixLib.cpp
+@@ -1,5 +1,7 @@
+ // SPDX-License-Identifier: MIT
+ #include <cstdint>
++#include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <type_traits>
+ #include <fcntl.h>
+@@ -76,6 +78,22 @@
+ #endif
+ static NTSTATUS FEXUnixLib_SetHardwareTSOControlHandler(void* _Args) {
+   auto Args = reinterpret_cast<const FEXUnixLib_SetHardwareTSOControlArgs*>(_Args);
++#if defined(__APPLE__) && defined(__aarch64__)
++  // Every thread that runs x86 code comes here: the switch and the address are settled once for the process.
++  static const auto SetCompat = [] {
++    const char* Disable = getenv("FEX_DISABLE_HW_TSO");
++    return reinterpret_cast<int (*)(uint32_t)>(Disable && *Disable == '1' ? nullptr : dlsym(RTLD_DEFAULT, "thread_set_x86_64_compat"));
++  }();
++  if (!SetCompat) {
++    return STATUS_NOT_SUPPORTED;
++  }
++  const int Result = SetCompat(Args->Enable ? 1U : 0U);
++  if (Result) {
++    // FEX's own log is off by default.
++    dprintf(STDERR_FILENO, "FEX: thread_set_x86_64_compat failed: %d\n", Result);
++  }
++  return Result ? STATUS_NOT_SUPPORTED : STATUS_SUCCESS;
++#else
+   if (Args->Enable) {
+     int ret = prctl(PR_GET_MEM_MODEL, 0, 0, 0, 0);
+     if (ret == PR_SET_MEM_MODEL_DEFAULT) {
+@@ -86,6 +104,7 @@
+ 
+   prctl(PR_SET_MEM_MODEL, PR_SET_MEM_MODEL_DEFAULT, 0, 0, 0);
+   return STATUS_SUCCESS;
++#endif
+ }
+ 
+ static NTSTATUS FEXUnixLib_SetKernelUnalignedAtomicControlHandler(void* _Args) {
+--- a/Source/Windows/WOW64/Module.cpp
++++ b/Source/Windows/WOW64/Module.cpp
+@@ -629,6 +629,7 @@
+     FEX_CONFIG_OPT(TSOEnabled, TSOENABLED);
+     if (TSOEnabled() && FEX::Windows::UnixLib::TryEnableHardwareTSO()) {
+       HostFeatures.SupportsHardwareTSO = true;
++      LogMan::Msg::IFmt("FEX: Hardware TSO enabled!");
+     }
+     CTX = FEXCore::Context::Context::CreateNewContext(HostFeatures);
+   }
+@@ -739,6 +740,12 @@
+   if (CPUFeatures) {
+     CPUFeatures->EnableAPFLGForCurrentThread();
+   }
++  if (CTX && CTX->IsHardwareTSOSupported() && !FEX::Windows::UnixLib::TryEnableHardwareTSO()) {
++    // The process has code without software ordering, which this thread must not run. Not ERROR_AND_DIE_FMT:
++    // an exception this early does not end the process reliably.
++    LogMan::Msg::EFmt("FEX: Failed to enable hardware TSO on guest thread");
++    NtTerminateProcess(NtCurrentProcess(), STATUS_NOT_SUPPORTED);
++  }
+ 
+   // Stands in for the CPU area until there is one, so that this thread is not suspended while it holds a lock.
+   volatile ULONG Doorbell {};
