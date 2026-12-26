@@ -2590,27 +2590,17 @@ At exit the fork takes `CodeInvalidationMutex` and closes the code map. `0003` d
 
 ### L2 code lookup cache
 
-FEX `0006` turns it on, as the fork's Wine does from its `ntdll`. That Wine also sets `FEX_DYNAMICL1CACHE=0`; this base does not. The effect depends on how long the same code runs. One thread that calls 30000 functions in random order, nanoseconds for a call:
+Stays off, as in FEX and in the fork; L1 stays dynamic. The fork's Wine turns L2 on from its `ntdll` and fixes the size of L1 (`FEX_DYNAMICL1CACHE=0`). Both ways were tried with 30000 functions called in random order:
 
-| Setting | First seconds | After about 5 seconds |
-|---|---|---|
-| L2 off (the fork's default) | 80 to 97 | 31 to 33 |
-| L2 on (`0006`) | 40 | 39 to 41 |
-| L2 on, `FEX_DYNAMICL1CACHE=0` (the fork's Wine) | 32 | 32 to 33 |
+| Setting | ns for a call, first seconds | After about 5 seconds | Footprint, 16 threads |
+|---|---|---|---|
+| L2 off, L1 dynamic (kept) | 80 to 97 | 31 to 33 | 51 to 53 MB |
+| L2 on, L1 dynamic | 40 | 39 to 41 | 513 to 518 MB |
+| L2 on, L1 fixed | 32 | 32 to 33 | 762 to 771 MB |
 
-With L2 on, the dispatcher answers most misses of L1 itself. The count that makes L1 grow does not see them, so L1 stays small. New code runs about twice as fast; code that has run for a while takes about a quarter longer than without L2.
-
-Memory, footprint of a process in which every thread calls all 30000 functions:
-
-| Setting | 1 thread | 16 threads |
-|---|---|---|
-| L2 off | 19 MB (x64), 23 MB (i386) | 51 MB, 53 MB |
-| L2 on (`0006`) | 49 MB, 52 MB | 513 MB, 518 MB |
-| L2 on, `FEX_DYNAMICL1CACHE=0` | 35 MB, 44 MB | 762 MB, 771 MB |
-
-That is about 30 MB for each thread that runs this much code. Threads that run little code cost less, since the table is only touched where it is used.
-
-By reading: a thread copies an entry from L2 to L1 without a lock. If another thread invalidates that code between the two instructions, a stale entry could stay in L1. The fork has the same window. A test in which one thread rewrites code that another one calls found no stale call in 5 seconds with either setting.
+- L2 on only helps in the first seconds. The dispatcher answers most misses of L1 from L2 itself, the count that makes L1 grow does not see them, and L1 stays small.
+- L2 has room for about 2047 pages of code in each thread and is emptied as a whole when it is full. With 160000 functions the first 5 to 6 seconds were 5 to 8 times slower with it.
+- It takes about 30 MB for each thread that runs this much code.
 
 ### Known limit: a lock of i386 ntdll at exit
 

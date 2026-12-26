@@ -33,10 +33,6 @@
     {
       "path": "patches/fex/0005-windows-hardware-tso-failures.patch",
       "sha256": "20d13bc9bd65b60f7174b122a82137be36291fb631b4bd179f34f2ba80f8a393"
-    },
-    {
-      "path": "patches/fex/0006-fexcore-l2-cache-by-default.patch",
-      "sha256": "affe877d2ba83febc0c5be8533a9256494d4116c354108d99f7a4ab2231dc7de"
     }
   ]
 }
