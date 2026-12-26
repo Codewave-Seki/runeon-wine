@@ -18,8 +18,9 @@ held.
 
 An asynchronous read that was already queued could also take the response of an
 earlier request, which then was never answered. Such a read now waits for a
-response of its own. One with MF_SOURCE_READER_CONTROLF_DRAIN gets an empty one
-instead of asking the source for a sample, unless the stream has ended.
+response of its own. One with MF_SOURCE_READER_CONTROLF_DRAIN must not
+ask the source for a sample, so unless the stream has ended it is told at once
+that there is nothing to take.
 
 Transforms are only drained once until they are flushed. Drain them again after
 a stream was started anew, as when the program seeks without a flush.
@@ -158,7 +159,10 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
 -                     * example, after a sample allocation failure, requests will succeed once the app has
 -                     * released enough samples. Failure should be very rare. */
 -                    if ((ptr = list_head(&stream->transforms)))
--                    {
++                    /* The request which triggered MEEndOfStream is now dangling, and so are any others. A synchronous
++                     * reader returns and drains the transforms in the sample read handler. */
++                    if (!reader->async_callback && !list_empty(&stream->transforms))
+                     {
 -                        struct transform_entry *entry = LIST_ENTRY(ptr, struct transform_entry, entry);
 -                        if (FAILED(hr = source_reader_drain_transform_samples(reader, stream, entry)))
 -                        {
@@ -169,10 +173,6 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
 -                        /* Wake the synchronous reader loop to break on EOS in case nothing was drained. */
 -                        if (!reader->async_callback)
 -                            WakeAllConditionVariable(&reader->sample_event);
-+                    /* The request which triggered MEEndOfStream is now dangling, and so are any others. A synchronous
-+                     * reader returns and drains the transforms in the sample read handler. */
-+                    if (!reader->async_callback && !list_empty(&stream->transforms))
-+                    {
 +                        stream->requests = 0;
 +                        WakeAllConditionVariable(&reader->sample_event);
                      }
@@ -225,7 +225,7 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
          {
              *stream_flags = MF_SOURCE_READERF_ENDOFSTREAM;
          }
-@@ -1645,7 +1678,20 @@
+@@ -1645,7 +1678,28 @@
                  {
                      stream = &reader->streams[stream_index];
  
@@ -234,20 +234,28 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
 +                    {
 +                        /* Every response already belongs to an earlier request, which would never be answered
 +                         * if this one took it. */
-+                        stream->requests++;
 +                        if (stream->state == STREAM_STATE_EOS)
++                        {
++                            stream->requests++;
 +                            source_reader_complete_requests_at_eos(reader, stream);
++                        }
 +                        else if (command->u.read.flags & MF_SOURCE_READER_CONTROLF_DRAIN)
-+                            /* The timestamp selects the stream of MF_SOURCE_READER_ANY_STREAM, so keep it. */
-+                            source_reader_queue_response(reader, stream, S_OK, 0, stream->last_sample_ts, NULL);
++                        {
++                            status = S_OK;
++                            stream_flags = 0;
++                            report_sample = TRUE;
++                        }
 +                        else
++                        {
++                            stream->requests++;
 +                            source_reader_request_sample(reader, stream);
++                        }
 +                    }
 +                    else if (!(report_sample = source_reader_get_read_result(reader, stream, command->u.read.flags, &status,
                              &stream_index, &stream_flags, &timestamp, &sample)))
                      {
                          stream->requests++;
-@@ -1692,6 +1738,8 @@
+@@ -1692,6 +1746,8 @@
              EnterCriticalSection(&reader->cs);
              if (command->u.sample.stream_index < reader->stream_count)
                  stream = &reader->streams[command->u.sample.stream_index];
