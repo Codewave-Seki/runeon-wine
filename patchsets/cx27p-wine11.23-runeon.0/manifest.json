@@ -3825,12 +3825,12 @@
     {
       "order": 146,
       "path": "patches/runeon/0484-mfreadwrite-shared-output-samples.patch",
-      "sha256": "42bce4c9d81829965d0a980321099a8c467fc62de5d8184f173b765f5d5d5ea5",
+      "sha256": "7ac7c4443894f4686aa600f5aed73382e2ff759b2dd5d7ff3988b2427bda0d3c",
       "kind": "runeon-product",
       "status": "active",
       "risk": "low",
       "summary": "mfreadwrite (IMFSourceReader with a device manager): textures handed to the program are shared also when it asked for that on the output stream attributes of the last transform, not only on the reader. Before, IDXGIResource::GetSharedHandle() gave no handle, and Unity 6 programs showed black video. Which textures are copied, their bind flags and every reader without such a request are unchanged. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
-      "testStrategy": "Standalone probe, run by the maintainer and not carried here: x64 and i386 programs on an arm64 and an x86_64 build play a 60-frame clip through synchronous and asynchronous readers with a Direct3D 11, a Direct3D 9 or no device manager, open each texture on a second Direct3D 11 device and check colours and frame numbers. Before, with the request on the transform, 60 of 60 handles were missing; after, all 60 open and are right. Every other path gives the same kind of sample as before. Wine's own mfreadwrite tests pass before and after. See docs/upstream-reviews.md.",
+      "testStrategy": "Standalone probe, run by the maintainer and not carried here: x64 and i386 programs on an arm64 and an x86_64 build play a 60-frame clip through synchronous and asynchronous readers with a Direct3D 11, a Direct3D 9 or no device manager, open each texture on a second Direct3D 11 device and check colours and frame numbers. Before, with the request on the transform, 60 of 60 handles were missing; after, all 60 open and are right. Every other path gives the same kind of sample as before. With a second allocator initialization made to fail once in a test build, the next read gives a shared texture; before that was handled, every later read failed. Wine's own mfreadwrite tests pass before and after. See docs/upstream-reviews.md.",
       "verification": [
         {
           "path": "dlls/mfreadwrite/reader.c",
