@@ -3908,22 +3908,27 @@
     {
       "order": 150,
       "path": "patches/runeon/0488-ntdll-arm64ec-suspend-in-host-code.patch",
-      "sha256": "c46bfe7eb533b1c0d15d34cca8c41407fa7f5cc6a1e90be942c0c51c86fc631d",
+      "sha256": "c772454ded5d7ce869af247c18e03dc2069d6ae724f11993b13e0990deead513",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
-      "summary": "ntdll Unix side, arm64 only (usr1_handler() in signal_arm64.c): a thread that is suspended while it runs macOS code a PE module called directly, as D3DMetal calls Metal, goes on there with its registers untouched instead of being sent to the x64 emulator. Only when no view of the process has the address and it is unchanged after the suspend; x64 and ARM64EC code, translated code, system calls and a thread given a new Rip take the paths they took before. Registers written back without a new Rip are ignored in macOS code. FEX crashed there; CrossArchitecture already went on. No opt-in, see MAINTENANCE.md. signal_arm64.c is not in the x86_64 build. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll), single function.",
-      "testStrategy": "tests/suspend-host-code-probe.c on the arm64 build, with FEX and with CrossArchitecture. Also, run by the maintainer and not carried here: an x64 program that renders 20 times with Direct3D 12 and D3DMetal while it is suspended, read and resumed 100 to 180 times, also with the context written back. With FEX and without the patch nothing is rendered in five of five runs, with it all 20 in six of six; with CrossArchitecture all are right before and after. 3000 rounds of writing back the context of an x64 thread that calls ARM64EC code, 10000 suspensions of a busy x64 thread and 300 calls of TerminateThread() pass with both.",
+      "summary": "ntdll Unix side, arm64 only (usr1_handler() in signal_arm64.c, and virtual_is_tracked_page() in virtual.c inside its __aarch64__ section): a thread that is suspended while it runs macOS code a PE module called directly, as D3DMetal calls Metal, goes on there with its registers untouched instead of being sent to the x64 emulator. Only when the page of the address has no protection byte, read without virtual_mutex, and it is unchanged after the suspend; x64 and ARM64EC code, translated code, system calls and a thread given a new Rip take the paths they took before. Registers written back without a new Rip are ignored in macOS code. FEX crashed there; CrossArchitecture already went on. No opt-in, see MAINTENANCE.md. The x86_64 build compiles none of it. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll).",
+      "testStrategy": "tests/suspend-host-code-probe.c on the arm64 build, with FEX and with CrossArchitecture. Also, run by the maintainer and not carried here: an x64 program that renders 20 times with Direct3D 12 and D3DMetal while it is suspended, read and resumed 100 to 180 times, also with the context written back. With FEX and without the patch nothing is rendered in five of five runs, with it all 20 in six of six; with CrossArchitecture all are right before and after. 3000 rounds of writing back the context of an x64 thread that calls ARM64EC code, 10000 suspensions of a busy x64 thread and 300 calls of TerminateThread() pass with both. So do 200 suspensions of a thread that holds the locks of malloc() while another one loads and frees DLLs, twice; a version of the patch that took virtual_mutex stopped there after five or six.",
       "provenance": {
         "repository": "https://github.com/gauthierpiarrette/highball-engine",
         "commit": "5556a3db9348178f1266e570c138c333f9927760",
         "author": "TxCsOffc",
-        "note": "Patch patches-arm64/0069 (LGPL-2.1-or-later), rewritten: the signal context is kept as it is, and memory of the process is told apart by its view, not by InSimulation."
+        "note": "Patch patches-arm64/0069 (LGPL-2.1-or-later), rewritten: the signal context is kept as it is, and memory of the process is told apart by its protection byte, not by InSimulation."
       },
       "verification": [
         {
           "path": "dlls/ntdll/unix/signal_arm64.c",
-          "contains": "            virtual_is_valid_code_address( (void *)context.Pc, 1 ))",
+          "contains": "            virtual_is_tracked_page( context.Pc ))",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/virtual.c",
+          "contains": "    return get_page_vprot( (void *)ptr ) != 0;",
           "occurrences": 1
         }
       ]

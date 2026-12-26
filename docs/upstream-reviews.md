@@ -2718,12 +2718,12 @@ Five patches of gauthierpiarrette/highball-engine at `e41ead0b3f` (LGPL-2.1-or-l
 ### Suspended in macOS code (`0488`)
 
 - **Defect**: D3DMetal's ARM64EC code calls Metal directly. A thread suspended there has an address the map of ARM64EC code does not know, and on resume it was taken for x64 code. FEX ran it as such: a page fault, a stack overflow, or a thread that ended without an error. CrossArchitecture recognizes an address of macOS and goes on there, so the defect needs FEX.
-- **Which addresses**: the source patch asks whether the emulator's `InSimulation` flag is clear. That is not enough here. CrossArchitecture has its own signal handler and passes on a signal in translated code with the flag clear and the x64 address as the program counter; almost all of 10000 suspensions of a busy x64 thread arrive that way. `0488` asks whether a view of the process has the address: x64 code has one, macOS code has none. No failure was seen with the flag either.
+- **Which addresses**: the source patch asks whether the emulator's `InSimulation` flag is clear. That is not enough here. CrossArchitecture has its own signal handler and passes on a signal in translated code with the flag clear and the x64 address as the program counter; almost all of 10000 suspensions of a busy x64 thread arrive that way. `0488` asks whether the page of the address has a protection byte, which x64 code has and macOS code has not. It reads the byte without `virtual_mutex`: the suspended thread can hold a lock of macOS, such as malloc()'s, that the owner of the mutex waits for.
 - **Other cases**, counted with a build that logs them: with FEX a thread in translated code has the flag set and answers at the doorbell, before this code. Its translated code is ARM64EC code to the map in any case. A thread in the Unix side of a Wine library is in a system call and does not get here either.
 - **Registers**: the source patch puts back the registers an x64 context has no room for. `0488` does not touch the signal context, so there is nothing to put back.
 - **Earlier patches**: `0323` keeps five of those registers when another thread writes a context, and is still needed for x64 and ARM64EC code. `0315` and `0337` are about the cooperative suspend and its signal in wineserver, `0335` and `0336` about exceptions and changed code. None of them touches this path.
 - **Known limit**: ARM64EC code that macOS code called back, a block for example, still takes the old path. If its context is written back, registers of the macOS code below it can be lost, as before.
-- **x86_64 build**: does not contain the file.
+- **x86_64 build**: compiles none of it.
 
 | Check on arm64, 3000 suspensions | FEX before | FEX after | CrossArchitecture before and after |
 |---|---|---|---|
@@ -2732,6 +2732,7 @@ Five patches of gauthierpiarrette/highball-engine at `e41ead0b3f` (LGPL-2.1-or-l
 | Loop, context written back unchanged | crash | right, registers kept | right, registers kept |
 | New Rip while in the library (once) | goes there | goes there | goes there |
 | Direct3D 12 with D3DMetal, 20 renderings | none in 5 of 5 runs | all in 6 of 6 runs | all |
+| The thread holds the locks of malloc() while another one loads DLLs (200) | not run | goes on, 2 of 2 runs | goes on |
 
 ### Wait for all with an abandoned mutex (`0489`)
 
