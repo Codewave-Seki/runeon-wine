@@ -34,6 +34,13 @@ it is does not end or leaves a lock held in these cases:
 - A thread that had suspended the last one could no longer resume it. The
   last thread resumes itself.
 
+The fork writes and closes its code map at the same notification, under
+CodeInvalidationMutex. Do that once the other threads have stopped, and
+without the mutex: nothing else can use the code map then, and a thread
+that was killed with TerminateThread() may have left the mutex locked. The
+code map only exists with FEX's code cache, which is off by default, so
+the mutex was taken for nothing.
+
 Not covered, as in the FEX commit: a thread that another process kills
 with TerminateThread() may leave a lock locked. A lock of the i386 ntdll,
 such as the spin locks of RtlWaitOnAddress(), is not FEX's: a thread can
@@ -65,11 +72,10 @@ kept); this change is provided under the same licence.
  };
  
  namespace {
-@@ -1094,7 +1098,57 @@ NTSTATUS ProcessInit() {
+@@ -1095,10 +1099,59 @@ NTSTATUS ProcessInit() {
    return STATUS_SUCCESS;
  }
  
--void ProcessTerm(HANDLE Handle, BOOL After, NTSTATUS Status) {}
 +// Set while a thread ends the process, `ThreadCreationMutex` must be locked when accessing
 +static bool ProcessTerminating {};
 +
@@ -110,22 +116,27 @@ kept); this change is provided under the same licence.
 +  for (ULONG Count = 1; Count && !NtResumeThread(NtCurrentThread(), &Count);) {}
 +}
 +
-+void ProcessTerm(HANDLE Handle, BOOL After, NTSTATUS Status) {
+ void ProcessTerm(HANDLE Handle, BOOL After, NTSTATUS Status) {
+-  if (!After && CTX) {
+-    std::scoped_lock Lock(CTX->GetCodeInvalidationMutex());
+-    CTX->FlushAndCloseCodeMap();
 +  if (After == false) {
 +    // Someone called `NtTerminateProcess`. It is FEX's responsibility to spin down the threads in this moment.
 +    // After we return from this, WINE will start indiscriminately killing threads with SIGQUIT.
 +    // If we don't stop them now, then locks will be held by dead threads while the final process thread is trying to finish.
 +    SuspendAllThreads();
++    if (CTX) {
++      // Not under CodeInvalidationMutex: nothing runs in FEX any more, and a thread that was killed earlier may have left it locked.
++      CTX->FlushAndCloseCodeMap();
++    }
 +  } else {
 +    // The other threads are gone. This one may call `NtTerminateProcess` again, from a DllMain.
 +    ProcessTerminating = false;
-+  }
-+}
+   }
+ }
  
- class ScopedCallbackDisable {
- private:
-@@ -1471,9 +1525,13 @@ NTSTATUS ThreadInit() {
-     CPUFeatures->EnableAPFLGForCurrentThread();
+@@ -1480,9 +1533,13 @@ NTSTATUS ThreadInit() {
+     ERROR_AND_DIE_FMT("FEX: Failed to enable hardware TSO on guest thread");
    }
  
 -  std::scoped_lock Lock(ThreadCreationMutex);
@@ -140,7 +151,7 @@ kept); this change is provided under the same licence.
  
    static constexpr size_t EmulatorStackSize = 0x40000;
    const uint64_t EmulatorStack =
-@@ -1525,7 +1583,8 @@ NTSTATUS ThreadInit() {
+@@ -1534,7 +1591,8 @@ NTSTATUS ThreadInit() {
                              .AMD64_ControlWord = 0x27f};
    Exception::LoadStateFromECContext(Thread, CPUArea.ContextAmd64().AMD64_Context);
  
@@ -150,7 +161,7 @@ kept); this change is provided under the same licence.
  
    {
      auto ThreadTID = GetCurrentThreadId();
-@@ -1547,6 +1606,9 @@ NTSTATUS ThreadInit() {
+@@ -1556,6 +1614,9 @@ NTSTATUS ThreadInit() {
  
    CPUArea.ThreadState() = Thread;
    CPUArea.Area->SuspendDoorbell = reinterpret_cast<ULONG*>(&Thread->InterruptFaultPage.InternalData.SuspendDoorbell);
@@ -160,7 +171,7 @@ kept); this change is provided under the same licence.
    return STATUS_SUCCESS;
  }
  
-@@ -1584,8 +1646,9 @@ NTSTATUS ThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -1593,8 +1654,9 @@ NTSTATUS ThreadTerm(HANDLE Thread, LONG ExitCode) {
      return Err;
    }
  
@@ -171,7 +182,7 @@ kept); this change is provided under the same licence.
      auto it = Threads.find(ThreadTID);
      if (it == Threads.end()) {
        // Thread already terminated
-@@ -1606,6 +1669,9 @@ NTSTATUS ThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -1615,6 +1677,9 @@ NTSTATUS ThreadTerm(HANDLE Thread, LONG ExitCode) {
    }
    auto ThreadState = CPUArea.ThreadState();
  
@@ -207,11 +218,10 @@ kept); this change is provided under the same licence.
      CpuArea.SuspendDoorbell = reinterpret_cast<ULONG*>(&TLS.ThreadState()->InterruptFaultPage.InternalData.SuspendDoorbell);
      TLS.CpuArea() = &CpuArea;
    }
-@@ -678,15 +681,72 @@ void BTCpuProcessInit() {
+@@ -679,10 +682,61 @@ void BTCpuProcessInit() {
    }
  }
  
--void BTCpuProcessTerm(HANDLE Handle, BOOL After, ULONG Status) {}
 +// Set while a thread ends the process, `ThreadCreationMutex` must be locked when accessing
 +static bool ProcessTerminating {};
 +
@@ -254,21 +264,27 @@ kept); this change is provided under the same licence.
 +  Context::UnlockJITContext();
 +}
 +
-+void BTCpuProcessTerm(HANDLE Handle, BOOL After, ULONG Status) {
+ void BTCpuProcessTerm(HANDLE Handle, BOOL After, ULONG Status) {
+-  if (!After && CTX) {
+-    std::scoped_lock Lock(CTX->GetCodeInvalidationMutex());
+-    CTX->FlushAndCloseCodeMap();
 +  if (After == false) {
 +    // Someone called `NtTerminateProcess`. It is FEX's responsibility to spin down the threads in this moment.
 +    // After we return from this, WINE will start indiscriminately killing threads with SIGQUIT.
 +    // If we don't stop them now, then locks will be held by dead threads while the final process thread is trying to finish.
 +    SuspendAllThreads();
++    if (CTX) {
++      // Not under CodeInvalidationMutex: nothing runs in FEX any more, and a thread that was killed earlier may have left it locked.
++      CTX->FlushAndCloseCodeMap();
++    }
 +  } else {
 +    // The other threads are gone. This one may call `NtTerminateProcess` again, from a DllMain.
 +    ProcessTerminating = false;
-+  }
-+}
+   }
+ }
  
- void BTCpuThreadInit() {
-   if (CPUFeatures) {
-     CPUFeatures->EnableAPFLGForCurrentThread();
+@@ -694,8 +748,13 @@ void BTCpuThreadInit() {
+     ERROR_AND_DIE_FMT("FEX: Failed to enable hardware TSO on guest thread");
    }
  
 +  // Stands in for the CPU area until there is one, so that this thread is not suspended while it holds a lock.
@@ -282,7 +298,7 @@ kept); this change is provided under the same licence.
    FEX::Windows::InitCRTThread();
    auto* Thread = CTX->CreateThread();
  
-@@ -715,9 +775,9 @@ void BTCpuThreadInit() {
+@@ -724,9 +783,9 @@ void BTCpuThreadInit() {
    const auto TLS = GetTLS();
    TLS.ThreadState() = Thread;
  
@@ -294,7 +310,7 @@ kept); this change is provided under the same licence.
    {
      std::unique_lock ThreadsMapLock(InvalidationTracker->ThreadsLock);
      Threads.emplace(ThreadTID, Thread);
-@@ -725,6 +785,12 @@ void BTCpuThreadInit() {
+@@ -734,6 +793,12 @@ void BTCpuThreadInit() {
    if (StatAllocHandler) {
      Thread->ThreadStats = StatAllocHandler->AllocateSlot(ThreadTID);
    }
@@ -307,7 +323,7 @@ kept); this change is provided under the same licence.
  }
  
  void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
-@@ -761,11 +827,15 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -770,11 +835,15 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
      return;
    }
  
@@ -324,7 +340,7 @@ kept); this change is provided under the same licence.
        return;
      }
  
-@@ -779,7 +849,10 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -788,7 +857,10 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
    }
    auto ThreadState = TLS.ThreadState();
  
@@ -336,7 +352,7 @@ kept); this change is provided under the same licence.
    delete GetFrontendThreadData(ThreadState);
  
    // GDT and LDT are mirrored, only free one.
-@@ -790,6 +863,13 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -799,6 +871,13 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
    if (Self) {
      FEX::Windows::DeinitCRTThread();
    }

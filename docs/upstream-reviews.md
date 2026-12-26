@@ -2532,16 +2532,16 @@ A fix from another fork is reproduced on this base before it is taken. These thr
 
 ## x86 memory order in FEX
 
-x86 keeps the order of a program's stores and of its loads; Arm does not. The fork pinned in `base/metalsharp-fex-b5585a79595d.json` turned FEX's emulation of that order off in its configuration and sets `FEX_TSOENABLED` in the `ntdll` of its own Wine instead. This base has no such code, so every i386 and x64 program ran without the order. FEX up to `430bc73b52` and the fork up to `469b43766c` were read for changes to it.
+x86 keeps the order of a program's stores and of its loads; Arm does not. The fork, then pinned at `b5585a7959`, had turned FEX's emulation of that order off in its configuration and sets `FEX_TSOENABLED` in the `ntdll` of its own Wine instead. This base has no such code, so every i386 and x64 program ran without the order. FEX up to `430bc73b52` and the fork up to `469b43766c` were read for changes to it.
 
 ### Decisions
 
 | Source | Decision |
 |---|---|
 | Own | Taken as FEX `0004`: `TSOEnabled` is on by default again, as in FEX itself. |
-| MetalSharp `26fe32820d` hardware TSO per thread | Taken as FEX `0005`, placed before the code of `0003`. If a thread cannot enable it once the process has settled on hardware, the process now ends with `NtTerminateProcess()`: with the original assertion an i386 process went on without the thread, and an x64 one with a vectored exception handler hung. A failed call is reported on stderr, and `FEX_DISABLE_HW_TSO` is read once per process. |
-| MetalSharp `11557e5416` code cache configuration, `c5182a17ff` redundant barriers | Not taken. The code cache is off by default, and the second is an optimisation of the software emulation. |
-| MetalSharp `afa5a21673` 64-bit FIST | Not taken here: it has nothing to do with memory order and is decided separately. This build has the fault. i386 programs use reduced x87 precision by default, and there `FISTP` to 64 bits stored the integer indefinite value for a small number, every time, when a vector load before it in the same block had left a NaN or a value beyond 64 bits, such as four floats of 500, in the register; `FISTTP` of a number too large stored the largest integer. Full precision and Rosetta give the right results. |
+| MetalSharp `26fe32820d` hardware TSO per thread | Taken as FEX `0005` (now part of the pinned source, see [below](#fex-upgrade-2026-12-cx27p)), placed before the code of `0003`. If a thread cannot enable it once the process has settled on hardware, the process now ends with `NtTerminateProcess()`: with the original assertion an i386 process went on without the thread, and an x64 one with a vectored exception handler hung. A failed call is reported on stderr, and `FEX_DISABLE_HW_TSO` is read once per process. |
+| MetalSharp `11557e5416` code cache configuration, `c5182a17ff` redundant barriers | Not taken here. The code cache is off by default, and the second is an optimisation of the software emulation. Both came with the [later upgrade](#fex-upgrade-2026-12-cx27p). |
+| MetalSharp `afa5a21673` 64-bit FIST | Not taken here: it has nothing to do with memory order. It came with the [later upgrade](#fex-upgrade-2026-12-cx27p); the build described here has the fault. i386 programs use reduced x87 precision by default, and there `FISTP` to 64 bits stored the integer indefinite value for a small number, every time, when a vector load before it in the same block had left a NaN or a value beyond 64 bits, such as four floats of 500, in the register; `FISTTP` of a number too large stored the largest integer. Full precision and Rosetta give the right results. |
 
 ### Behaviour
 
@@ -2564,3 +2564,69 @@ Native arm64 build on an M3 Max, x64 and i386 programs. "Software" is `FEX_DISAB
 - Throughput against software: copies of 256 KB and more 11 to 15% lower, fills of that size 27 to 33% lower. For small `REP MOVS` and `REP STOS` on i386 it is several times higher, but there software is as slow as no ordering, so this is not a gain from ordering.
 - Of the four settings tested (off, software, software with vector and `REP` ordering, hardware), hardware passes every order test and avoids the cost of the third, where a `REP MOVS` copy takes about 16 times as long.
 - Not covered: games, other Apple silicon generations, macOS other than 27.0.1.
+
+<a id="fex-upgrade-2026-12-cx27p"></a>
+
+## FEX fork upgraded to 469b43766c
+
+The pinned commit of the MetalSharp-Wine fork moves from `b5585a7959` to `469b43766c`, the head of its `source/fex` branch on 2026-12-26. The submodules are the same.
+
+### What the upgrade brings
+
+| Source | Review |
+|---|---|
+| MetalSharp `26fe32820d` hardware TSO per thread | Was FEX `0005`. That patch now holds only the difference: a thread that cannot enable hardware ordering ends the process reliably, a failed call is reported on stderr, and `FEX_DISABLE_HW_TSO` is read once per process. |
+| MetalSharp `11557e5416` code cache and exit | The code cache stays off by default. The change at process exit conflicts with `0003` and is replaced, see below. |
+| MetalSharp `afa5a21673` 64-bit FIST | Fixes the fault described [above](#fex-memory-order-2026-12-cx27p) for i386 programs. |
+| MetalSharp `c5182a17ff` redundant barriers | The part that always runs removes a second `LFENCE`, `SFENCE` or `MFENCE` within a block when no memory access that it orders lies between the two. It assumes a weakly ordered host, so it holds with hardware ordering and with the software emulation. The part for vector accesses only runs with `FEX_VECTORTSOENABLED=1` in software. No defect was found by reading; no change. |
+
+### Process exit
+
+At exit the fork takes `CodeInvalidationMutex` and closes the code map. `0003` does not take the mutex:
+
+- The code map exists only with the code cache on. With it off, the fork's lock protects nothing, and it waits for ever if a thread that was ended with `TerminateThread()` had left the mutex locked.
+- The lock does not cure the hang `0003` is for: the other threads go on after it and are ended with other locks held.
+- `0003` first stops every other thread outside FEX. Nothing uses the code map then, so it is closed without the mutex.
+
+### L2 code lookup cache
+
+FEX `0006` turns it on, as the fork's Wine does from its `ntdll`. That Wine also sets `FEX_DYNAMICL1CACHE=0`; this base does not. The effect depends on how long the same code runs. One thread that calls 30000 functions in random order, nanoseconds for a call:
+
+| Setting | First seconds | After about 5 seconds |
+|---|---|---|
+| L2 off (the fork's default) | 80 to 97 | 31 to 33 |
+| L2 on (`0006`) | 40 | 39 to 41 |
+| L2 on, `FEX_DYNAMICL1CACHE=0` (the fork's Wine) | 32 | 32 to 33 |
+
+With L2 on, the dispatcher answers most misses of L1 itself. The count that makes L1 grow does not see them, so L1 stays small. New code runs about twice as fast; code that has run for a while takes about a quarter longer than without L2.
+
+Memory, footprint of a process in which every thread calls all 30000 functions:
+
+| Setting | 1 thread | 16 threads |
+|---|---|---|
+| L2 off | 19 MB (x64), 23 MB (i386) | 51 MB, 53 MB |
+| L2 on (`0006`) | 49 MB, 52 MB | 513 MB, 518 MB |
+| L2 on, `FEX_DYNAMICL1CACHE=0` | 35 MB, 44 MB | 762 MB, 771 MB |
+
+That is about 30 MB for each thread that runs this much code. Threads that run little code cost less, since the table is only touched where it is used.
+
+By reading: a thread copies an entry from L2 to L1 without a lock. If another thread invalidates that code between the two instructions, a stale entry could stay in L1. The fork has the same window. A test in which one thread rewrites code that another one calls found no stale call in 5 seconds with either setting.
+
+### Known limit: a lock of i386 ntdll at exit
+
+An i386 process with many threads that end at the same moment as the process can hang. The threads wait for the loader lock through `RtlWaitOnAddress()`, which holds a spin lock of `futex_queues` in the i386 `ntdll` for a few instructions. A thread ended there leaves it locked, and the last thread spins on it. `0003` cannot see this lock: it belongs to translated code, not to FEX. In the hung processes one thread was left and the lock of a queue was held.
+
+The fault is older than the upgrade: the build before it hangs with the same lock held (6 of 1200 runs). The upgrade makes it more frequent in the test written for it: with 32 threads and eight processes at a time, 51 hangs in 5880 runs against 11 in 5880. Builds without `c5182a17ff` and without `11557e5416`, and the new build with L2 off, hang as often as the new one, so none of these alone is the cause; what changes the timing is not known. The x64 version of the test did not hang.
+
+A trial `ntdll` that clears the queues in `RtlExitUserProcess()` once the other threads are gone had no hang in 2000 runs, against 41 in 2000 without it. It is not part of this patch set yet.
+
+### Validation
+
+Native arm64 build on an M3 Max, x64 and i386 programs.
+
+- Acceptance groups for basic behaviour, the emulator, memory order and process exit: the same results as before the upgrade, case by case, without a failure.
+- 64-bit `FISTP` and `FISTTP`: no wrong value in the cases that failed before. 6000 values around the 16, 32 and 64-bit limits in four rounding modes: no wrong value; i386 had 1043 before. In 33 cases near the 16-bit limits only the inexact flag differs from the expected one, on x64 also before the upgrade.
+- Hardware ordering made to fail in the first call, the first two and a later one: hardware, software, and the process ends at once with a message, as before.
+- Exit under load, 640 runs of eight kinds and 240 with garbage collection, repeated exits and threads that start all the time: no hang, no wrong exit code.
+- Alternating with the build before: sorting, lists, vector loops, copies, fills and the median frame times of Direct3D 9 and 11 loops are within 5%, in the range of the noise. A queue between two i386 threads took 14% less time in 5 runs whose ranges overlap.
+- Not covered: games, other Apple silicon generations, macOS other than 27.0.1, the code cache turned on.

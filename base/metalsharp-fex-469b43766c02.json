@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "componentId": "metalsharp-fex-b5585a79595d",
+  "componentId": "metalsharp-fex-469b43766c02",
   "sourceRepository": "https://github.com/metalsharp/MetalSharp-Wine.git",
-  "sourceCommit": "b5585a79595d3cfb0654d13536cef6f6284606b7",
-  "sourceArchiveName": "metalsharp-fex-b5585a79595d.tar.gz",
-  "sourceArchiveSha256": "ddb92af0c30c415e067562f3cead1ea98afca32d42b644d3e854ccc2869a393a",
-  "sourceRoot": "metalsharp-fex-b5585a79595d",
-  "bundleTimestamp": "202612160023",
+  "sourceCommit": "469b43766c024d5c56eda8a632f0ec3b263e2697",
+  "sourceArchiveName": "metalsharp-fex-469b43766c02.tar.gz",
+  "sourceArchiveSha256": "1a3e95786e718b54ad38c43c152de8b4ba213266e4d56599c559aa8dc40332e2",
+  "sourceRoot": "metalsharp-fex-469b43766c02",
+  "bundleTimestamp": "202612210220",
   "omittedSubmodules": [
     "External/fex-gcc-target-tests-bins",
     "External/fex-gvisor-tests-bins",
@@ -24,15 +24,19 @@
     },
     {
       "path": "patches/fex/0003-windows-stop-threads-before-terminating.patch",
-      "sha256": "3f1f138f04c4cd8fd91a9185de640eb973d090b9d4e35e34e707c343aa00efb2"
+      "sha256": "46fa712e1b5bb44bec76949a49523df29c8a16ad4e19615cce182c6da0927796"
     },
     {
       "path": "patches/fex/0004-fexcore-tso-emulation-by-default.patch",
       "sha256": "576e25a1c184862d66d86b43b08b144ad810cc8562bd306f7600d4b54a5d4c20"
     },
     {
-      "path": "patches/fex/0005-windows-hardware-tso-per-thread.patch",
-      "sha256": "fbfca4607dc5e785acfb751acffd022e56b0de3cfb565efc950da33f16c89b7b"
+      "path": "patches/fex/0005-windows-hardware-tso-failures.patch",
+      "sha256": "20d13bc9bd65b60f7174b122a82137be36291fb631b4bd179f34f2ba80f8a393"
+    },
+    {
+      "path": "patches/fex/0006-fexcore-l2-cache-by-default.patch",
+      "sha256": "affe877d2ba83febc0c5be8533a9256494d4116c354108d99f7a4ab2231dc7de"
     }
   ]
 }
