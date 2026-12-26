@@ -2658,3 +2658,20 @@ Native arm64 build on an M3 Max, x64 and i386 programs.
 - **Known limit**: a program that reads from `MF_SOURCE_READER_ANY_STREAM` may miss the last frames that the transforms still hold. The base does the same. Found by reading, not reproduced and not changed.
 - **Same area, not changed**: a transform that fails while it processes a sample leaves an asynchronous request unanswered, as a FIXME in the source says.
 - **Not covered**: programs that show the defect.
+
+<a id="build-2026-12-27-cx27p"></a>
+
+## Test of one build with 0483 to 0486
+
+Complete arm64 and x86_64 builds of the patch set with 148 patches, from the commit before this section, with FEX `469b43766c` and its patches `0001` to `0005`. The Direct3D 11 implementation for the video and texture tests was DXMT `0.81-runeon.11`. M3 Max, macOS 27.0.1. The arm64 build that needs a launch grant was only checked for refusing to start without one; its `ntdll`, `kernel32` and `mfreadwrite` modules differ from those of the tested build in the PE time stamp alone.
+
+- **Acceptance groups**: no failure on either build that stayed when the case ran alone. One routing case fails while other wineservers run, and passed alone. In the build with launch grants, a client that connects during a refusal can end with status 0 although nothing was started: 1 of 12 runs, and 2 of 12 with an earlier build.
+- **Exit on arm64**: i386 programs with 32 threads 2000 runs, x64 programs with 32 and 128 threads 2000 runs, 42 other ways to end 840 runs: no hang, no wrong exit code. At `DLL_PROCESS_DETACH` the queues are empty for an i386 program on arm64, and hold their 8 entries for an x64 program there and for i386 and x64 programs on the x86_64 build, so `0486` does nothing in those.
+- **FEX**: hardware ordering is on, L2 is off and L1 grows (from 101 to 30 ns a call for x64, 95 to 31 ns for i386). The results of the x87 checks are the same as before.
+- **`wineboot -k`** (`0483`): 3 of 3 runs on each build end by themselves with the registry saved.
+- **Video**: 89 runs for each build, x64 and i386 programs. Apart from the drain cases below no request stayed unanswered and no texture asked to be shared lacked its handle. 66 passed on arm64 and 64 on x86_64. Of the others, 12 on each build are NV12 textures that are refused and system memory RGB read top-down by the probe, as on the unpatched base; 4 on each are the order of the last frames of the 3-frame clip.
+- The six drain cases on each build failed because they asked for 100 samples at a time and opened each as a shared texture: the allocator has 8 samples and answers `MF_E_SAMPLEALLOCATOR_EMPTY`. The same happens with sharing asked for on the reader, which `0484` does not change; with 8 requests, or without sharing, all pass.
+- One case on arm64 and three on x86_64 are single failures of the kinds already known: one repeated frame at the start with several requests, and old content in a shared texture read on a second device. The latter also happens with the `mfreadwrite` of an earlier build without `0484` and `0485`, in 2 of 3 runs of 2000 frames, and in none of 3 without sharing.
+- **Memory**: over 55 plays of a 640x360 clip a process grows from 63 to 68 MB on arm64 and from 70 to 76 MB on x86_64 with one reader, and from 50 to 56 and 55 to 68 MB with a new reader each time. The number of IOSurfaces does not grow.
+- The first plays in a freshly copied Wine tree can take a minute or more on both builds. Nothing of that is in the reader; the time falls together with macOS checking new files, which was not proven to be the cause.
+- **Not covered**: games, Steam, macOS other than 27.0.1.
