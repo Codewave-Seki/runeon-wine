@@ -2625,3 +2625,18 @@ Native arm64 build on an M3 Max, x64 and i386 programs.
 - Exit under load, 640 runs of eight kinds and 240 with garbage collection, repeated exits and threads that start all the time: no hang, no wrong exit code.
 - Alternating with the build before: sorting, lists, vector loops, copies, fills and the median frame times of Direct3D 9 and 11 loops are within 5%, in the range of the noise. A queue between two i386 threads took 14% less time in 5 runs whose ranges overlap.
 - Not covered: games, other Apple silicon generations, macOS other than 27.0.1, the code cache turned on.
+
+<a id="source-reader-2026-12-cx27p"></a>
+
+## Media Foundation source reader for the CrossOver Preview base
+
+### Shared video textures (`0484`)
+
+- **Defect**: present in the pinned base without any patch, and in WineHQ master at the time of the review. Unity 6 sets `MF_SA_D3D11_SHARED_WITHOUT_MUTEX` on the output stream attributes of the video processor it gets from the reader, for most adapters not on the reader. The processor shares its textures, but the reader copies them into textures of its own allocator, which looked at the reader only.
+- **Where the request is lost**: with it on the reader, the base already gives textures with `D3D11_RESOURCE_MISC_SHARED` and valid handles; with it on the transform, textures without the flag and 60 of 60 handles missing. That is the only difference.
+- **Proton `164af86dd7`** (also in Proton 11, and carried by highball-engine) removes the reader's allocator and hands out the transform's samples. Not taken. Built here for comparison, it gives a program with a Direct3D 9 device manager that reads NV12 system memory instead of surfaces, and Direct3D 11 textures bound only as `D3D11_BIND_VIDEO_ENCODER` instead of as shader resource and render target when the program set no bind flags. The first version also drops the `MFUnlockWorkQueue()` that belongs to `MFLockSharedWorkQueue()`; that call is unchanged here.
+- **Cost of keeping the copy**: a frame of the probe takes as long as on the unpatched base (arm64: 5.3 against 5.0 ms at 1920x1080, 19.0 against 18.3 ms at 3840x2160). Without the copy it takes 2.2 and 7.8 ms.
+- **The program flushes**: a texture shared without a mutex shows its new contents on another device only after the first device was flushed. That is up to the program, as on Windows; Unity does it.
+- **Not a defect of the reader**: the Direct3D 11 implementation used for the tests keeps the memory of every shared texture after its release, also without Media Foundation and after the process has ended. A program that creates a new reader for each video therefore grows with and without `0484`, with it by about 8 instead of 6 MB for each 640x360 clip. A reader that is used again does not.
+- **Validation**: see the manifest entry. NV12 with a Direct3D 11 device manager is refused with `E_INVALIDARG` before and after.
+- **Not covered**: programs that show the defect.
