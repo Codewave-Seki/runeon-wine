@@ -78,6 +78,7 @@ Release status lives in the [README](README.md) table, the GitHub Releases and `
 | [FEX-MEMORY-ORDER-2026-12-CX27P](docs/upstream-reviews.md#fex-memory-order-2026-12-cx27p) | The memory order of x86 in FEX: its default on again (FEX `0004`) and Apple silicon hardware TSO from MetalSharp (FEX `0005`) | `cx27p-wine11.23-runeon.0` |
 | [FEX-UPGRADE-2026-12-CX27P](docs/upstream-reviews.md#fex-upgrade-2026-12-cx27p) | The FEX fork moved to `469b43766c`: hardware TSO now part of it (FEX `0005` reduced), 64-bit FIST and redundant barriers; the L2 code lookup cache was tried and stays off; the hang of i386 programs at exit (`0486`) | `cx27p-wine11.23-runeon.0` |
 | [SOURCE-READER-2026-12-CX27P](docs/upstream-reviews.md#source-reader-2026-12-cx27p) | Shared video textures of the Media Foundation source reader (`0484`) and requests at the end of a stream (`0485`), compared with the changes in Proton | `cx27p-wine11.23-runeon.0` |
+| [CROSSARCHITECTURE-DIRECTORY-LIST](docs/upstream-reviews.md#crossarchitecture-directory-list) | Opt-in list of directories whose x64 programs run on Apple's CrossArchitecture, from the user's own copy, in arm64ec `ntdll` (`0487`, `HKCU\Software\Runeon\EmulatorRoutes\CrossArchitecture`) | `cx27p-wine11.23-runeon.0` |
 
 The complete audit boundary is `wine-11.15`; later releases were reviewed with the filtered sweep rules. An audit is a point-in-time decision record, not a permanent allowlist: a deferred commit may enter a later patch set once its dependency chain, tests, probe and Runeon impact are established, and inclusion in an audit does not authorize publishing a runtime.
 
@@ -289,7 +290,7 @@ The `cx27-arm64` branch moves both builds, x86_64 under Rosetta and native arm64
 - All other main-line rules hold: the admission rules in `CLAUDE.md` §3, opt-in downstream behaviour, no matching on game names, Steam AppIDs or game executable names, ABI-sensitive changes decided one by one, and a fix from another fork reproduced on this base and its licence checked first.
 - Of the fixes from other forks first taken on this branch, `0459`, `0462` and `0463` are the only exceptions to that reproduction rule: their original faults were not reproduced on this base, but the defect is in its source. [docs/upstream-reviews.md](docs/upstream-reviews.md#input-2026-12-cx27p-by-source) states for each the defect, why it is carried and what remains to be checked. The exception covers these three patches alone and is never a precedent; any other fix from a fork is reproduced here first.
 - A patch must compile and link for the native arm64 Unix side and for the arm64ec, aarch64 and i386 PE targets.
-- Apple components (D3DMetal, CrossArchitecture, `libd3dshared` and their libraries) are never fetched, built against, linked, copied or bundled. The base's own code that loads them from a user's installation is kept as it is.
+- Apple components (D3DMetal, CrossArchitecture, `libd3dshared` and their libraries) are never fetched, built against, linked, copied or bundled. The base's own code that loads them from a user's installation is kept as it is. `0487` only chooses by directory between it and FEX.
 
 ## Release policy
 

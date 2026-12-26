@@ -3877,6 +3877,33 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 149,
+      "path": "patches/runeon/0487-ntdll-crossarchitecture-directory-list.patch",
+      "sha256": "ccbda49be672bde8cae02ee4e54371eb842bfcf7c1510bfd688a10dc1fc90620",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll PE side, arm64ec (loader.c): an x64 program whose image is inside a directory listed in the REG_MULTI_SZ value HKCU\\Software\\Runeon\\EmulatorRoutes\\CrossArchitecture runs on Apple's CrossArchitecture, from the user's own copy, instead of the emulator of the prefix. Off without the value. The list is read when the process chooses its emulator. If a part of CrossArchitecture is missing, an error is logged and the emulator of the prefix is used; a failure after it has started ends the process. Matches installation directories only. Absent from the x86_64 build; i386 programs are not affected. ABI-sensitive module (ntdll); no structure, export, unix-call or wineserver protocol change.",
+      "testStrategy": "tests/emulator-route-check.py compiles the patched function and covers the entry format, directory boundary, case, value type, terminator, growth and size limit; scripts/integration-check.sh requires it. Run by the maintainer on the arm64 build with WINEDEBUG=+loaddll and DYLD_PRINT_LIBRARIES, module by module: see the review section.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/loader.c",
+          "contains": "static BOOL is_crossarchitecture_route(void)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/loader.c",
+          "contains": "#define EMULATOR_ROUTES_PROTOCOL \"runeon-emulator-routes-protocol-1\"",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/loader.c",
+          "contains": "static NTSTATUS load_crossarchitecture( WINE_MODREF **wm )",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

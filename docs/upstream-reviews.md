@@ -2675,3 +2675,28 @@ Complete arm64 and x86_64 builds of the patch set with 148 patches, from the com
 - **Memory**: over 55 plays of a 640x360 clip a process grows from 63 to 68 MB on arm64 and from 70 to 76 MB on x86_64 with one reader, and from 50 to 56 and 55 to 68 MB with a new reader each time. The number of IOSurfaces does not grow.
 - The first plays in a freshly copied Wine tree can take a minute or more on both builds. Nothing of that is in the reader; the time falls together with macOS checking new files, which was not proven to be the cause.
 - **Not covered**: games, Steam, macOS other than 27.0.1.
+
+<a id="crossarchitecture-directory-list"></a>
+
+## CrossArchitecture for x64 programs by directory (`0487`)
+
+An ARM64EC process takes its x64 emulator from `HKLM\Software\Microsoft\Wow64\amd64`, one value for the whole prefix. `0487` lets a launcher list the directories whose x64 programs run on Apple's CrossArchitecture instead. The base can already use CrossArchitecture; the patch only makes the choice per directory.
+
+- **List**: one `REG_MULTI_SZ` value, `HKCU\Software\Runeon\EmulatorRoutes\CrossArchitecture`, with entries of the form `X:\dir`. The case of ASCII letters is ignored, and `C:\Game` does not match `C:\Game2`. Without the value nothing changes.
+- **Time**: read by each process when it loads its emulator. A change applies to the next process; one that runs keeps the emulator it has.
+- **Files**: `lib/wine/aarch64-windows/libcrossarchitecture.dll` and `lib/wine/aarch64-unix/libcrossarchitecture.so`, or links to them, put there by a launcher from the user's own copy of Apple's toolkit. Nothing of it is in this repository or its releases.
+- **Missing files**: the module and its Unix library are loaded before the emulator starts. If that fails, an error is logged and the emulator of the prefix is used. After the start there is no way back, and a failure ends the process.
+- **Limits**: `ntdll` is ABI-sensitive. The change is in arm64ec code of `loader.c` only; no structure, export, unix-call or wineserver protocol change. The x86_64 build does not contain it, and i386 programs keep their own value.
+- **Middleware and games**: no name is matched, only the directory of the image.
+
+Tested on the arm64 build with FEX as the emulator of the prefix, one `ntdll.dll` with this patch in an otherwise unchanged build, CrossArchitecture from Game Porting Toolkit 4 beta 4, M3 Max, macOS 27. Which emulator a process had was taken from the modules it loaded:
+
+- An x64 program on each emulator at the same time, in one prefix with one wineserver.
+- An i386 launcher that starts an x64 program inside and outside the list, and an x64 program that starts an i386 one: the i386 programs always use FEX's wow64 module, the x64 ones follow their own directory.
+- A program outside the list, and one in a directory whose name only starts like a listed one, use FEX, also as the child or the parent of a program on CrossArchitecture.
+- The list changed twice with the wineserver and a program of the listed directory running: each next process followed it, the running one was not disturbed.
+- The Unix library, the PE module, or all files removed: FEX, with the error in the log.
+- Direct3D 11 offscreen rendering with D3DMetal and with DXMT, and Direct3D 12 with D3DMetal, each on both emulators.
+- A remote thread and code written by another process, for all four pairs of emulators: a remote thread runs, and code that had not run before is taken. Code that had already run is replaced on FEX but keeps running in its old form on CrossArchitecture, whoever writes it. That is a limit of CrossArchitecture that is also there without this patch.
+- 300 calls of `TerminateThread()`, twice, and 10000 suspensions of a busy thread, on both emulators at once: no hang and no failed call.
+- **Not covered**: Steam, games, and a missing framework with its Unix library present.
