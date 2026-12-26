@@ -11,11 +11,15 @@ that a failed allocation could be reported as the end of the stream.
 Return the result of draining. Answer each waiting request with a sample, and
 with MF_SOURCE_READERF_ENDOFSTREAM only when the transforms have nothing left;
 return other errors without that flag, so that a program can read again after it
-has released samples. Still drain one sample at a time.
+has released samples. That includes a failed drain command, which the next read
+sends again. Still drain one sample at a time. When no response can be
+allocated, leave the requests waiting instead of trying forever with the lock
+held.
 
 An asynchronous read that was already queued could also take the response of an
 earlier request, which then was never answered. Such a read now waits for a
-response of its own.
+response of its own. One with MF_SOURCE_READER_CONTROLF_DRAIN gets an empty one
+instead of asking the source for a sample, unless the stream has ended.
 
 Transforms are only drained once until they are flushed. Drain them again after
 a stream was started anew, as when the program seeks without a flush.
@@ -40,7 +44,33 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
              IUnknown_Release(&command->IUnknown_iface);
          }
      }
-@@ -978,12 +981,13 @@
+@@ -917,18 +920,21 @@
+     {
+         MFT_OUTPUT_DATA_BUFFER out_buffer = {0};
+         IMFMediaType *media_type;
+-
+-        if (!(stream_info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES))
+-                && FAILED(hr = source_reader_allocate_stream_sample(&stream_info, &out_buffer.pSample)))
+-            break;
+ 
+         if (upstream_state == MFT_STATE_DRAINED && entry->state == MFT_STATE_READY)
+         {
+             if (FAILED(hr = IMFTransform_ProcessMessage(entry->transform, MFT_MESSAGE_COMMAND_DRAIN, 0)))
++            {
+                 WARN("Failed to drain transform %p, hr %#lx\n", entry->transform, hr);
++                break;
++            }
+             entry->state = MFT_STATE_DRAINING;
+         }
+ 
++        if (!(stream_info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES))
++                && FAILED(hr = source_reader_allocate_stream_sample(&stream_info, &out_buffer.pSample)))
++            break;
++
+         if (SUCCEEDED(hr = IMFTransform_ProcessOutput(entry->transform, 0, 1, &out_buffer, &status)))
+         {
+             /* propagate upstream type to the transform input type */
+@@ -978,12 +984,13 @@
      return hr;
  }
  
@@ -55,7 +85,7 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
  
      if ((ptr = list_next(&stream->transforms, &entry->entry)))
          next = LIST_ENTRY(ptr, struct transform_entry, entry);
-@@ -994,9 +998,49 @@
+@@ -994,9 +1001,51 @@
              && hr != MF_E_TRANSFORM_NEED_MORE_INPUT)
          WARN("Failed to pull pending samples, hr %#lx.\n", hr);
  
@@ -63,7 +93,7 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
 +    if (!next || (next_hr = source_reader_drain_transform_samples(reader, stream, next)) == MF_E_TRANSFORM_NEED_MORE_INPUT)
 +        return hr;
 +    return next_hr;
- }
++}
 +
 +/* Drains the next sample of a stream at EOS. Returns MF_E_TRANSFORM_NEED_MORE_INPUT when there is none left. */
 +static HRESULT source_reader_drain_stream(struct source_reader *reader, struct media_stream *stream)
@@ -72,7 +102,7 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
 +    struct transform_entry *entry;
 +    struct list *ptr;
 +    HRESULT hr;
- 
++
 +    if (!(ptr = list_head(&stream->transforms)))
 +        return MF_E_TRANSFORM_NEED_MORE_INPUT;
 +    entry = LIST_ENTRY(ptr, struct transform_entry, entry);
@@ -82,8 +112,8 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
 +        hr = source_reader_drain_transform_samples(reader, stream, entry);
 +
 +    return hr;
-+}
-+
+ }
+ 
 +/* Completes each waiting request with a drained sample, and with EOS only when none is left. If draining errors out
 + * here, we rely on the app continuing after the error response if it makes sense to do so. For example, after a sample
 + * allocation failure, requests will succeed once the app has released enough samples. */
@@ -97,16 +127,18 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
 +        if (stream->requests != requests)
 +            continue;
 +        if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT)
-+            source_reader_queue_response(reader, stream, S_OK, MF_SOURCE_READERF_ENDOFSTREAM, 0, NULL);
++            hr = source_reader_queue_response(reader, stream, S_OK, MF_SOURCE_READERF_ENDOFSTREAM, 0, NULL);
 +        else
-+            source_reader_queue_response(reader, stream, hr, 0, 0, NULL);
++            hr = source_reader_queue_response(reader, stream, hr, 0, 0, NULL);
++        if (FAILED(hr))
++            break;
 +    }
 +}
 +
  static HRESULT source_reader_flush_transform_samples(struct source_reader *reader, struct media_stream *stream,
          struct transform_entry *entry)
  {
-@@ -1026,6 +1070,8 @@
+@@ -1026,6 +1075,8 @@
  
      if (FAILED(hr = IMFTransform_ProcessMessage(entry->transform, message, 0)))
          WARN("Failed to notify transform %p message %#x, hr %#lx\n", entry->transform, message, hr);
@@ -115,7 +147,7 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
  
      return next ? source_reader_notify_transform(reader, stream, next, message) : S_OK;
  }
-@@ -1129,27 +1175,15 @@
+@@ -1129,27 +1180,15 @@
                      stream->state = STREAM_STATE_EOS;
                      stream->flags &= ~STREAM_FLAG_SAMPLE_REQUESTED;
  
@@ -126,10 +158,7 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
 -                     * example, after a sample allocation failure, requests will succeed once the app has
 -                     * released enough samples. Failure should be very rare. */
 -                    if ((ptr = list_head(&stream->transforms)))
-+                    /* The request which triggered MEEndOfStream is now dangling, and so are any others. A synchronous
-+                     * reader returns and drains the transforms in the sample read handler. */
-+                    if (!reader->async_callback && !list_empty(&stream->transforms))
-                     {
+-                    {
 -                        struct transform_entry *entry = LIST_ENTRY(ptr, struct transform_entry, entry);
 -                        if (FAILED(hr = source_reader_drain_transform_samples(reader, stream, entry)))
 -                        {
@@ -140,6 +169,10 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
 -                        /* Wake the synchronous reader loop to break on EOS in case nothing was drained. */
 -                        if (!reader->async_callback)
 -                            WakeAllConditionVariable(&reader->sample_event);
++                    /* The request which triggered MEEndOfStream is now dangling, and so are any others. A synchronous
++                     * reader returns and drains the transforms in the sample read handler. */
++                    if (!reader->async_callback && !list_empty(&stream->transforms))
++                    {
 +                        stream->requests = 0;
 +                        WakeAllConditionVariable(&reader->sample_event);
                      }
@@ -150,7 +183,7 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
  
                      break;
                  case MEStreamSeeked:
-@@ -1437,19 +1471,13 @@
+@@ -1437,19 +1476,13 @@
          HRESULT *status, DWORD *stream_index, DWORD *stream_flags, LONGLONG *timestamp, IMFSample **sample)
  {
      struct stream_response *response = NULL;
@@ -158,12 +191,12 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
      BOOL request_sample = FALSE;
 -    HRESULT hr = S_OK;
 -    struct list *ptr;
--
+ 
 -    if (!(response = media_stream_pop_response(reader, stream)) && stream->state == STREAM_STATE_EOS
 -            && (ptr = list_head(&stream->transforms)))
 -    {
 -        struct transform_entry *entry = LIST_ENTRY(ptr, struct transform_entry, entry);
- 
+-
 -        /* Try to drain a sample at EOS if transforms are present. Draining one at a time prevents
 -         * exhaustion of the allocator in some cases. This call never returns NEED_INPUT. */
 -        hr = source_reader_drain_transform_samples(reader, stream, entry);
@@ -175,7 +208,7 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
  
      if (response || (response = media_stream_pop_response(reader, stream)))
      {
-@@ -1465,14 +1493,14 @@
+@@ -1465,14 +1498,14 @@
      }
      else
      {
@@ -192,18 +225,21 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
          {
              *stream_flags = MF_SOURCE_READERF_ENDOFSTREAM;
          }
-@@ -1645,7 +1673,17 @@
+@@ -1645,7 +1678,20 @@
                  {
                      stream = &reader->streams[stream_index];
  
 -                    if (!(report_sample = source_reader_get_read_result(reader, stream, command->u.read.flags, &status,
-+                    if (!command->u.read.flags && stream->ready_commands && stream->responses <= stream->ready_commands)
++                    if (stream->ready_commands && stream->responses <= stream->ready_commands)
 +                    {
 +                        /* Every response already belongs to an earlier request, which would never be answered
 +                         * if this one took it. */
 +                        stream->requests++;
 +                        if (stream->state == STREAM_STATE_EOS)
 +                            source_reader_complete_requests_at_eos(reader, stream);
++                        else if (command->u.read.flags & MF_SOURCE_READER_CONTROLF_DRAIN)
++                            /* The timestamp selects the stream of MF_SOURCE_READER_ANY_STREAM, so keep it. */
++                            source_reader_queue_response(reader, stream, S_OK, 0, stream->last_sample_ts, NULL);
 +                        else
 +                            source_reader_request_sample(reader, stream);
 +                    }
@@ -211,7 +247,7 @@ diff --git a/dlls/mfreadwrite/reader.c b/dlls/mfreadwrite/reader.c
                              &stream_index, &stream_flags, &timestamp, &sample)))
                      {
                          stream->requests++;
-@@ -1692,6 +1730,8 @@
+@@ -1692,6 +1738,8 @@
              EnterCriticalSection(&reader->cs);
              if (command->u.sample.stream_index < reader->stream_count)
                  stream = &reader->streams[command->u.sample.stream_index];

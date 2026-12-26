@@ -3842,12 +3842,12 @@
     {
       "order": 147,
       "path": "patches/runeon/0485-mfreadwrite-requests-at-end-of-stream.patch",
-      "sha256": "8153fdcb4091d58b405bbf7f8e8e962f3e759fdb0b1f5210ceebb04526d89696",
+      "sha256": "5ca0de916c3cbfcafb315dcca3dc4865f69c131caeac385332bbcf2f9680afa9",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
-      "summary": "mfreadwrite (IMFSourceReader): at the end of a stream every waiting request is answered, with MF_SOURCE_READERF_ENDOFSTREAM only after the transforms are drained. Before, an asynchronous reader never called back for the last request, and a synchronous one could not seek after the end (MF_E_INVALIDREQUEST). Errors while draining are returned as such, and a queued read no longer takes the response of an earlier request. One sample is still drained at a time. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
-      "testStrategy": "Standalone probe, run by the maintainer and not carried here: x64 and i386 programs on an arm64 and an x86_64 build play clips of 1, 3 and 60 frames, one with audio, to the end, five times in a loop, after a flush, from the middle and past the end, and release readers with requests waiting, with a synchronous reader and with 1, 2 and 4 requests at a time. Before, 68 of 72 cases failed; after, no request stays unanswered and no frame is missing. Wine's own mfreadwrite tests pass before and after. See docs/upstream-reviews.md.",
+      "summary": "mfreadwrite (IMFSourceReader): at the end of a stream every waiting request is answered, with MF_SOURCE_READERF_ENDOFSTREAM only after the transforms are drained. Before, an asynchronous reader never called back for the last request, and a synchronous one could not seek after the end (MF_E_INVALIDREQUEST). Errors while draining are returned as such, and a queued read, with or without MF_SOURCE_READER_CONTROLF_DRAIN, no longer takes the response of an earlier request. One sample is still drained at a time. No opt-in, see MAINTENANCE.md. No architecture-specific code.",
+      "testStrategy": "Standalone probe, run by the maintainer and not carried here: x64 and i386 programs on an arm64 and an x86_64 build play clips of 1, 3 and 60 frames, one with audio, to the end, five times in a loop, after a flush, from the middle and past the end, and release readers with requests waiting, with a synchronous reader and with 1, 2 and 4 requests at a time. Before, 68 of 72 cases failed; after, no request stays unanswered and no frame is missing. Reads with MF_SOURCE_READER_CONTROLF_DRAIN mixed with others each get their own answer. A drain command and an allocation made to fail in a test build give errors instead of the end, and a request that waits instead of a hang. Wine's own mfreadwrite tests pass before and after. See docs/upstream-reviews.md.",
       "verification": [
         {
           "path": "dlls/mfreadwrite/reader.c",
