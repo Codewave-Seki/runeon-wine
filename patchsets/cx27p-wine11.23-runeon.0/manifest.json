@@ -3825,7 +3825,7 @@
     {
       "order": 146,
       "path": "patches/runeon/0484-mfreadwrite-shared-output-samples.patch",
-      "sha256": "7ac7c4443894f4686aa600f5aed73382e2ff759b2dd5d7ff3988b2427bda0d3c",
+      "sha256": "d2dabf9e3964b3a85360ded7b48885e00ffecf81e101d85c6210d568614d8dd9",
       "kind": "runeon-product",
       "status": "active",
       "risk": "low",
