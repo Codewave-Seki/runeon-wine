@@ -2640,3 +2640,13 @@ Native arm64 build on an M3 Max, x64 and i386 programs.
 - **Not a defect of the reader**: the Direct3D 11 implementation used for the tests keeps the memory of every shared texture after its release, also without Media Foundation and after the process has ended. A program that creates a new reader for each video therefore grows with and without `0484`, with it by about 8 instead of 6 MB for each 640x360 clip. A reader that is used again does not.
 - **Validation**: see the manifest entry. NV12 with a Direct3D 11 device manager is refused with `E_INVALIDARG` before and after.
 - **Not covered**: programs that show the defect.
+
+### Requests at the end of a stream (`0485`)
+
+- **Defect**: present in the pinned base without any patch, and in WineHQ master at the time of the review.
+- **Proton** answers all waiting requests with `MF_SOURCE_READERF_ENDOFSTREAM` after one attempt to drain, also when that attempt failed. Not taken: a program that keeps its samples until the allocator is empty would be told that the video has ended. `0485` returns the error instead, and the program reads the rest after it has released samples.
+- **Counted responses**: a response that was queued for a waiting request belongs to that request. An asynchronous read that comes in between waits for one of its own.
+- **Validation**: 72 cases on each version, 36 for each build. Before, 68 failed; after, 12 do, none for an unanswered request or a missing frame. 8 of them are the order of the last two frames of the 3-frame clip, which the decoder also swaps on the unpatched base, and 4 the colours of system memory RGB, which is stored bottom-up and which the probe reads top-down. A program that keeps up to 12 samples gets `MF_E_SAMPLEALLOCATOR_EMPTY` and, after it has released them, all 60 frames before the end. The samples return to the allocator from another thread, so a synchronous reader has to wait a few milliseconds before it reads again, as on the unpatched base. Memory stays level over 55 plays with one reader. An error of a transform while it is drained was not produced; that branch was only read.
+- **Known limit**: callbacks of an asynchronous reader run on a multithreaded queue, before and after. With several requests at a time a sample can arrive after the answer that reports the end; none is lost. With one request at a time that cannot happen.
+- **Same area, not changed**: a transform that fails while it processes a sample leaves an asynchronous request unanswered, as a FIXME in the source says.
+- **Not covered**: programs that show the defect.

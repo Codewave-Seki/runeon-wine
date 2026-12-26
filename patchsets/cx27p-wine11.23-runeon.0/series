@@ -144,4 +144,5 @@ patches/runeon/0481-ntdll-64-bit-thread-in-wow64-process.patch
 patches/upstream/0482-wine-12.0-rc3-win32u-menu-bar-height.patch
 patches/runeon/0483-server-terminate-process-caller-ended.patch
 patches/runeon/0484-mfreadwrite-shared-output-samples.patch
+patches/runeon/0485-mfreadwrite-requests-at-end-of-stream.patch
 patches/runeon/0486-ntdll-exit-futex-queues.patch
