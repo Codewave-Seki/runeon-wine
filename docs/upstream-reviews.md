@@ -2602,13 +2602,16 @@ Stays off, as in FEX and in the fork; L1 stays dynamic. The fork's Wine turns L2
 - L2 has room for about 2047 pages of code in each thread and is emptied as a whole when it is full. With 160000 functions the first 5 to 6 seconds were 5 to 8 times slower with it.
 - It takes about 30 MB for each thread that runs this much code.
 
-### Known limit: a lock of i386 ntdll at exit
+### A lock of i386 ntdll at exit
 
-An i386 process with many threads that end at the same moment as the process can hang. The threads wait for the loader lock through `RtlWaitOnAddress()`, which holds a spin lock of `futex_queues` in the i386 `ntdll` for a few instructions. A thread ended there leaves it locked, and the last thread spins on it. `0003` cannot see this lock: it belongs to translated code, not to FEX. In the hung processes one thread was left and the lock of a queue was held.
+An i386 process with many threads that end at the same moment as the process could hang. The threads wait for the loader lock through `RtlWaitOnAddress()`, which holds a spin lock of `futex_queues` in the i386 `ntdll` for a few instructions. A thread ended there leaves it locked, and the last thread spins on it. FEX `0003` cannot see this lock: it belongs to translated code, not to FEX. In the hung processes one thread was left and the lock of a queue was held.
 
-The fault is older than the upgrade: the build before it hangs with the same lock held (6 of 1200 runs). The upgrade makes it more frequent in the test written for it: with 32 threads and eight processes at a time, 51 hangs in 5880 runs against 11 in 5880. Builds without `c5182a17ff` and without `11557e5416`, and the new build with L2 off, hang as often as the new one, so none of these alone is the cause; what changes the timing is not known. The x64 version of the test did not hang.
+The fault is older than the upgrade: the build before it hangs with the same lock held (6 of 1200 runs). The upgrade makes it more frequent in the test written for it, with 32 threads and eight processes at a time: 51 hangs in 5880 runs against 11 in 5880, over five series, three of them mixed with runs of other thread counts. The rates differ much between the series. The old source built again on the same day had 3 in 2000, so it is the source and not the build. Taking out `c5182a17ff` or `11557e5416`, or turning L2 off, did not lower the rate; `afa5a21673` alone and combinations were not tried. What changes the timing is not known.
 
-A trial `ntdll` that clears the queues in `RtlExitUserProcess()` once the other threads are gone had no hang in 2000 runs, against 41 in 2000 without it. It is not part of this patch set yet.
+Wine patch `0486` clears the queues in `RtlExitUserProcess()` once the other threads are gone. It relies on FEX `0003`: `wow64` calls `BTCpuProcessTerm( 0, FALSE )` before the system call, and that waits until every other thread has stopped. On x86_64 `NtTerminateProcess( 0 )` only sends a signal to the threads, so the patch does nothing there.
+
+- 32 threads: no hang in 2000 runs, against 41 in 2000 without it; 128 threads: none in 1000.
+- At `DLL_PROCESS_DETACH` of a process with 8 waiting threads the queues are empty for an i386 program on arm64, and still hold the 8 entries for an x64 program on arm64 and for an i386 program on the x86_64 build. The exit code is right in all of them.
 
 ### Validation
 

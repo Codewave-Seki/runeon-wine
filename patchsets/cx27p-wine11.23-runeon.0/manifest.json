@@ -3821,6 +3821,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 146,
+      "path": "patches/runeon/0486-ntdll-exit-futex-queues.patch",
+      "sha256": "67413c07b1ce7f7fb7ece44e90839d5a8e7ba18ce84ae239f8b5528ac5b5337b",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll PE side, i386 (RtlExitUserProcess()): after the other threads of a process have ended, the queues of RtlWaitOnAddress() are cleared before the DLLs are detached, so that a queue lock held by a killed thread no longer hangs the exit. Only i386 programs on an arm64 build, checked at run time; nothing else changes on x86_64 or for other programs. Needs FEX 0003, which stops the other threads first. No opt-in, see MAINTENANCE.md. ABI-sensitive module (ntdll); no structure, export, unix-call or protocol change.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here, four processes at a time. An i686 program starts 32 threads that wait for an event, sets it and returns from main(): without the patch 41 of 2000 processes stayed for ever, with one thread left and the lock of a queue held; with it none of 2000, nor of 1000 with 128 threads, and every exit code was right. x64 programs: none of 2000. A program that ends while 8 threads are in RtlWaitOnAddress() looks at the queues from DLL_PROCESS_DETACH: empty for i686 on arm64; the 8 entries still there for x64 on arm64 and for i686 on the x86_64 build, where the patch must do nothing. DLL_PROCESS_DETACH ran and the exit code was right each time.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/loader.c",
+          "contains": "        user_shared_data->NativeProcessorArchitecture == PROCESSOR_ARCHITECTURE_ARM64)",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/sync.c",
+          "contains": "void reset_futex_queues(void)",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
