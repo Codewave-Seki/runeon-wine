@@ -2610,6 +2610,8 @@ The fault is older than the upgrade: the build before it hangs with the same loc
 
 Wine patch `0486` clears the queues in `RtlExitUserProcess()` once the other threads are gone. It relies on FEX `0003`: `wow64` calls `BTCpuProcessTerm( 0, FALSE )` before the system call, and that waits until every other thread has stopped. On x86_64 `NtTerminateProcess( 0 )` only sends a signal to the threads, so the patch does nothing there.
 
+FEX `0003` does not check whether it could suspend each thread. A process that cannot get another handle, at about 16.7 million or without memory, could end with a thread still running, and the queues cleared under it. That is accepted: such a process is ending anyway.
+
 - 32 threads: no hang in 2000 runs, against 41 in 2000 without it; 128 threads: none in 1000.
 - At `DLL_PROCESS_DETACH` of a process with 8 waiting threads the queues are empty for an i386 program on arm64, and still hold the 8 entries for an x64 program on arm64 and for an i386 program on the x86_64 build. The exit code is right in all of them.
 
@@ -2618,7 +2620,7 @@ Wine patch `0486` clears the queues in `RtlExitUserProcess()` once the other thr
 Native arm64 build on an M3 Max, x64 and i386 programs.
 
 - Acceptance groups for basic behaviour, the emulator, memory order and process exit: the same results as before the upgrade, case by case, without a failure.
-- 64-bit `FISTP` and `FISTTP`: no wrong value in the cases that failed before. 6000 values around the 16, 32 and 64-bit limits in four rounding modes: no wrong value; i386 had 1043 before. In 33 cases near the 16-bit limits only the inexact flag differs from the expected one, on x64 also before the upgrade.
+- 64-bit `FISTP` and `FISTTP`: no wrong value in the cases that failed before. 6000 values around the 16, 32 and 64-bit limits in four rounding modes: no wrong value; i386 had 1043 before. In 33 cases near the 16-bit limits only the invalid-operation flag differs from the expected one, on x64 also before the upgrade.
 - Hardware ordering made to fail in the first call, the first two and a later one: hardware, software, and the process ends at once with a message, as before.
 - Exit under load, 640 runs of eight kinds and 240 with garbage collection, repeated exits and threads that start all the time: no hang, no wrong exit code.
 - Alternating with the build before: sorting, lists, vector loops, copies, fills and the median frame times of Direct3D 9 and 11 loops are within 5%, in the range of the noise. A queue between two i386 threads took 14% less time in 5 runs whose ranges overlap.
