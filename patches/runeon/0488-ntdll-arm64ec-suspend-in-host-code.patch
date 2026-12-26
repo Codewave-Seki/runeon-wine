@@ -1,0 +1,49 @@
+From: Tx <243226414+TxCsOffc@users.noreply.github.com>
+Subject: [PATCH] ntdll: Let an ARM64EC thread suspended in macOS code go on there.
+
+A PE module can call macOS code directly: the ARM64EC code of Apple's
+D3DMetal calls Metal this way. Such a thread is in no system call of
+Wine, and the map of ARM64EC code, which only knows PE code, does not
+list its address. When another thread suspended it, usr1_handler() took
+the address for x64 code on resume and sent the thread to the emulator.
+FEX then ran macOS code as x64 code and the thread or program crashed;
+Apple's CrossArchitecture recognizes such an address and went on there.
+
+Leave the signal handler with the registers untouched when the address
+is not in memory of the process (no view has it) and is still the same
+after the suspend. What another thread reads from the context does not
+change. Writing back the context it read does no harm: an x64 context
+has no room for some registers, and this keeps them. Registers changed
+without a new Rip are ignored there. A new Rip is used as before.
+
+From gauthierpiarrette/highball-engine commit 5556a3db93 (patches-arm64
+0069, TxCsOffc, LGPL-2.1-or-later). Changed: the signal context is kept
+instead of merging the lost registers back into the new one, and memory
+of the process is told apart by its view instead of by the emulator's
+InSimulation flag. CrossArchitecture passes on signals of translated
+code with the flag clear and the x64 address as the program counter, so
+by the flag that thread would count as one in macOS code.
+
+signal_arm64.c is not part of the x86_64 build.
+
+--- a/dlls/ntdll/unix/signal_arm64.c
++++ b/dlls/ntdll/unix/signal_arm64.c
+@@ -1600,8 +1600,16 @@
+         save_context( &context, sigcontext );
+         context.ContextFlags |= CONTEXT_EXCEPTION_REPORTING;
+         wait_suspend( &context );
+-        restore_context( data, &context, sigcontext );
+-        return;
++        /* A PE module can call host code directly, D3DMetal calls Metal this way. To the code map it looks like x64
++         * code, and restore_context() would send it to the emulator. Unless the thread has been moved elsewhere, go
++         * on there with all registers as they were. Real x64 code is in memory of the process: CrossArchitecture
++         * passes on signals with the x64 context instead of its translated code. */
++        if (!is_emulated_code( context.Pc ) || context.Pc != PC_sig(sigcontext) ||
++            virtual_is_valid_code_address( (void *)context.Pc, 1 ))
++        {
++            restore_context( data, &context, sigcontext );
++            return;
++        }
+     }
+     leave_handler( data, sigcontext );
+ }

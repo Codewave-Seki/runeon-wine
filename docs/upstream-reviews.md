@@ -2700,3 +2700,43 @@ Tested on the arm64 build with FEX as the emulator of the prefix, one `ntdll.dll
 - A remote thread and code written by another process, for all four pairs of emulators: a remote thread runs, and code that had not run before is taken. Code that had already run is replaced on FEX but keeps running in its old form on CrossArchitecture, whoever writes it. That is a limit of CrossArchitecture that is also there without this patch.
 - 300 calls of `TerminateThread()`, twice, and 10000 suspensions of a busy thread, on both emulators at once: no hang and no failed call.
 - **Not covered**: Steam, games, and a missing framework with its Unix library present.
+
+<a id="highball-2026-12-cx27p"></a>
+
+## Fixes of highball-engine, end of December 2026 (`0488`, `0489`)
+
+Five patches of gauthierpiarrette/highball-engine at `e41ead0b3f` (LGPL-2.1-or-later) were compared with this base and patch set.
+
+| Patch there | Decision | Reason |
+|---|---|---|
+| `patches-arm64/0069` (`5556a3db93`) resume in macOS code | Taken as `0488`, rewritten | Reproduced here with FEX. |
+| `patches-arm64/0071` (`8020328aba`) wait for all with an abandoned mutex | Taken as `0489`, code unchanged | Reproduced here on both builds. |
+| `patches/0044` (`f33db25fdb`) AES-ECB decryption divides by zero | Not taken | The defect is in the use of GnuTLS by `bcrypt`. This base uses SymCrypt there and has no such code. FIPS-197 C.1 and C.3 in both directions and the first RFC 3394 key unwrap are right for x64 and x86 on both builds. |
+| `patches-arm64/0067` assertion in the TCP table | Not needed | `0210` reads the state of each socket once, so the two passes that could differ are gone. |
+| `patches-arm64/0070` msync registrations left behind | Not needed | `0376` and `0377` contain both changes, the unregistering in the server and the one in the client. |
+
+### Suspended in macOS code (`0488`)
+
+- **Defect**: D3DMetal's ARM64EC code calls Metal directly. A thread suspended there has an address the map of ARM64EC code does not know, and on resume it was taken for x64 code. FEX ran it as such: a page fault, a stack overflow, or a thread that ended without an error. CrossArchitecture recognizes an address of macOS and goes on there, so the defect needs FEX.
+- **Which addresses**: the source patch asks whether the emulator's `InSimulation` flag is clear. That is not enough here. CrossArchitecture has its own signal handler and passes on a signal in translated code with the flag clear and the x64 address as the program counter; almost all of 10000 suspensions of a busy x64 thread arrive that way. `0488` asks whether a view of the process has the address: x64 code has one, macOS code has none. No failure was seen with the flag either.
+- **Other cases**, counted with a build that logs them: with FEX a thread in translated code has the flag set and answers at the doorbell, before this code. Its translated code is ARM64EC code to the map in any case. A thread in the Unix side of a Wine library is in a system call and does not get here either.
+- **Registers**: the source patch puts back the registers an x64 context has no room for. `0488` does not touch the signal context, so there is nothing to put back.
+- **Earlier patches**: `0323` keeps five of those registers when another thread writes a context, and is still needed for x64 and ARM64EC code. `0315` and `0337` are about the cooperative suspend and its signal in wineserver, `0335` and `0336` about exceptions and changed code. None of them touches this path.
+- **Known limit**: ARM64EC code that macOS code called back, a block for example, still takes the old path. If its context is written back, registers of the macOS code below it can be lost, as before.
+- **x86_64 build**: does not contain the file.
+
+| Check on arm64, 3000 suspensions | FEX before | FEX after | CrossArchitecture before and after |
+|---|---|---|---|
+| Loop in a macOS library | crash | right | right |
+| Sleep in a system call of macOS | crash, then no end | right | right |
+| Loop, context written back unchanged | crash | right, registers kept | right, registers kept |
+| New Rip while in the library (once) | goes there | goes there | goes there |
+| Direct3D 12 with D3DMetal, 20 renderings | none in 5 of 5 runs | all in 6 of 6 runs | all |
+
+### Wait for all with an abandoned mutex (`0489`)
+
+- **Defect**: the first step of the wait only took a mutex with the owner 0 as free. An abandoned one has the owner ~0, on which `msync_wait_single()` neither sleeps nor looks at the timeout.
+- **Check**: `tests/msync-wait-probe.c abandon 500` with the mutex first, last, together with a free mutex and together with an event that is not signalled, each also alertable. Before, the first wait does not return, for x64 and x86 on both builds. After, the first three end within 1 ms with `WAIT_ABANDONED_0` and the last after 500 ms with `WAIT_TIMEOUT`. Without msync the unpatched builds give the same results.
+- `0376` and `0377` changed the registration with the server and the wake-up, not this loop.
+
+Built and run: only the Unix library of `ntdll` of both builds, in copies of complete builds of the patch set up to `0486`. M3 Max, macOS 27, D3DMetal and CrossArchitecture from Game Porting Toolkit 4 beta 4. **Not covered**: a complete build, games and Steam.

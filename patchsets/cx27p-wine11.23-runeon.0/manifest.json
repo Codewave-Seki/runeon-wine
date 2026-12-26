@@ -3904,6 +3904,52 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 150,
+      "path": "patches/runeon/0488-ntdll-arm64ec-suspend-in-host-code.patch",
+      "sha256": "c46bfe7eb533b1c0d15d34cca8c41407fa7f5cc6a1e90be942c0c51c86fc631d",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "ntdll Unix side, arm64 only (usr1_handler() in signal_arm64.c): a thread that is suspended while it runs macOS code a PE module called directly, as D3DMetal calls Metal, goes on there with its registers untouched instead of being sent to the x64 emulator. Only when no view of the process has the address and it is unchanged after the suspend; x64 and ARM64EC code, translated code, system calls and a thread given a new Rip take the paths they took before. Registers written back without a new Rip are ignored in macOS code. FEX crashed there; CrossArchitecture already went on. No opt-in, see MAINTENANCE.md. signal_arm64.c is not in the x86_64 build. No structure, export, unix-call or wineserver protocol change; no process matching. ABI-sensitive module (ntdll), single function.",
+      "testStrategy": "tests/suspend-host-code-probe.c on the arm64 build, with FEX and with CrossArchitecture. Also, run by the maintainer and not carried here: an x64 program that renders 20 times with Direct3D 12 and D3DMetal while it is suspended, read and resumed 100 to 180 times, also with the context written back. With FEX and without the patch nothing is rendered in five of five runs, with it all 20 in six of six; with CrossArchitecture all are right before and after. 3000 rounds of writing back the context of an x64 thread that calls ARM64EC code, 10000 suspensions of a busy x64 thread and 300 calls of TerminateThread() pass with both.",
+      "provenance": {
+        "repository": "https://github.com/gauthierpiarrette/highball-engine",
+        "commit": "5556a3db9348178f1266e570c138c333f9927760",
+        "author": "TxCsOffc",
+        "note": "Patch patches-arm64/0069 (LGPL-2.1-or-later), rewritten: the signal context is kept as it is, and memory of the process is told apart by its view, not by InSimulation."
+      },
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/signal_arm64.c",
+          "contains": "            virtual_is_valid_code_address( (void *)context.Pc, 1 ))",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "order": 151,
+      "path": "patches/runeon/0489-msync-wait-all-abandoned-mutex.patch",
+      "sha256": "baa5f1080403a1cd80cb14b7e42ee20d6cba6a4ff9d83a6eb96ad83ebaba60fb",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "ntdll Unix side, msync only, both builds: WaitForMultipleObjects() for all objects no longer waits for an abandoned mutex in its first step. Such a wait used a whole core and never returned, whatever its timeout; it now ends with WAIT_ABANDONED_0 as without msync and as on Windows. Without WINEMSYNC nothing changes. No architecture-specific code. ABI-sensitive module (ntdll), one loop condition; no protocol or shared structure change.",
+      "testStrategy": "tests/msync-wait-probe.c, abandon mode, with WINEMSYNC=1 on both builds, x64 and x86, under a time limit: without the patch the first wait does not return, with it all eight cases have the right result. Its ring, multi and leak modes run as before.",
+      "provenance": {
+        "repository": "https://github.com/gauthierpiarrette/highball-engine",
+        "commit": "8020328aba54bed9648100b9a4c47f57174a2b73",
+        "author": "Gauthier Piarrette",
+        "note": "Patch patches-arm64/0071, the same change as patches/0055 (LGPL-2.1-or-later). Code unchanged."
+      },
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/msync.c",
+          "contains": "while ((tid = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST )) && tid != ~0)",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

@@ -1,0 +1,35 @@
+From: Gauthier Piarrette <gauthierpiarrette@gmail.com>
+Subject: [PATCH] ntdll: Do not wait for an abandoned mutex in a msync wait for all objects.
+
+A wait for all objects first waits for each in turn. For a mutex it
+looped while the owner was not 0, but an abandoned mutex has the owner
+~0. msync_wait_single() does not sleep on one and answers before it
+looks at the timeout, so WaitForMultipleObjects() with an abandoned
+mutex used a whole core and never returned, whatever its timeout. The
+steps after the loop already take ~0 as free and report the abandoned
+wait. Without msync, and on Windows, such a wait ends at once with
+WAIT_ABANDONED_0.
+
+From gauthierpiarrette/highball-engine commit 8020328aba (patches-arm64
+0071, LGPL-2.1-or-later). Code unchanged. No architecture-specific
+code: both builds have the defect and the fix. Without WINEMSYNC nothing
+changes.
+
+--- a/dlls/ntdll/unix/msync.c
++++ b/dlls/ntdll/unix/msync.c
+@@ -1050,11 +1050,14 @@
+                 if (((struct mutex *)objs_shm[i])->msync_type == MSYNC_MUTEX)
+                 {
+                     struct mutex *mutex = (struct mutex *)objs_shm[i];
++                    int tid;
+ 
+                     if (mutex->tid == current_tid)
+                         continue;
+ 
+-                    while (__atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST ))
++                    /* An abandoned mutex (~0) is free to take, as in the steps below. msync_wait_single()
++                     * does not sleep on one and never gets to its timeout check. */
++                    while ((tid = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST )) && tid != ~0)
+                     {
+                         status = do_single_wait( objs[i], objs_shm[i], alert_obj, alert_obj_shm, timeout ? &end : NULL, current_tid );
+                         if (status != STATUS_PENDING)

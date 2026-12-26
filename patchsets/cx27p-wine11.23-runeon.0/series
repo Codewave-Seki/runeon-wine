@@ -147,3 +147,5 @@ patches/runeon/0484-mfreadwrite-shared-output-samples.patch
 patches/runeon/0485-mfreadwrite-requests-at-end-of-stream.patch
 patches/runeon/0486-ntdll-exit-futex-queues.patch
 patches/runeon/0487-ntdll-crossarchitecture-directory-list.patch
+patches/runeon/0488-ntdll-arm64ec-suspend-in-host-code.patch
+patches/runeon/0489-msync-wait-all-abandoned-mutex.patch
