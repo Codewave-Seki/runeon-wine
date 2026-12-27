@@ -123,9 +123,13 @@ if listed runeon/0487-ntdll-crossarchitecture-directory-list.patch; then
   run_check emulator-routes emulator-route-check.py "$candidate_root"
 else skip_check emulator-routes; fi
 
+if feature dlls/ntdll/unix/signal_arm64.c RUNEON_METAL_SHADER_CACHE; then
+  run_check metal-shader-cache-expand metal-shader-cache-expand-check.py "$candidate_root"
+else skip_check metal-shader-cache-expand; fi
+
 # Checks a CrossOver 27 patch set has to run; add one with the patch it tests.
 if [[ "$patch_set_id" == cx27p-* ]]; then
-  for name in tcp-single-sample app-policy-paths graphics-routes emulator-routes dxgi-wide-display-modes bptc-2d-decode steam-launch gb18030-codepage spatial-static-map connected-socket-name dwrite-emoji-fallback unix-path-trailing-dot memory-policy seh-stack-bounds; do
+  for name in tcp-single-sample app-policy-paths graphics-routes emulator-routes dxgi-wide-display-modes bptc-2d-decode steam-launch gb18030-codepage spatial-static-map connected-socket-name dwrite-emoji-fallback unix-path-trailing-dot memory-policy seh-stack-bounds metal-shader-cache-expand; do
     [[ "$ran" == *" $name "* ]] || die "the $name check did not run for $patch_set_id"
   done
 fi

@@ -142,7 +142,7 @@ The same `cx27p-*` patch set and patched source also build for x86_64 (Intel, an
 - `0101`, `0162` and `0340` to `0349` have no architecture-specific code and behave the same on x86_64 as on arm64.
 - `0103`, `0125`, `0136`, `0183`, `0225` and `0350` to `0358` have none either. `0354` registers the x64 app package on arm64 too.
 - `0122`, `0128`, `0161`, `0203`, `0222`, `0230`, `0231`, `0370` to `0372` and `0374` to `0388` have none either. `0373` is for the i386 code of this build: GCC uses the x87 unit there without it, and the clang of the arm64 build does not.
-- `0400`, `0402`, `0407` and `0413` take effect only on x86_64, under Rosetta, and only with their policy values or variable. `0404` and `0410` are x86_64 only as well; `0410` changes the inline `SetLastError()` in `include/winbase.h`, so build every x86_64 PE module again after applying it.
+- `0400`, `0402`, `0407` and `0413` take effect only on x86_64, under Rosetta, and only with their policy values or variable. `0404` and `0410` are x86_64 only as well; `0410` changes the inline `SetLastError()` in `include/winbase.h`, so build every x86_64 PE module again after applying it. `0491` is the arm64 part of `0407`.
 - `0401`, `0406` and `0409` have code for both hosts. `0124`, `0131`, `0213`, `0405`, `0408`, `0411` and `0412` have no architecture-specific code.
 - `0420` changes only the ARM64EC objects of `libs/ffmpeg`, and `0428` the x86_64, ARM64 and ARM64EC code of the C runtimes. `0421` to `0427` and `0429` to `0434` have no architecture-specific code.
 - `0440` is for macOS on both hosts. `0441` to `0449`, `0479` and `0481` to `0485` have no architecture-specific code. `0480` changes the arm64 build only. `0486` is compiled into every i386 `ntdll` and takes effect only on arm64.

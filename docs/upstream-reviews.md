@@ -2754,3 +2754,21 @@ Built and run: only the Unix library of `ntdll` of both builds, in copies of com
 - **What still loads the native file**: `WINEDLLOVERRIDES`, `AppDefaults` and `DllOverrides`, by path or by name, which are read first; the NGX core of the two MetalFX routes, which is such an order; a module without a builtin, such as `nvapi64` on the wine route.
 
 `tests/graphics-route-check.py` runs the patched `get_load_order()` for all of these. `ntdll.so` of both builds compiles and links. **Not covered yet**: a program on a build with the patch, real ReShade, and games.
+
+<a id="metal-shader-cache-expand-arm64"></a>
+
+## Metal shader cache expansion on arm64 (`0491`)
+
+- **Defect**: the one of [`0165`](#metal-shader-cache-expand), here `0407`. On arm64 an x64 program draws through the native Metal of its process. One with more than 1 GiB of compiled pipelines had a `functions.data` of 1101606912 bytes and compiled the rest again on every start.
+- **Upstream**: WineHQ, CodeWeavers, MetalSharp and highball-engine have no equivalent.
+- **Change**: same opt-in value, marker and limit as `0407`, and the same rule that nothing changes unless the sequence occurs exactly once. The arm64 code of the `MTLCompilerFSCache` constructor differs, so the function has a sequence of its own (19 instructions, addresses and branch targets masked); it is not shared with `signal_x86_64.c` for some 15 common lines.
+- **Order**: the value is read in `signal_init_process()`, before the first PE code; dyld calls the callback when Metal is loaded, before its initializers, or at once if it is loaded already.
+- **Pages**: a Windows process has 4 KB pages on arm64 (`0334`), the shared cache 16 KB ones; the range is aligned to 16 KB.
+
+| Check, macOS 27.0.1 | Result |
+|---|---|
+| Patched function in a program with 16 KB pages, linker-signed (`tests/metal-shader-cache-expand-check.py`) | One match, active; a second call finds nothing |
+| The same with 4 KB pages, hardened runtime, the loader's identity and entitlements | Active, a compute pipeline compiles |
+| `ntdll.so` for arm64 | Compiles and links |
+
+**Not covered yet**: a program in Wine, and a cache that grows over 1 GiB and is read back. A new macOS can change this code; the marker then says `signature_not_found` and the limit stays.

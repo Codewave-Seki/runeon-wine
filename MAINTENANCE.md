@@ -81,6 +81,7 @@ Release status lives in the [README](README.md) table, the GitHub Releases and `
 | [CROSSARCHITECTURE-DIRECTORY-LIST](docs/upstream-reviews.md#crossarchitecture-directory-list) | Opt-in list of directories whose x64 programs run on Apple's CrossArchitecture, from the user's own copy, in arm64ec `ntdll` (`0487`, `HKCU\Software\Runeon\EmulatorRoutes\CrossArchitecture`) | `cx27p-wine11.23-runeon.0` |
 | [HIGHBALL-2026-12-CX27P](docs/upstream-reviews.md#highball-2026-12-cx27p) | Five fixes of highball-engine for the CrossOver Preview base: two taken (`0488`, `0489`), two already covered, one for code this base no longer has | `cx27p-wine11.23-runeon.0` |
 | [ROUTED-GRAPHICS-MODULES](docs/upstream-reviews.md#routed-graphics-modules) | A native DXVK or ReShade next to a program no longer replaces the backend of its route (`0490`) | `cx27p-wine11.23-runeon.0` |
+| [METAL-SHADER-CACHE-EXPAND-ARM64](docs/upstream-reviews.md#metal-shader-cache-expand-arm64) | The opt-in raise of Metal's shader cache limit (`0407`) for the arm64 build (`0491`) | `cx27p-wine11.23-runeon.0` |
 
 The complete audit boundary is `wine-11.15`; later releases were reviewed with the filtered sweep rules. An audit is a point-in-time decision record, not a permanent allowlist: a deferred commit may enter a later patch set once its dependency chain, tests, probe and Runeon impact are established, and inclusion in an audit does not authorize publishing a runtime.
 
