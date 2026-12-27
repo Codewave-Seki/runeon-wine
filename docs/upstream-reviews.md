@@ -2783,3 +2783,20 @@ Built and run: only the Unix library of `ntdll` of both builds, in copies of com
 - **Left as upstream has them**: the other DLLs of that series (May to July 2026). For them upstream states that a native copy cannot work or that no redistributable exists; `wmp`, `wmvcore`, `qdvd` and `ksuser` have no stated reason and no known case here.
 
 **Not covered yet**: a build with the patch, and games that ship `d3dcompiler_47.dll` next to the program, which load that copy again as on Wine 11.9 and earlier.
+
+<a id="moltenvk-hdr10-reference-white"></a>
+
+## MoltenVK reference white for HDR10 (`0493`)
+
+- **Need**: macOS shows 100 nits of an HDR10 layer without HDR metadata as SDR white. Detroit: Become Human draws its white at 300 nits and sends no metadata, so its picture is overexposed. MoltenVK builds that read `MVK_HDR10_WHITE_LEVEL` show the given luminance as SDR white instead; it is off without the variable. The right value depends on the program, so a launcher turns it on only for one that was checked.
+- **Origin**: a downstream change, not a WineHQ commit. It changes the Unix side of `ntdll`, which is ABI-sensitive. It is carried individually and is no precedent.
+- **Opt-in**: `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon`, DWORD `MoltenVKHDR10ReferenceWhite` = 1, or an entry of the image path table (`0340`). Any other value or a failed lookup leaves it off. The value is always 203, the reference white of ITU-R BT.2408.
+- **Design**: that of [`0223`](#moltenvk-vertex-attributes-from-buffer), here `0348`: set before any Windows code runs, a value of the caller is kept, and `RUNEON_MVK_HDR10_SET` keeps it from the children. Both now use one helper; `0348` behaves as before.
+- **Limits**: only with a MoltenVK build that reads the variable, and for every HDR10 swapchain without metadata of the process.
+
+| Check | Result |
+|---|---|
+| The patched functions with a stub policy reader: both policies on and off, a child with and without its own policy, a caller value | Variables set, kept and dropped as described |
+| `unix/env.c` and `unix/loader.c` for arm64 and x86_64 | Compile; the marker is in the object file |
+
+**Not covered yet**: a build with the patch, and a program on it.

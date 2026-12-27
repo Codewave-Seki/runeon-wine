@@ -83,6 +83,7 @@ Release status lives in the [README](README.md) table, the GitHub Releases and `
 | [ROUTED-GRAPHICS-MODULES](docs/upstream-reviews.md#routed-graphics-modules) | A native DXVK or ReShade next to a program no longer replaces the backend of its route (`0490`) | `cx27p-wine11.23-runeon.0` |
 | [METAL-SHADER-CACHE-EXPAND-ARM64](docs/upstream-reviews.md#metal-shader-cache-expand-arm64) | The opt-in raise of Metal's shader cache limit (`0407`) for the arm64 build (`0491`) | `cx27p-wine11.23-runeon.0` |
 | [D3DX-PREFER-NATIVE](docs/upstream-reviews.md#d3dx-prefer-native) | Installed Microsoft D3DX and D3DCompiler DLLs are used again (`0492`) | `cx27p-wine11.23-runeon.0` |
+| [MOLTENVK-HDR10-REFERENCE-WHITE](docs/upstream-reviews.md#moltenvk-hdr10-reference-white) | Opt-in `MVK_HDR10_WHITE_LEVEL=203` for MoltenVK, set by ntdll at process start (`0493`, AppDefaults DWORD `MoltenVKHDR10ReferenceWhite`) | `cx27p-wine11.23-runeon.0` |
 
 The complete audit boundary is `wine-11.15`; later releases were reviewed with the filtered sweep rules. An audit is a point-in-time decision record, not a permanent allowlist: a deferred commit may enter a later patch set once its dependency chain, tests, probe and Runeon impact are established, and inclusion in an audit does not authorize publishing a runtime.
 

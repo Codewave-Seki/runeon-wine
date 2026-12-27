@@ -4041,6 +4041,28 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 155,
+      "path": "patches/runeon/0493-ntdll-moltenvk-hdr10-reference-white.patch",
+      "sha256": "02d14b44d562aef9842bc2884cc682df4eabaf48dd9657ec29bd5c22ba7f94ed",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "ntdll Unix side (unix/env.c, unix/loader.c), both builds: with the opt-in policy MoltenVKHDR10ReferenceWhite a process sets MVK_HDR10_WHITE_LEVEL=203 before any Windows code runs, unless the caller set it, and logs one RUNEON_MOLTENVK_HDR10_REFERENCE_WHITE line. MoltenVK builds that read it show 203 nits instead of 100 as SDR white for HDR10 without HDR metadata. Every process drops a value a parent's policy set. The set, keep and drop steps of 0348 move into a helper that both use. Needs 0340 and 0348. No structure, export, unix-call or protocol change; no process matching in Wine.",
+      "testStrategy": "Standalone checks, run by the maintainer and not carried here. The patched functions with a stub policy reader set, keep and drop both variables: policy on and off, a child with and without its own policy, a caller value. unix/env.c and unix/loader.c compile for arm64 and x86_64. A program on a build with the patch has not been run yet; what MoltenVK draws is not covered here.",
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/env.c",
+          "contains": "\"RUNEON_MOLTENVK_HDR10_REFERENCE_WHITE runeon-moltenvk-hdr10-reference-white-1 value=%s",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/ntdll/unix/loader.c",
+          "contains": "    moltenvk_hdr10_reference_white_policy();",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
