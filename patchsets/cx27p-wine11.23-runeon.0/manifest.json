@@ -3959,7 +3959,7 @@
     {
       "order": 152,
       "path": "patches/runeon/0490-ntdll-routed-graphics-modules-before-native.patch",
-      "sha256": "2d65d48b429071a760a3ff57cff62b32d5eea8f9c4f59db2a18edc51d995d5a5",
+      "sha256": "064fafc17ee8ba14b4b25cdfcd650a3b568d0e1c6ac45fd6da2f086190a45a37",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",

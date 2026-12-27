@@ -20,6 +20,10 @@ DllOverrides, by path or by name) is read before this and still prefers the
 native file, and a module without a builtin still falls back to it. A native
 opengl32 in the system directory, chosen by AppDefaults, loads as before.
 
+The builtin d3d8 is i386 only, so a 64-bit program can still get a native one.
+The orders the two MetalFX routes set for nvngx and nvapi64 are explicit ones
+and stay as they are.
+
 Without a backend directory nothing changes. No other module is affected:
 version, winmm, dinput8 or xinput next to a program load as upstream.
 
