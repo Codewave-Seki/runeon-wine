@@ -41,7 +41,7 @@ int main(void)
     if (!(metal = dlopen( path, RTLD_NOW )) || !(create = dlsym( metal, "MTLCreateSystemDefaultDevice" ))) return 4;
     printf( "%s", line );
     if (strcmp( line, "RUNEON_METAL_SHADER_CACHE active cap=0xc0000000\n" )) return 5;
-    create();
+    if (!create()) return 8;
     if (!dladdr( create, &info )) return 6;
     metal_shader_cache_expand( info.dli_fbase, 0 );
     if (strcmp( line, "RUNEON_METAL_SHADER_CACHE signature_not_found matches=0\n" )) return 7;
