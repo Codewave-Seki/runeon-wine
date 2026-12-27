@@ -15,7 +15,9 @@ that processes outside the route drop the variables only while RUNEON_DXMT_NGX_P
 is set, and that each MetalFX route drops the other's variables. When it carries the
 NGX file isolation, it checks which exact-path disable rules each route outcome adds.
 When it carries the d3dmetal-steam backend, it checks that route's directory and its
-fallback to plain d3dmetal.
+fallback to plain d3dmetal. When it keeps routed modules before native copies, it
+also runs get_load_order() for third-party graphics DLLs next to a program: the kinds of
+route, with and without a version resource, explicit load orders, and other modules.
 Without a backend, it checks that its id is skipped as malformed. It does not start Wine, load any
 module, check that D3DMetal or DXMT honours the variables, or touch a prefix. Temporary C source and executable are
 removed when the check finishes.
@@ -61,6 +63,7 @@ static int wcsnicmp(const WCHAR *a, const WCHAR *b, unsigned int n)
     while (n--) { int x = tolower(*a++), y = tolower(*b++); if (x != y) return x - y; if (!x) return 0; }
     return 0;
 }
+static int wcsicmp(const WCHAR *a, const WCHAR *b) { return wcsnicmp(a, b, ~0u); }
 static void init_unicode_string(UNICODE_STRING *s, const WCHAR *d)
 {
     unsigned int n = 0; while (d[n]) n++;
@@ -591,6 +594,280 @@ int main(void)
 '''
 
 
+# Runs get_load_order() itself: the whole load order code, on a registry stub.
+# Compiled with -fshort-wchar, so that L"" is a WCHAR string.
+ORDER_HARNESS = r'''
+#include <assert.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef __WCHAR_TYPE__ WCHAR;
+typedef uint16_t WORD;
+typedef uint32_t DWORD, ULONG;
+typedef int32_t NTSTATUS;
+typedef void *HANDLE;
+typedef int BOOL;
+enum { FALSE, TRUE };
+enum loadorder { LO_INVALID, LO_DISABLED, LO_NATIVE, LO_BUILTIN, LO_NATIVE_BUILTIN, LO_BUILTIN_NATIVE, LO_DEFAULT };
+typedef struct { WORD Length, MaximumLength; WCHAR *Buffer; } UNICODE_STRING;
+typedef struct { UNICODE_STRING *ObjectName; } OBJECT_ATTRIBUTES;
+typedef struct { DWORD TitleIndex, Type, DataLength; unsigned char Data[1]; } KEY_VALUE_PARTIAL_INFORMATION;
+typedef struct { DWORD dwSignature, other[12]; } VS_FIXEDFILEINFO;
+struct pe_mapping_info
+{
+    const void *version_res;
+    ULONG version_len;
+    struct { int wine_builtin, wine_fakedll; } image;
+};
+#define VS_FFI_SIGNATURE 0xfeef04bd
+#define STATUS_SUCCESS 0
+#define STATUS_NO_MEMORY ((NTSTATUS)0xc0000017)
+#define STATUS_BUFFER_OVERFLOW ((NTSTATUS)0x80000005)
+#define STATUS_OBJECT_NAME_NOT_FOUND ((NTSTATUS)0xc0000034)
+#define REG_SZ 1
+#define REG_MULTI_SZ 7
+#define KEY_ALL_ACCESS 0
+#define KeyValuePartialInformation 2
+#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
+#define InitializeObjectAttributes(a,n,f,r,s) ((a)->ObjectName = (n))
+#define WARN(...) ((void)0)
+#define TRACE(...) ((void)0)
+#define wcslen t_wcslen
+#define wcscpy t_wcscpy
+#define wcscat t_wcscat
+#define wcschr t_wcschr
+#define wcsrchr t_wcsrchr
+#define wcsncmp t_wcsncmp
+#define wcsicmp t_wcsicmp
+#define wcsnicmp t_wcsnicmp
+#define wcsspn t_wcsspn
+#define wcscspn t_wcscspn
+static size_t wcslen(const WCHAR *s) { size_t n = 0; while (s[n]) n++; return n; }
+static WCHAR *wcscpy(WCHAR *d, const WCHAR *s) { memcpy(d, s, (wcslen(s) + 1) * sizeof(WCHAR)); return d; }
+static WCHAR *wcscat(WCHAR *d, const WCHAR *s) { wcscpy(d + wcslen(d), s); return d; }
+static WCHAR *wcschr(const WCHAR *s, WCHAR c) { for (;; s++) { if (*s == c) return (WCHAR *)s; if (!*s) return NULL; } }
+static WCHAR *wcsrchr(const WCHAR *s, WCHAR c) { WCHAR *r = NULL; for (;; s++) { if (*s == c) r = (WCHAR *)s; if (!*s) return r; } }
+static int lower(WCHAR c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+static int compare(const WCHAR *a, const WCHAR *b, size_t n, int fold)
+{
+    for (; n--; a++, b++)
+    {
+        int x = fold ? lower(*a) : *a, y = fold ? lower(*b) : *b;
+        if (x != y) return x - y;
+        if (!x) break;
+    }
+    return 0;
+}
+static int wcsncmp(const WCHAR *a, const WCHAR *b, size_t n) { return compare(a, b, n, 0); }
+static int wcsnicmp(const WCHAR *a, const WCHAR *b, size_t n) { return compare(a, b, n, 1); }
+static int wcsicmp(const WCHAR *a, const WCHAR *b) { return compare(a, b, ~(size_t)0, 1); }
+static size_t wcsspn(const WCHAR *s, const WCHAR *set) { size_t n = 0; while (s[n] && wcschr(set, s[n])) n++; return n; }
+static size_t wcscspn(const WCHAR *s, const WCHAR *set) { size_t n = 0; while (s[n] && !wcschr(set, s[n])) n++; return n; }
+static void ntdll_umbstowcs(const char *s, DWORD n, WCHAR *d, DWORD len) { while (n--) *d++ = (unsigned char)*s++; }
+static void init_unicode_string(UNICODE_STRING *s, const WCHAR *d)
+{
+    s->Length = wcslen(d) * sizeof(WCHAR); s->MaximumLength = s->Length + sizeof(WCHAR); s->Buffer = (WCHAR *)d;
+}
+static void prepend_dll_path(const char *path) {}
+/* One value for each of the three keys. */
+enum { STD_KEY = 1, APP_ROOT, APP_KEY, ROUTES_KEY };
+static struct { const WCHAR *name, *data; } values[ROUTES_KEY + 1];
+static NTSTATUS open_hkcu_key(const char *path, HANDLE *key)
+{
+    *key = (HANDLE)(size_t)(!strcmp(path, "Software\\Wine\\DllOverrides") ? STD_KEY
+                          : !strcmp(path, "Software\\Wine\\AppDefaults") ? APP_ROOT : ROUTES_KEY);
+    return STATUS_SUCCESS;
+}
+static NTSTATUS NtOpenKey(HANDLE *key, DWORD access, const OBJECT_ATTRIBUTES *attr)
+{
+    if (wcsicmp(attr->ObjectName->Buffer, L"game.exe\\DllOverrides")) return STATUS_OBJECT_NAME_NOT_FOUND;
+    *key = (HANDLE)APP_KEY;
+    return STATUS_SUCCESS;
+}
+static NTSTATUS NtClose(HANDLE key) { return STATUS_SUCCESS; }
+static NTSTATUS NtQueryValueKey(HANDLE key, const UNICODE_STRING *name, int cls, void *buffer, DWORD len, DWORD *needed)
+{
+    KEY_VALUE_PARTIAL_INFORMATION *info = buffer;
+    int routes = (size_t)key == ROUTES_KEY;
+    const WCHAR *data = values[(size_t)key].data;
+    DWORD size;
+
+    if (!data || wcsicmp(name->Buffer, values[(size_t)key].name)) return STATUS_OBJECT_NAME_NOT_FOUND;
+    size = (wcslen(data) + 1 + routes) * sizeof(WCHAR);  /* a REG_MULTI_SZ of one string */
+    *needed = offsetof(KEY_VALUE_PARTIAL_INFORMATION, Data) + size;
+    if (len < *needed) return STATUS_BUFFER_OVERFLOW;
+    info->Type = routes ? REG_MULTI_SZ : REG_SZ;
+    info->DataLength = size;
+    memset(info->Data, 0, size);
+    memcpy(info->Data, data, wcslen(data) * sizeof(WCHAR));
+    return STATUS_SUCCESS;
+}
+'''
+
+ORDER_MAIN = r'''
+static int failures, checks;
+static WORD version[256];
+
+/* Appends one version block and returns its start; the caller sets its length. */
+static unsigned int block(unsigned int pos, const WCHAR *key, const void *value, unsigned int count, int text)
+{
+    version[pos + 1] = count;
+    version[pos + 2] = text;
+    wcscpy((WCHAR *)version + pos + 3, key);
+    pos += (3 + wcslen(key) + 1 + 1) & ~1;
+    if (count) memcpy(version + pos, value, count * (text ? sizeof(WCHAR) : 1));
+    return pos + ((text ? count : count / 2) + 1) / 2 * 2;
+}
+static struct pe_mapping_info native_dll(const WCHAR *company)
+{
+    struct pe_mapping_info dll = {0};
+    VS_FIXEDFILEINFO fixed = { VS_FFI_SIGNATURE };
+    unsigned int strings, table, name, end;
+
+    if (!company) return dll;
+    memset(version, 0, sizeof(version));
+    strings = block(0, L"VS_VERSION_INFO", &fixed, sizeof(fixed), 0);
+    table = block(strings, L"StringFileInfo", NULL, 0, 1);
+    name = block(table, L"040904B0", NULL, 0, 1);
+    end = block(name, L"CompanyName", company, wcslen(company) + 1, 1);
+    version[0] = end * 2;
+    version[strings] = (end - strings) * 2;
+    version[table] = (end - table) * 2;
+    version[name] = (end - name) * 2;
+    dll.version_res = version;
+    dll.version_len = end * 2;
+    return dll;
+}
+/* Starts C:\Game\game.exe; ROUTE is its backend, or NULL for a program in no route. */
+static void launch(const WCHAR *route)
+{
+    static WCHAR table[64];
+    UNICODE_STRING image;
+
+    env_list.count = 0;
+    init_done = main_exe_loaded = graphics_routed = FALSE;
+    values[ROUTES_KEY].name = L"Routes";
+    wcscpy(table, route ? L"C:\\Game=" : L"C:\\Other=dxmt");
+    if (route) wcscat(table, route);
+    values[ROUTES_KEY].data = table;
+    set_load_order_app_name(L"C:\\Game\\game.exe");
+    init_unicode_string(&image, L"C:\\Game\\game.exe");
+    init_graphics_route(&image);
+}
+static void expect(const char *what, const WCHAR *path, const struct pe_mapping_info *dll, enum loadorder want)
+{
+    UNICODE_STRING name;
+    enum loadorder got;
+
+    init_unicode_string(&name, path);
+    got = get_load_order(&name, FALSE, dll);
+    checks++;
+    if (got == want) return;
+    printf("FAIL load order, %s: got %s, want %s\n", what, debugstr_loadorder(got), debugstr_loadorder(want));
+    failures++;
+}
+int main(void)
+{
+    static const WCHAR * const routes[] = { L"dxmt", L"d3dmetal", L"wine", NULL };
+    static const WCHAR * const companies[] = { NULL, L"DXVK", L"Microsoft Corporation" };
+    static const WCHAR * const routed[] =
+    {
+        L"\\??\\C:\\Game\\dxgi.dll", L"\\??\\C:\\Game\\d3d11.dll", L"\\??\\C:\\Game\\bin\\D3D11.DLL",
+        L"\\??\\C:\\Game\\d3d10.dll", L"\\??\\C:\\Game\\d3d10_1.dll", L"\\??\\C:\\Game\\d3d10core.dll",
+        L"\\??\\C:\\Game\\d3d12.dll", L"\\??\\C:\\Game\\d3d12core.dll", L"\\??\\C:\\Game\\nvapi64.dll",
+        L"\\??\\C:\\Game\\nvngx.dll", L"\\??\\C:\\Game\\winemetal.dll",
+    };
+    static const WCHAR * const others[] =
+    {
+        L"\\??\\C:\\Game\\version.dll", L"\\??\\C:\\Game\\winmm.dll", L"\\??\\C:\\Game\\dinput8.dll",
+        L"\\??\\C:\\Game\\xinput1_3.dll", L"\\??\\C:\\Game\\d3d9.dll", L"\\??\\C:\\Game\\dxgi.asi",
+        L"\\??\\C:\\Game\\d3d11x.dll", L"\\??\\C:\\Game\\nvngx_dlss.dll", L"\\??\\C:\\dxgi\\mod.dll",
+    };
+    struct pe_mapping_info dll, builtin = { NULL, 0, { TRUE, FALSE } };
+    unsigned int r, c, i;
+
+    for (c = 0; c < ARRAY_SIZE(companies); c++)
+    {
+        enum loadorder upstream = c == 2 ? LO_DEFAULT : LO_NATIVE_BUILTIN;
+
+        dll = native_dll(companies[c]);
+        for (r = 0; r < ARRAY_SIZE(routes); r++)
+        {
+            setenv("RUNEON_GFX_DIR_D3DMETAL", "/apple", 1);
+            setenv("RUNEON_GFX_DIR_DXMT", "/dxmt", 1);
+            launch(routes[r]);
+            for (i = 0; i < ARRAY_SIZE(routed); i++) expect("routed module", routed[i], &dll, LO_DEFAULT);
+            for (i = 0; i < ARRAY_SIZE(others); i++) expect("other module", others[i], &dll, upstream);
+
+            /* what an explicit order says is still what happens */
+            values[STD_KEY].name = L"C:\\Game\\dxgi";
+            values[STD_KEY].data = L"native,builtin";
+            launch(routes[r]);
+            expect("DllOverrides by path", routed[0], &dll, LO_NATIVE_BUILTIN);
+            expect("DllOverrides for another path", L"\\??\\C:\\Game\\bin\\dxgi.dll", &dll, LO_DEFAULT);
+            values[STD_KEY].name = L"dxgi";
+            launch(routes[r]);
+            expect("DllOverrides by name", routed[0], &dll, LO_NATIVE_BUILTIN);
+            values[STD_KEY].name = L"*dxgi";
+            launch(routes[r]);
+            expect("DllOverrides by wildcard", routed[0], &dll, LO_NATIVE_BUILTIN);
+            values[STD_KEY].data = NULL;
+            values[APP_KEY].name = L"d3d11";
+            values[APP_KEY].data = L"native";
+            launch(routes[r]);
+            expect("AppDefaults", routed[1], &dll, LO_NATIVE);
+            values[APP_KEY].data = NULL;
+            setenv("WINEDLLOVERRIDES", "dxgi,d3d11=n,b", 1);
+            launch(routes[r]);
+            expect("WINEDLLOVERRIDES", routed[1], &dll, LO_NATIVE_BUILTIN);
+            expect("WINEDLLOVERRIDES for other modules", L"\\??\\C:\\Game\\d3d12.dll", &dll, LO_DEFAULT);
+            unsetenv("WINEDLLOVERRIDES");
+        }
+
+        /* the MetalFX routes prefer the native NGX core themselves */
+        setenv("RUNEON_GFX_DIR_METALFX", "/fx", 1);
+        setenv("RUNEON_METALFX_NGX_PATH", "C:\\ngx", 1);
+        launch(L"d3dmetal-metalfx");
+        expect("NGX core of a MetalFX route", L"\\??\\C:\\ngx\\nvngx.dll", &dll, LO_NATIVE_BUILTIN);
+        expect("dxgi of a MetalFX route", routed[0], &dll, LO_DEFAULT);
+        unsetenv("RUNEON_GFX_DIR_METALFX");
+        unsetenv("RUNEON_METALFX_NGX_PATH");
+
+        /* not the launcher's: as upstream */
+        unsetenv("RUNEON_GFX_DIR_D3DMETAL");
+        unsetenv("RUNEON_GFX_DIR_DXMT");
+        launch(L"dxmt");
+        for (i = 0; i < ARRAY_SIZE(routed); i++) expect("no backend directory", routed[i], &dll, upstream);
+        expect("marked as builtin", routed[0], &builtin, LO_DEFAULT);
+    }
+    printf("%d load order checks\n", checks);
+    return failures != 0;
+}
+'''
+
+
+def extract_order(source):
+    """The load order code without its includes and the per-program policy reader."""
+    policy = source.index('/***************************************************************************\n *\truneon_app_policy\n')
+    return source[source.index('#define LOADORDER_ALLOC_CLUSTER'):policy] + source[source.index('/* Runeon graphics backend ids;'):]
+
+
+def run(code, *flags):
+    with tempfile.TemporaryDirectory(prefix='graphics-route-check-') as tmp:
+        c = Path(tmp) / 'check.c'
+        binary = Path(tmp) / 'check'
+        c.write_text(code)
+        subprocess.run(['cc', '-std=gnu11', '-Wall', '-Werror', '-Wno-unused-function',
+                        '-D_DEFAULT_SOURCE', '-D_DARWIN_C_SOURCE', *flags,
+                        str(c), '-o', str(binary)], check=True)
+        result = subprocess.run([str(binary)], text=True, capture_output=True)
+    print(result.stdout, end='')
+    if result.returncode:
+        raise SystemExit('graphics route check failed')
+
+
 def extract(source):
     # A launcher detects the table format by this string in the built module;
     # the TRACE format string is what keeps it there.
@@ -618,24 +895,17 @@ def main():
     if len(sys.argv) != 2:
         raise SystemExit(f'usage: {sys.argv[0]} SOURCE_ROOT')
     path = Path(sys.argv[1]).resolve(strict=True) / 'dlls/ntdll/unix/loadorder.c'
-    source = extract(path.read_text())
+    loadorder = path.read_text()
+    source = extract(loadorder)
     code = (('#define HAS_MESAGL 1\n' if 'GRAPHICS_MESAGL' in source else '')
             + ('#define HAS_METALFX 1\n' if 'GRAPHICS_D3DMETAL_METALFX' in source else '')
             + ('#define HAS_DXMT_METALFX 1\n' if 'GRAPHICS_DXMT_METALFX' in source else '')
             + ('#define HAS_NGX_ISOLATION 1\n' if 'disable_ngx_files' in source else '')
             + ('#define HAS_D3DMETAL_STEAM 1\n' if 'GRAPHICS_D3DMETAL_STEAM' in source else '')
             + HARNESS + source + MAIN)
-    with tempfile.TemporaryDirectory(prefix='graphics-route-check-') as tmp:
-        c = Path(tmp) / 'check.c'
-        binary = Path(tmp) / 'check'
-        c.write_text(code)
-        subprocess.run(['cc', '-std=gnu11', '-Wall', '-Werror', '-Wno-unused-function',
-                        '-D_DEFAULT_SOURCE', '-D_DARWIN_C_SOURCE',
-                        str(c), '-o', str(binary)], check=True)
-        result = subprocess.run([str(binary)], text=True, capture_output=True)
-    print(result.stdout, end='')
-    if result.returncode:
-        raise SystemExit('graphics route check failed')
+    run(code)
+    if 'is_routed_graphics_module' in loadorder:
+        run(ORDER_HARNESS + extract_order(loadorder) + ORDER_MAIN, '-fshort-wchar')
     print('graphics route parser checks passed')
 
 

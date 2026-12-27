@@ -2741,3 +2741,15 @@ Five patches of gauthierpiarrette/highball-engine at `e41ead0b3f` (LGPL-2.1-or-l
 - `0376` and `0377` changed the registration with the server and the wake-up, not this loop.
 
 Built and run: only the Unix library of `ntdll` of both builds, in copies of complete builds of the patch set up to `0486`. M3 Max, macOS 27, D3DMetal and CrossArchitecture from Game Porting Toolkit 4 beta 4. **Not covered**: a complete build, games and Steam.
+
+<a id="routed-graphics-modules"></a>
+
+## Native graphics modules next to a program (`0490`)
+
+- **Defect**: WineHQ `a31ec8da95` (11.6) and `8cf7a53ee7` load a DLL next to the program before the builtin unless its version resource names Microsoft. A program that ships DXVK or ReShade as `dxgi.dll` and `d3d11.dll` then runs on that copy, whatever its route in `0341` says. Reproduced on both builds with DXVK 2.7.1 and the routes DXMT, D3DMetal, wine and none: creating a Direct3D 11 device fails with `0x80004005`. The Wine 11.0 base loads the builtin in all four cases.
+- **Upstream**: WineHQ master at `4b6832c741` still has the rule; `31bee1c27d` only corrects the bound of its loop, with the same result for the present table. MetalSharp, dappermint/winecx and athei carry it with no exception for these modules, and highball-engine, MacGameFix and Recall changed nothing in `loadorder.c` in their latest commits. There is no fix to take.
+- **Which programs**: every program once the launcher has set a backend directory, not only one inside a route. A program in no route gets the default backend, which a native copy replaces just the same. Without a backend directory the upstream rule stays.
+- **Which modules**: those in the backend directories (`d3d10`, `d3d10core`, `d3d11`, `d3d12`, `d3d12core`, `dxgi`, `nvapi64`, `nvngx`, `winemetal`), and `d3d10_1`, which calls them. `d3d8`, `d3d9`, `ddraw` and `opengl32` are not routed and keep the upstream rule, as do `version`, `winmm`, `dinput8` and `xinput`.
+- **What still loads the native file**: `WINEDLLOVERRIDES`, `AppDefaults` and `DllOverrides`, by path or by name, which are read first; the NGX core of the two MetalFX routes, which is such an order; a module without a builtin, such as `nvapi64` on the wine route.
+
+`tests/graphics-route-check.py` runs the patched `get_load_order()` for all of these. `ntdll.so` of both builds compiles and links. **Not covered yet**: a program on a build with the patch, real ReShade, and games.
