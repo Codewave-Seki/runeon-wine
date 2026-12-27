@@ -756,20 +756,26 @@ static void launch(const WCHAR *route)
     init_unicode_string(&image, L"C:\\Game\\game.exe");
     init_graphics_route(&image);
 }
-static void expect(const char *what, const WCHAR *path, const struct pe_mapping_info *dll, enum loadorder want)
+static void expect_dir(const char *what, const WCHAR *path, BOOL is_system_dir,
+                       const struct pe_mapping_info *dll, enum loadorder want)
 {
     UNICODE_STRING name;
     enum loadorder got;
 
     init_unicode_string(&name, path);
-    got = get_load_order(&name, FALSE, dll);
+    got = get_load_order(&name, is_system_dir, dll);
     checks++;
     if (got == want) return;
     printf("FAIL load order, %s: got %s, want %s\n", what, debugstr_loadorder(got), debugstr_loadorder(want));
     failures++;
 }
+static void expect(const char *what, const WCHAR *path, const struct pe_mapping_info *dll, enum loadorder want)
+{
+    expect_dir(what, path, FALSE, dll, want);
+}
 int main(void)
 {
+    static const WCHAR system_gl[] = L"\\??\\C:\\windows\\system32\\opengl32.dll";
     static const WCHAR * const routes[] = { L"dxmt", L"d3dmetal", L"wine", NULL };
     static const WCHAR * const companies[] = { NULL, L"DXVK", L"Microsoft Corporation" };
     static const WCHAR * const routed[] =
@@ -778,11 +784,13 @@ int main(void)
         L"\\??\\C:\\Game\\d3d10.dll", L"\\??\\C:\\Game\\d3d10_1.dll", L"\\??\\C:\\Game\\d3d10core.dll",
         L"\\??\\C:\\Game\\d3d12.dll", L"\\??\\C:\\Game\\d3d12core.dll", L"\\??\\C:\\Game\\nvapi64.dll",
         L"\\??\\C:\\Game\\nvngx.dll", L"\\??\\C:\\Game\\winemetal.dll",
+        L"\\??\\C:\\Game\\d3d8.dll", L"\\??\\C:\\Game\\d3d9.dll", L"\\??\\C:\\Game\\ddraw.dll",
+        L"\\??\\C:\\Game\\opengl32.dll",
     };
     static const WCHAR * const others[] =
     {
         L"\\??\\C:\\Game\\version.dll", L"\\??\\C:\\Game\\winmm.dll", L"\\??\\C:\\Game\\dinput8.dll",
-        L"\\??\\C:\\Game\\xinput1_3.dll", L"\\??\\C:\\Game\\d3d9.dll", L"\\??\\C:\\Game\\dxgi.asi",
+        L"\\??\\C:\\Game\\xinput1_3.dll", L"\\??\\C:\\Game\\d3d8thk.dll", L"\\??\\C:\\Game\\dxgi.asi",
         L"\\??\\C:\\Game\\d3d11x.dll", L"\\??\\C:\\Game\\nvngx_dlss.dll", L"\\??\\C:\\dxgi\\mod.dll",
     };
     struct pe_mapping_info dll, builtin = { NULL, 0, { TRUE, FALSE } };
@@ -818,7 +826,19 @@ int main(void)
             values[APP_KEY].data = L"native";
             launch(routes[r]);
             expect("AppDefaults", routed[1], &dll, LO_NATIVE);
+            /* a forwarder in the system directory loads for the programs that name it only */
+            values[APP_KEY].name = L"opengl32";
+            launch(routes[r]);
+            expect_dir("AppDefaults opengl32, system directory", system_gl, TRUE, &dll, LO_NATIVE);
+            expect("AppDefaults opengl32", L"\\??\\C:\\Game\\opengl32.dll", &dll, LO_NATIVE);
             values[APP_KEY].data = NULL;
+            launch(routes[r]);
+            expect_dir("opengl32 in the system directory", system_gl, TRUE, &dll, LO_DEFAULT);
+            values[STD_KEY].name = L"d3d9";
+            values[STD_KEY].data = L"native,builtin";
+            launch(routes[r]);
+            expect("DllOverrides d3d9", L"\\??\\C:\\Game\\d3d9.dll", &dll, LO_NATIVE_BUILTIN);
+            values[STD_KEY].data = NULL;
             setenv("WINEDLLOVERRIDES", "dxgi,d3d11=n,b", 1);
             launch(routes[r]);
             expect("WINEDLLOVERRIDES", routed[1], &dll, LO_NATIVE_BUILTIN);

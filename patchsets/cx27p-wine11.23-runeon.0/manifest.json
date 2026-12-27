@@ -3959,12 +3959,12 @@
     {
       "order": 152,
       "path": "patches/runeon/0490-ntdll-routed-graphics-modules-before-native.patch",
-      "sha256": "e70cbd9c0443a1c12a68013bd1f5410fca7d812b4675e0610679a756ba869f8a",
+      "sha256": "2d65d48b429071a760a3ff57cff62b32d5eea8f9c4f59db2a18edc51d995d5a5",
       "kind": "runeon-product",
       "status": "active",
       "risk": "medium",
-      "summary": "ntdll Unix side (unix/loadorder.c), both builds: once the launcher has set a backend directory for the routes of 0341, the version heuristics of Wine 11.6 no longer load a native d3d10, d3d10_1, d3d10core, d3d11, d3d12, d3d12core, dxgi, nvapi64, nvngx or winemetal next to the program before the builtin. These get the default order, as on Wine 11.0. Explicit load orders are read first and still decide, a module without a builtin still loads the native file, and every other module keeps the upstream behaviour. Off without a backend directory. ABI-sensitive module (ntdll); no structure, export, unix-call or wineserver protocol change; matches no program.",
-      "testStrategy": "tests/graphics-route-check.py compiles the patched load order functions and covers the four kinds of route (DXMT, D3DMetal, wine and none), a DLL with and without a version resource, explicit orders by path, by name and from the environment, other modules, builtin-marked files and a launch without backend directories; scripts/integration-check.sh requires it. ntdll.so compiles and links for both builds. A program with third-party dxgi.dll and d3d11.dll next to it has not run on a build with the patch yet.",
+      "summary": "ntdll Unix side (unix/loadorder.c), both builds: once the launcher has set a backend directory for the routes of 0341, the version heuristics of Wine 11.6 no longer load a native d3d10, d3d10_1, d3d10core, d3d11, d3d12, d3d12core, dxgi, nvapi64, nvngx or winemetal next to the program before the builtin, nor a native d3d8, d3d9, ddraw or opengl32, which every route takes from Wine. These get the default order, as on Wine 11.0. Explicit load orders are read first and still decide, a module without a builtin still loads the native file, and every other module keeps the upstream behaviour. Off without a backend directory. ABI-sensitive module (ntdll); no structure, export, unix-call or wineserver protocol change; matches no program.",
+      "testStrategy": "tests/graphics-route-check.py compiles the patched load order functions and covers the four kinds of route (DXMT, D3DMetal, wine and none), a DLL with and without a version resource, explicit orders by path, by name and from the environment, for opengl32 also the per-program native order that selects a forwarder in the system directory, other modules, builtin-marked files and a launch without backend directories; scripts/integration-check.sh requires it. ntdll.so compiles and links for both builds. A program with third-party dxgi.dll and d3d11.dll next to it has not run on a build with the patch yet.",
       "verification": [
         {
           "path": "dlls/ntdll/unix/loadorder.c",
