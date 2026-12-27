@@ -151,3 +151,4 @@ patches/runeon/0488-ntdll-arm64ec-suspend-in-host-code.patch
 patches/runeon/0489-msync-wait-all-abandoned-mutex.patch
 patches/runeon/0490-ntdll-routed-graphics-modules-before-native.patch
 patches/runeon/0491-metal-shader-cache-expand-arm64.patch
+patches/runeon/0492-d3dx-d3dcompiler-prefer-native.patch

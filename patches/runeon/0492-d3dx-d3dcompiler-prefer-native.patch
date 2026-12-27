@@ -1,0 +1,527 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] d3dx9, d3dx10, d3dx11, d3dcompiler: Prefer native again.
+
+Undoes these WineHQ commits, first released in Wine 11.10:
+
+  d56bae228090e474f96bd2310f2609270bd32b98 d3dcompiler: No longer prefer native.
+  306c3af83faca8bd384df24d370a863cab5ed394 d3dx9: No longer prefer native.
+  7ed81d1a14ee5ed77812d4472d25b25b0420771f d3dx10: No longer prefer native.
+  2368dfa82f4334619f1b9a5aeb659a675468392f d3dx11: No longer prefer native.
+
+Without the flag the default load order takes the builtin even when the
+Microsoft DLL is installed. Games ship these DLLs with the DirectX
+redistributable because Windows does not have them, and the builtins do
+not implement all of them yet: a game that calls D3DX11CreateThreadPump()
+ends at the stub although its installer put the DLL that has it into
+system32.
+
+Only a DLL that a program or its installer brought is preferred. Without
+one the builtin is loaded as before, and explicit load orders still
+decide.
+
+--- a/dlls/d3dcompiler_33/Makefile.in
++++ b/dlls/d3dcompiler_33/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dcompiler_43
+ EXTRAINCL = $(VKD3D_PE_CFLAGS)
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DCompiler"
+ VER_PRODUCTVERSION      = 9,18,904,15
+ 
+--- a/dlls/d3dcompiler_34/Makefile.in
++++ b/dlls/d3dcompiler_34/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dcompiler_43
+ EXTRAINCL = $(VKD3D_PE_CFLAGS)
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DCompiler"
+ VER_PRODUCTVERSION      = 9,19,949,46
+ 
+--- a/dlls/d3dcompiler_35/Makefile.in
++++ b/dlls/d3dcompiler_35/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dcompiler_43
+ EXTRAINCL = $(VKD3D_PE_CFLAGS)
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DCompiler"
+ VER_PRODUCTVERSION      = 9,19,949,1104
+ 
+--- a/dlls/d3dcompiler_36/Makefile.in
++++ b/dlls/d3dcompiler_36/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dcompiler_43
+ EXTRAINCL = $(VKD3D_PE_CFLAGS)
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DCompiler"
+ VER_PRODUCTVERSION      = 9,19,949,2111
+ 
+--- a/dlls/d3dcompiler_37/Makefile.in
++++ b/dlls/d3dcompiler_37/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dcompiler_43
+ EXTRAINCL = $(VKD3D_PE_CFLAGS)
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DCompiler"
+ VER_PRODUCTVERSION      = 9,22,949,2248
+ 
+--- a/dlls/d3dcompiler_38/Makefile.in
++++ b/dlls/d3dcompiler_38/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dcompiler_43
+ EXTRAINCL = $(VKD3D_PE_CFLAGS)
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DCompiler"
+ VER_PRODUCTVERSION      = 9,23,949,2378
+ 
+--- a/dlls/d3dcompiler_39/Makefile.in
++++ b/dlls/d3dcompiler_39/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dcompiler_43
+ EXTRAINCL = $(VKD3D_PE_CFLAGS)
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DCompiler"
+ VER_PRODUCTVERSION      = 9,24,949,2307
+ 
+--- a/dlls/d3dcompiler_40/Makefile.in
++++ b/dlls/d3dcompiler_40/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dcompiler_43
+ EXTRAINCL = $(VKD3D_PE_CFLAGS)
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DCompiler"
+ VER_PRODUCTVERSION      = 9,24,950,2656
+ 
+--- a/dlls/d3dcompiler_41/Makefile.in
++++ b/dlls/d3dcompiler_41/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dcompiler_43
+ EXTRAINCL = $(VKD3D_PE_CFLAGS)
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DCompiler"
+ VER_PRODUCTVERSION      = 9,26,952,2844
+ 
+--- a/dlls/d3dcompiler_42/Makefile.in
++++ b/dlls/d3dcompiler_42/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dcompiler_43
+ EXTRAINCL = $(VKD3D_PE_CFLAGS)
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DCompiler"
+ VER_PRODUCTVERSION      = 9,27,952,3022
+ 
+--- a/dlls/d3dcompiler_43/Makefile.in
++++ b/dlls/d3dcompiler_43/Makefile.in
+@@ -4,6 +4,8 @@
+ IMPORTS   = wined3d
+ EXTRAINCL = $(VKD3D_PE_CFLAGS)
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DCompiler"
+ VER_PRODUCTVERSION      = 9,29,952,3111
+ 
+--- a/dlls/d3dcompiler_46/Makefile.in
++++ b/dlls/d3dcompiler_46/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dcompiler_43
+ EXTRAINCL = $(VKD3D_PE_CFLAGS)
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DCompiler"
+ VER_PRODUCTVERSION      = 9,30,9200,20789
+ 
+--- a/dlls/d3dcompiler_47/Makefile.in
++++ b/dlls/d3dcompiler_47/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dcompiler_43
+ EXTRAINCL = $(VKD3D_PE_CFLAGS)
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DCompiler"
+ VER_PRODUCTVERSION      = 6,3,9600,16984
+ 
+--- a/dlls/d3dx10_33/Makefile.in
++++ b/dlls/d3dx10_33/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX10"
+ VER_PRODUCTVERSION      = 9,18,904,21
+ 
+--- a/dlls/d3dx10_34/Makefile.in
++++ b/dlls/d3dx10_34/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX10"
+ VER_PRODUCTVERSION      = 9,19,949,46
+ 
+--- a/dlls/d3dx10_35/Makefile.in
++++ b/dlls/d3dx10_35/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX10"
+ VER_PRODUCTVERSION      = 9,19,949,1104
+ 
+--- a/dlls/d3dx10_36/Makefile.in
++++ b/dlls/d3dx10_36/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX10"
+ VER_PRODUCTVERSION      = 9,19,949,2009
+ 
+--- a/dlls/d3dx10_37/Makefile.in
++++ b/dlls/d3dx10_37/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX10"
+ VER_PRODUCTVERSION      = 9,19,949,2187
+ 
+--- a/dlls/d3dx10_38/Makefile.in
++++ b/dlls/d3dx10_38/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX10"
+ VER_PRODUCTVERSION      = 9,23,949,2378
+ 
+--- a/dlls/d3dx10_39/Makefile.in
++++ b/dlls/d3dx10_39/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX10"
+ VER_PRODUCTVERSION      = 9,24,949,2307
+ 
+--- a/dlls/d3dx10_40/Makefile.in
++++ b/dlls/d3dx10_40/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX10"
+ VER_PRODUCTVERSION      = 9,24,950,2656
+ 
+--- a/dlls/d3dx10_41/Makefile.in
++++ b/dlls/d3dx10_41/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX10"
+ VER_PRODUCTVERSION      = 9,26,952,2844
+ 
+--- a/dlls/d3dx10_42/Makefile.in
++++ b/dlls/d3dx10_42/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX10"
+ VER_PRODUCTVERSION      = 9,27,952,3001
+ 
+--- a/dlls/d3dx10_43/Makefile.in
++++ b/dlls/d3dx10_43/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX10"
+ VER_PRODUCTVERSION      = 9,29,952,3111
+ 
+--- a/dlls/d3dx11_42/Makefile.in
++++ b/dlls/d3dx11_42/Makefile.in
+@@ -3,6 +3,8 @@
+ IMPORTLIB = d3dx11_42
+ IMPORTS = d3dcompiler d3dx11
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX11"
+ VER_PRODUCTVERSION      = 9,27,952,3022
+ 
+--- a/dlls/d3dx11_43/Makefile.in
++++ b/dlls/d3dx11_43/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX11"
+ VER_PRODUCTVERSION      = 9,29,952,3111
+ 
+--- a/dlls/d3dx9_24/Makefile.in
++++ b/dlls/d3dx9_24/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,5,132,0
+ 
+--- a/dlls/d3dx9_25/Makefile.in
++++ b/dlls/d3dx9_25/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,6,168,0
+ 
+--- a/dlls/d3dx9_26/Makefile.in
++++ b/dlls/d3dx9_26/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,7,239,0
+ 
+--- a/dlls/d3dx9_27/Makefile.in
++++ b/dlls/d3dx9_27/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,8,299,0
+ 
+--- a/dlls/d3dx9_28/Makefile.in
++++ b/dlls/d3dx9_28/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,10,455,0
+ 
+--- a/dlls/d3dx9_29/Makefile.in
++++ b/dlls/d3dx9_29/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,11,519,0
+ 
+--- a/dlls/d3dx9_30/Makefile.in
++++ b/dlls/d3dx9_30/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,12,589,0
+ 
+--- a/dlls/d3dx9_31/Makefile.in
++++ b/dlls/d3dx9_31/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,15,779,0
+ 
+--- a/dlls/d3dx9_32/Makefile.in
++++ b/dlls/d3dx9_32/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,16,843,0
+ 
+--- a/dlls/d3dx9_33/Makefile.in
++++ b/dlls/d3dx9_33/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,18,904,15
+ 
+--- a/dlls/d3dx9_34/Makefile.in
++++ b/dlls/d3dx9_34/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,19,949,46
+ 
+--- a/dlls/d3dx9_35/Makefile.in
++++ b/dlls/d3dx9_35/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,19,949,1104
+ 
+--- a/dlls/d3dx9_36/Makefile.in
++++ b/dlls/d3dx9_36/Makefile.in
+@@ -4,6 +4,8 @@
+ IMPORTS   = d3d9 d3dcompiler dxguid d3dxof ole32 gdi32 user32 wined3d
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,19,949,2111
+ 
+--- a/dlls/d3dx9_37/Makefile.in
++++ b/dlls/d3dx9_37/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,22,949,2248
+ 
+--- a/dlls/d3dx9_38/Makefile.in
++++ b/dlls/d3dx9_38/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,23,949,2378
+ 
+--- a/dlls/d3dx9_39/Makefile.in
++++ b/dlls/d3dx9_39/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,24,949,2307
+ 
+--- a/dlls/d3dx9_40/Makefile.in
++++ b/dlls/d3dx9_40/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,24,950,2656
+ 
+--- a/dlls/d3dx9_41/Makefile.in
++++ b/dlls/d3dx9_41/Makefile.in
+@@ -4,6 +4,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,26,952,2844
+ 
+--- a/dlls/d3dx9_42/Makefile.in
++++ b/dlls/d3dx9_42/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,27,952,3001
+ 
+--- a/dlls/d3dx9_43/Makefile.in
++++ b/dlls/d3dx9_43/Makefile.in
+@@ -5,6 +5,8 @@
+ PARENTSRC = ../d3dx9_36
+ DELAYIMPORTS = windowscodecs
+ 
++EXTRADLLFLAGS = -Wb,--prefer-native
++
+ VER_FILEDESCRIPTION_STR = "Wine D3DX9"
+ VER_PRODUCTVERSION      = 9,29,952,3111
+ 

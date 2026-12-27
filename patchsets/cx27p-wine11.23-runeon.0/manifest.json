@@ -4004,6 +4004,43 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 154,
+      "path": "patches/runeon/0492-d3dx-d3dcompiler-prefer-native.patch",
+      "sha256": "04d0c6c57b99b16dcec45c1522dd9af0aa19921586dc321878045f775aec6546",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "medium",
+      "summary": "Build flag of 46 DLLs, both builds: d3dcompiler_33 to 47, d3dx9_24 to 43, d3dx10_33 to 43 and d3dx11_42/43 are marked prefer-native again, as before Wine 11.10. A Microsoft copy that a program or the DirectX redistributable installed is loaded instead of the builtin, which still has stubs such as D3DX11CreateThreadPump. Without such a copy the builtin is loaded as before; explicit load orders still decide. No code change; matches no program. Not opt-in: installing the DLL is the choice.",
+      "testStrategy": "Not tested automatically. The change is a linker flag; run by the maintainer: in the built DLLs, DllCharacteristics has the prefer-native bit (0x0010) for all 46 in every PE architecture. With the bit set by hand in the arm64 build's d3dx11_43.dll, a game that ended at the D3DX11CreateThreadPump stub starts.",
+      "verification": [
+        {
+          "path": "dlls/d3dcompiler_43/Makefile.in",
+          "contains": "EXTRADLLFLAGS = -Wb,--prefer-native",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/d3dcompiler_47/Makefile.in",
+          "contains": "EXTRADLLFLAGS = -Wb,--prefer-native",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/d3dx9_43/Makefile.in",
+          "contains": "EXTRADLLFLAGS = -Wb,--prefer-native",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/d3dx10_43/Makefile.in",
+          "contains": "EXTRADLLFLAGS = -Wb,--prefer-native",
+          "occurrences": 1
+        },
+        {
+          "path": "dlls/d3dx11_43/Makefile.in",
+          "contains": "EXTRADLLFLAGS = -Wb,--prefer-native",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

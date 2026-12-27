@@ -2772,3 +2772,14 @@ Built and run: only the Unix library of `ntdll` of both builds, in copies of com
 | `ntdll.so` for arm64 | Compiles and links |
 
 **Not covered yet**: a program in Wine, and a cache that grows over 1 GiB and is read back. A new macOS can change this code; the marker then says `signature_not_found` and the limit stays.
+
+<a id="d3dx-prefer-native"></a>
+
+## Installed Microsoft D3DX and D3DCompiler DLLs (`0492`)
+
+- **Defect**: Wine 11.10 removed the prefer-native flag of `d3dcompiler` (`d56bae2280`), `d3dx9` (`306c3af83f`), `d3dx10` (`7ed81d1a14`) and `d3dx11` (`2368dfa82f`). The commits give no reason. The default load order then takes the builtin even when the DirectX redistributable has put the Microsoft DLL into `system32`.
+- **Reproduced** on the arm64 build with FEX and with CrossArchitecture: a game with the Microsoft `d3dx11_43.dll` installed ended at `unimplemented function d3dx11_43.dll.D3DX11CreateThreadPump`. The x86_64 build of the same base has the same flags; it was not run.
+- **Upstream**: `D3DX11CreateThreadPump` is still a stub in WineHQ master, as are many D3DX9 mesh functions.
+- **Left as upstream has them**: the other DLLs of that series (May to July 2026). For them upstream states that a native copy cannot work or that no redistributable exists; `wmp`, `wmvcore`, `qdvd` and `ksuser` have no stated reason and no known case here.
+
+**Not covered yet**: a build with the patch, and games that ship `d3dcompiler_47.dll` next to the program, which load that copy again as on Wine 11.9 and earlier.
