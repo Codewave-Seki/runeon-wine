@@ -4,11 +4,12 @@
 
 > This English document is authoritative. The Chinese and Japanese documents are complete translations for convenience.
 
-Runeon Wine is the public source-maintenance repository for Runeon's Steam Baseline runtime. It holds a pinned CrossOver Wine baseline, upstream backports, Runeon patches, and the scripts that rebuild the exact corresponding source of every shipped runtime. It makes no general compatibility promise, and it does not contain the Runeon App, Steam, games or Apple private graphics components.
+Runeon Wine is the public source-maintenance repository for Runeon's Steam Baseline runtime. It holds pinned CrossOver Wine baselines, upstream backports, Runeon patches, and the scripts that rebuild the exact corresponding source of every shipped runtime. It makes no general compatibility promise, and it does not contain the Runeon App, Steam, games or Apple private graphics components.
 
 ## Baseline and current release
 
-- CodeWeavers source: `crossover-sources-26.3.0.tar.gz`, Wine `11.0`, pinned in [`base/crossover-26.3-wine-11.0.json`](base/crossover-26.3-wine-11.0.json)
+- `cx27p-*` base: the Wine `11.23` tree of CrossOver Preview 20261211, pinned in [`base/crossover-preview-20261211-wine-11.23.json`](base/crossover-preview-20261211-wine-11.23.json); it has no public download ([BUILDING.md](BUILDING.md))
+- `cx26.3-*` base: `crossover-sources-26.3.0.tar.gz`, Wine `11.0`, pinned in [`base/crossover-26.3-wine-11.0.json`](base/crossover-26.3-wine-11.0.json)
 <!-- release-facts:current-patch-set -->
 - Current stable source: [`cx27p-wine11.23-runeon.0`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx27p-wine11.23-runeon.0), on the Wine 11.23 tree of CrossOver Preview 20261211. Definition in [`patchsets/cx27p-wine11.23-runeon.0`](https://github.com/Codewave-Seki/runeon-wine/blob/cx27p-wine11.23-runeon.0/patchsets/cx27p-wine11.23-runeon.0/manifest.json) at its tag
 - Upstream reviewed through: `wine-11.15` (complete audit), `wine-11.23` (filtered sweeps); see [MAINTENANCE.md](MAINTENANCE.md#review-records)
@@ -18,7 +19,7 @@ Runeon Wine is the public source-maintenance repository for Runeon's Steam Basel
 | Path | Contents |
 |---|---|
 | `base/` | Pinned source archive URL, SHA-256 and source root |
-| `patchsets/<id>/` | `series` and `manifest.json` for one patch set. Scripts use the newest one unless `RUNEON_WINE_PATCHSET_DEFINITION=patchsets/<id>` selects another; `.2`–`.8` exist only at their tags |
+| `patchsets/<id>/` | `series` and `manifest.json` for one patch set. Scripts use the newest `cx26.3-*` one unless `RUNEON_WINE_PATCHSET_DEFINITION=patchsets/<id>` selects another; `.2`–`.8` exist only at their tags |
 | `patches/upstream/`, `patches/runeon/` | WineHQ backports and Runeon patches |
 | `release-manifests/` | Commit, Release URL, asset names, sizes, SHA-256 and state of every published Release |
 | `tests/`, `scripts/` | Probes and checks; fetch, apply, verify and bundle scripts |

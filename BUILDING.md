@@ -60,7 +60,7 @@ scripts/build-icu-component.sh --work-root "$PWD/.work" "$output_dir"
 
 ## 3b. Native arm64 build on the CrossOver Preview base
 
-`cx27p-*` patch sets apply to the Wine tree of CrossOver Preview 20261211 (`base/crossover-preview-20261211-wine-11.23.json`, Wine 11.23). They are developed on the `cx27-arm64` branch and never selected by default: set `RUNEON_WINE_PATCHSET_DEFINITION=patchsets/<id>` for every script. The build is native on Apple silicon: the arm64 Unix side plus the arm64ec, aarch64 and i386 PE targets. The base carries no x86 emulator; FEX is built from the fork pinned in `base/metalsharp-fex-469b43766c02.json`:
+`cx27p-*` patch sets apply to the Wine tree of CrossOver Preview 20261211 (`base/crossover-preview-20261211-wine-11.23.json`, Wine 11.23). They are never selected by default: set `RUNEON_WINE_PATCHSET_DEFINITION=patchsets/<id>` for every script. The build is native on Apple silicon: the arm64 Unix side plus the arm64ec, aarch64 and i386 PE targets. The base carries no x86 emulator; FEX is built from the fork pinned in `base/metalsharp-fex-469b43766c02.json`:
 
 ```bash
 bash -c 'source scripts/common.sh; fetch_component_archive base/metalsharp-fex-469b43766c02.json "$PWD/.work"'

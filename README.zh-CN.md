@@ -8,7 +8,8 @@ Runeon Wine 是 Runeon Steam Baseline runtime 的公开源码维护仓库，包�
 
 ## 基线与当前版本
 
-- CodeWeavers 源码：`crossover-sources-26.3.0.tar.gz`，Wine `11.0`，固定于 [`base/crossover-26.3-wine-11.0.json`](base/crossover-26.3-wine-11.0.json)
+- `cx27p-*` 基线：CrossOver Preview 20261211 的 Wine `11.23` 源码树，固定于 [`base/crossover-preview-20261211-wine-11.23.json`](base/crossover-preview-20261211-wine-11.23.json)；没有公开下载地址（见 [BUILDING.md](BUILDING.md)）
+- `cx26.3-*` 基线：`crossover-sources-26.3.0.tar.gz`，Wine `11.0`，固定于 [`base/crossover-26.3-wine-11.0.json`](base/crossover-26.3-wine-11.0.json)
 <!-- release-facts:current-patch-set -->
 - 当前正式源码：[`cx27p-wine11.23-runeon.0`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx27p-wine11.23-runeon.0)，基于 CrossOver Preview 20261211 的 Wine 11.23 源码树。定义见其 tag 中的 [`patchsets/cx27p-wine11.23-runeon.0`](https://github.com/Codewave-Seki/runeon-wine/blob/cx27p-wine11.23-runeon.0/patchsets/cx27p-wine11.23-runeon.0/manifest.json)
 - 上游审查范围：完整审计至 `wine-11.15`，筛选回移至 `wine-11.23`；见 [MAINTENANCE.md](MAINTENANCE.md#review-records)
@@ -18,7 +19,7 @@ Runeon Wine 是 Runeon Steam Baseline runtime 的公开源码维护仓库，包�
 | 路径 | 内容 |
 |---|---|
 | `base/` | 固定源码包的 URL、SHA-256 与源码根目录 |
-| `patchsets/<id>/` | 单个补丁集的 `series` 与 `manifest.json`。脚本默认使用最新的补丁集，可用 `RUNEON_WINE_PATCHSET_DEFINITION=patchsets/<id>` 选择其他；`.2`–`.8` 只存在于各自的 tag |
+| `patchsets/<id>/` | 单个补丁集的 `series` 与 `manifest.json`。脚本默认使用最新的 `cx26.3-*` 补丁集，可用 `RUNEON_WINE_PATCHSET_DEFINITION=patchsets/<id>` 选择其他；`.2`–`.8` 只存在于各自的 tag |
 | `patches/upstream/`、`patches/runeon/` | WineHQ 回移与 Runeon 补丁 |
 | `release-manifests/` | 每个已发布 Release 的提交、Release URL、附件名、大小、SHA-256 与状态 |
 | `tests/`、`scripts/` | 探针与检查；获取、应用、校验与打包脚本 |

@@ -8,7 +8,8 @@ Runeon Wine は、Runeon の Steam Baseline runtime のソースを公開で管�
 
 ## ベースラインと現行版
 
-- CodeWeavers ソース：`crossover-sources-26.3.0.tar.gz`、Wine `11.0`。[`base/crossover-26.3-wine-11.0.json`](base/crossover-26.3-wine-11.0.json) で固定
+- `cx27p-*` のベース：CrossOver Preview 20261211 の Wine `11.23` ソースツリー。[`base/crossover-preview-20261211-wine-11.23.json`](base/crossover-preview-20261211-wine-11.23.json) で固定。公開ダウンロードはありません（[BUILDING.md](BUILDING.md) を参照）
+- `cx26.3-*` のベース：`crossover-sources-26.3.0.tar.gz`、Wine `11.0`。[`base/crossover-26.3-wine-11.0.json`](base/crossover-26.3-wine-11.0.json) で固定
 <!-- release-facts:current-patch-set -->
 - 現在の正式ソース：[`cx27p-wine11.23-runeon.0`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx27p-wine11.23-runeon.0)。CrossOver Preview 20261211 の Wine 11.23 ソースツリーがベース。定義はそのタグの [`patchsets/cx27p-wine11.23-runeon.0`](https://github.com/Codewave-Seki/runeon-wine/blob/cx27p-wine11.23-runeon.0/patchsets/cx27p-wine11.23-runeon.0/manifest.json)
 - 上流のレビュー範囲：完全な監査は `wine-11.15` まで、絞り込みスイープは `wine-11.23` まで。[MAINTENANCE.md](MAINTENANCE.md#review-records) を参照
@@ -18,7 +19,7 @@ Runeon Wine は、Runeon の Steam Baseline runtime のソースを公開で管�
 | パス | 内容 |
 |---|---|
 | `base/` | 固定したソースアーカイブの URL、SHA-256、ソースルート |
-| `patchsets/<id>/` | 1 つのパッチセットの `series` と `manifest.json`。スクリプトは最新のものを使い、`RUNEON_WINE_PATCHSET_DEFINITION=patchsets/<id>` で別のものを選べます。`.2`–`.8` は各タグにのみ存在 |
+| `patchsets/<id>/` | 1 つのパッチセットの `series` と `manifest.json`。スクリプトは最新の `cx26.3-*` を使い、`RUNEON_WINE_PATCHSET_DEFINITION=patchsets/<id>` で別のものを選べます。`.2`–`.8` は各タグにのみ存在 |
 | `patches/upstream/`、`patches/runeon/` | WineHQ からのバックポートと Runeon のパッチ |
 | `release-manifests/` | 公開した各 Release のコミット、Release URL、アセット名、サイズ、SHA-256、状態 |
 | `tests/`、`scripts/` | プローブとチェック。取得、適用、検証、バンドル用スクリプト |
