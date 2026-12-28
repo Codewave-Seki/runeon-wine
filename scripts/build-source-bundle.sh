@@ -12,7 +12,6 @@ output_dir="$2"
 work_root="${RUNEON_WINE_WORK_ROOT:-$repo_root/.work}"
 
 load_base_manifest
-[[ -n "$base_source_url" ]] || die "source bundles for a base without a public download URL are not supported yet"
 require_release_tag_checkout_if_published
 "$script_dir/verify-source.sh" "$source_root" >/dev/null
 
@@ -62,13 +61,15 @@ while IFS= read -r relative_definition; do
     '. + [{definition: $definition, archive: $archive, sha256: $sha256}]' <<<"$components_json")"
 done < <(jq -r '.components[]?.definition' "$patch_manifest")
 
+# A base without a public download has no URL to record: the patched tree above
+# is its complete source, and base/ says where the base came from.
 jq -n \
   --arg baseId "$base_id" \
   --arg patchSetId "$patch_set_id" \
   --arg baseSourceUrl "$base_source_url" \
   --arg baseSourceSha256 "$base_archive_sha256" \
   --argjson components "$components_json" \
-  '{schemaVersion: 1, baseId: $baseId, patchSetId: $patchSetId, baseSourceUrl: $baseSourceUrl, baseSourceSha256: $baseSourceSha256}
+  '{schemaVersion: 1, baseId: $baseId, patchSetId: $patchSetId, baseSourceUrl: (if $baseSourceUrl == "" then null else $baseSourceUrl end), baseSourceSha256: $baseSourceSha256}
    + (if ($components | length) > 0 then {components: $components} else {} end)' \
   >"$bundle_root/SOURCE-MANIFEST.json"
 
