@@ -112,6 +112,7 @@ static void check_wide(size_t size)
     static const UINT all[] = {1280, 1366, 1440, 1600, 1680, 1920, 2560, 1024};
     static const UINT small[] = {1280, 1366, 1440, 1680, 2560, 1024};
     static const UINT exact[] = {1280, 1366, 1440, 1600, 1680, 2560, 1024};
+    static const DXGI_MODE_DESC1 ultrawide = {3440, 1440, {60, 1}, 28, 1};
     BYTE buffer[16 * sizeof(DXGI_MODE_DESC1)], copy[sizeof(buffer)];
     UINT count = 0;
     HRESULT hr;
@@ -163,6 +164,23 @@ static void check_wide(size_t size)
     assert(!memcmp(buffer + 2 * size, &mac[0], size) && ((DXGI_MODE_DESC *)(buffer + 3 * size))->Width == 1600);
     assert(((DXGI_MODE_DESC *)(buffer + 3 * size))->RefreshRate.Numerator == 120);
     assert(!memcmp(buffer + 4 * size, &mac[1], size));
+
+    /* a desktop wide enough but too low for 1920x1080 */
+    output.count = 4;
+    output.desktop.right = 2560;
+    output.desktop.bottom = 1000;
+    count = 0;
+    hr = wide_mode_list(&output, stub_list, 28, 0, &count, NULL, size);
+    assert(hr == S_OK && count == 7);
+
+    /* 21:9 is not a 16:9 mode: the list still gains all four */
+    output.modes = &ultrawide;
+    output.count = 1;
+    output.desktop.right = 3440;
+    output.desktop.bottom = 1440;
+    count = 0;
+    hr = wide_mode_list(&output, stub_list, 28, 0, &count, NULL, size);
+    assert(hr == S_OK && count == 5);
 }
 
 /* The added sizes copy the largest size's fastest mode, modes[best]. */

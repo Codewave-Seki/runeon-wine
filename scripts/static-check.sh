@@ -40,9 +40,51 @@ while IFS=$'\t' read -r component_id relative_definition relative_build; do
     || die "invalid component definition or id mismatch: $relative_definition"
 done < <(jq -r '.components[]? | [.id, .definition, .build] | @tsv' "$patch_manifest")
 
+# Git-pinned sources are rebuilt from these fields by fetch_git_source_archive.
+for definition in "$repo_root"/base/*.json; do
+  jq -e 'has("sourceRepository") | not' "$definition" >/dev/null && continue
+  jq -e '(.sourceCommit | test("^[0-9a-f]{40}$"))
+    and (.sourceArchiveSha256 | test("^[0-9a-f]{64}$"))
+    and (.sourceArchiveName | test("^[A-Za-z0-9][A-Za-z0-9._-]*\\.tar\\.gz$"))
+    and (.sourceRoot | test("^[A-Za-z0-9][A-Za-z0-9._-]*$"))
+    and (.bundleTimestamp | test("^[0-9]{12}$"))
+    and ([.omittedSubmodules[]? | type == "string" and length > 0] | all)' "$definition" >/dev/null \
+    || die "invalid Git-pinned source definition: $definition"
+  # Patches a build applies on top of the pinned source, each at its recorded SHA-256.
+  while IFS=$'\t' read -r relative_patch expected_sha256; do
+    require_file "$repo_root/$relative_patch"
+    [[ "$(sha256_file "$repo_root/$relative_patch")" == "$expected_sha256" ]] \
+      || die "patch SHA-256 mismatch: $relative_patch"
+  done < <(jq -r '.patches[]? | [.path, .sha256] | @tsv' "$definition")
+done
+
 for shell_script in "$repo_root"/scripts/*.sh; do
   bash -n "$shell_script"
 done
+
+# Tests keep up with the patches. Every file under tests/ is named by a script,
+# a document or a patch set, and a CrossOver 27 patch either names a check that
+# exists or says that it is run by the maintainer or not tested automatically.
+# This sees whether a test is recorded, not whether it finds the defect.
+python3 - "$repo_root" "$patch_manifest" <<'PY' || die "test records do not match tests/"
+import json, pathlib, re, sys
+
+root, manifest = pathlib.Path(sys.argv[1]), json.loads(pathlib.Path(sys.argv[2]).read_text())
+tests = {path.name for path in (root / "tests").iterdir() if path.is_file()}
+places = [*(root / "scripts").glob("*.sh"), *root.glob("*.md"), *(root / "docs").glob("*.md"),
+          *root.glob("patchsets/*/manifest.json"), *root.glob("patches/manifest.json")]
+text = "\n".join(path.read_text() for path in places)
+bad = [f"tests/{name} is not named anywhere" for name in sorted(tests) if name not in text]
+if manifest["patchSetId"].startswith("cx27"):
+    for patch in manifest["patches"]:
+        strategy = patch.get("testStrategy", "")
+        named = {name.rstrip(".") for name in re.findall(r"(?<![\w/])tests/([\w.-]+)", strategy)}
+        bad += [f"{patch['path']} names tests/{name}, which does not exist" for name in sorted(named - tests)]
+        if not named and "run by the maintainer" not in strategy and not strategy.startswith("Not tested automatically."):
+            bad.append(f"{patch['path']} names no test and gives no reason")
+print("\n".join(bad), file=sys.stderr)
+sys.exit(bool(bad))
+PY
 
 # Documents are a fixed set: review records and patch notes are sections of the
 # two files under docs/, in English. Only the README is translated.

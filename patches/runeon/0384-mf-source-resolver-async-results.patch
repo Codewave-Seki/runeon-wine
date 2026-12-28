@@ -1,0 +1,682 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] mf, mfplat: Keep resolver results and do not block the I/O queue.
+
+Port of 0189 and 0190 to the CrossOver Preview 20261211 base.
+
+An asynchronous IMFSourceResolver request whose handler failed returned
+E_POINTER from End*() instead of the handler's error, and stayed in the
+resolver's list. The list entry is now matched by the result the caller
+passes and by its origin, not by the created object, and the caller's
+result carries the handler's status (0189).
+
+The scheme handlers run on MFASYNC_CALLBACK_QUEUE_IO, which has four
+threads, and waited there for byte stream handlers that queue work on the
+same queue: four concurrent opens never completed. For
+MF_RESOLUTION_MEDIASOURCE the source is now created with
+BeginCreateObjectFromByteStream(), and the request completes from its
+callback (0190).
+
+Changed from 0190: the base's scheme handler has four kinds, for file,
+http, https and urlmon; the callback is set up in all of them.
+
+The mfplat test of 0189 and 0190 is carried.
+
+Originals: 0189, 0190, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/mf/scheme_handler.c b/dlls/mf/scheme_handler.c
+index 8e0bba7..6e64e38 100644
+--- a/dlls/mf/scheme_handler.c
++++ b/dlls/mf/scheme_handler.c
+@@ -48,6 +48,7 @@ struct scheme_handler
+ {
+     IMFSchemeHandler IMFSchemeHandler_iface;
+     IMFAsyncCallback IMFAsyncCallback_iface;
++    IMFAsyncCallback resolver_callback_iface;
+     LONG refcount;
+     IMFSourceResolver *resolver;
+     struct list results;
+@@ -65,6 +66,11 @@ static struct scheme_handler *impl_from_IMFAsyncCallback(IMFAsyncCallback *iface
+     return CONTAINING_RECORD(iface, struct scheme_handler, IMFAsyncCallback_iface);
+ }
+ 
++static struct scheme_handler *impl_from_resolver_IMFAsyncCallback(IMFAsyncCallback *iface)
++{
++    return CONTAINING_RECORD(iface, struct scheme_handler, resolver_callback_iface);
++}
++
+ static HRESULT WINAPI scheme_handler_QueryInterface(IMFSchemeHandler *iface, REFIID riid, void **obj)
+ {
+     TRACE("%p, %s, %p.\n", iface, debugstr_guid(riid), obj);
+@@ -377,10 +383,37 @@ static HRESULT scheme_handler_get_resolver(struct scheme_handler *handler, IMFSo
+     return S_OK;
+ }
+ 
++static void scheme_handler_complete(struct scheme_handler *handler, IMFAsyncResult *caller, HRESULT hr,
++        MF_OBJECT_TYPE obj_type, IUnknown *object)
++{
++    struct scheme_handler_result *handler_result;
++
++    handler_result = malloc(sizeof(*handler_result));
++    if (handler_result)
++    {
++        handler_result->result = caller;
++        IMFAsyncResult_AddRef(handler_result->result);
++        handler_result->obj_type = obj_type;
++        handler_result->object = object;
++
++        EnterCriticalSection(&handler->cs);
++        list_add_tail(&handler->results, &handler_result->entry);
++        LeaveCriticalSection(&handler->cs);
++    }
++    else
++    {
++        if (object)
++            IUnknown_Release(object);
++        hr = E_OUTOFMEMORY;
++    }
++
++    IMFAsyncResult_SetStatus(caller, hr);
++    MFInvokeCallback(caller);
++}
++
+ static HRESULT WINAPI scheme_handler_callback_Invoke(IMFAsyncCallback *iface, IMFAsyncResult *result)
+ {
+     struct scheme_handler *handler = impl_from_IMFAsyncCallback(iface);
+-    struct scheme_handler_result *handler_result;
+     MF_OBJECT_TYPE obj_type = MF_OBJECT_INVALID;
+     IUnknown *object = NULL, *context_object;
+     struct create_object_context *context;
+@@ -405,11 +438,20 @@ static HRESULT WINAPI scheme_handler_callback_Invoke(IMFAsyncCallback *iface, IM
+         {
+             if (SUCCEEDED(hr = scheme_handler_get_resolver(handler, &resolver)))
+             {
+-                hr = IMFSourceResolver_CreateObjectFromByteStream(resolver, stream, context->url, context->flags,
+-                        context->props, &obj_type, &object);
++                /* Waiting here for the media source would block this work queue thread, while byte stream
++                   handlers complete on the same queue; the resolver callback completes the caller instead.
++                   Its result holds references to the caller result and to this handler. */
++                hr = IMFSourceResolver_BeginCreateObjectFromByteStream(resolver, stream, context->url, context->flags,
++                        context->props, NULL, &handler->resolver_callback_iface, (IUnknown *)caller);
+                 IMFSourceResolver_Release(resolver);
+             }
+             IMFByteStream_Release(stream);
++
++            if (SUCCEEDED(hr))
++            {
++                IUnknown_Release(&context->IUnknown_iface);
++                return S_OK;
++            }
+         }
+         else
+         {
+@@ -418,29 +460,9 @@ static HRESULT WINAPI scheme_handler_callback_Invoke(IMFAsyncCallback *iface, IM
+         }
+     }
+ 
+-    handler_result = malloc(sizeof(*handler_result));
+-    if (handler_result)
+-    {
+-        handler_result->result = caller;
+-        IMFAsyncResult_AddRef(handler_result->result);
+-        handler_result->obj_type = obj_type;
+-        handler_result->object = object;
+-
+-        EnterCriticalSection(&handler->cs);
+-        list_add_tail(&handler->results, &handler_result->entry);
+-        LeaveCriticalSection(&handler->cs);
+-    }
+-    else
+-    {
+-        if (object)
+-            IUnknown_Release(object);
+-        hr = E_OUTOFMEMORY;
+-    }
+-
+     IUnknown_Release(&context->IUnknown_iface);
+ 
+-    IMFAsyncResult_SetStatus(caller, hr);
+-    MFInvokeCallback(caller);
++    scheme_handler_complete(handler, caller, hr, obj_type, object);
+ 
+     return S_OK;
+ }
+@@ -454,6 +476,41 @@ static const IMFAsyncCallbackVtbl scheme_handler_callback_vtbl =
+     scheme_handler_callback_Invoke,
+ };
+ 
++static ULONG WINAPI scheme_handler_resolver_callback_AddRef(IMFAsyncCallback *iface)
++{
++    struct scheme_handler *handler = impl_from_resolver_IMFAsyncCallback(iface);
++    return IMFSchemeHandler_AddRef(&handler->IMFSchemeHandler_iface);
++}
++
++static ULONG WINAPI scheme_handler_resolver_callback_Release(IMFAsyncCallback *iface)
++{
++    struct scheme_handler *handler = impl_from_resolver_IMFAsyncCallback(iface);
++    return IMFSchemeHandler_Release(&handler->IMFSchemeHandler_iface);
++}
++
++static HRESULT WINAPI scheme_handler_resolver_callback_Invoke(IMFAsyncCallback *iface, IMFAsyncResult *result)
++{
++    struct scheme_handler *handler = impl_from_resolver_IMFAsyncCallback(iface);
++    IMFAsyncResult *caller = (IMFAsyncResult *)IMFAsyncResult_GetStateNoAddRef(result);
++    MF_OBJECT_TYPE obj_type = MF_OBJECT_INVALID;
++    IUnknown *object = NULL;
++    HRESULT hr;
++
++    hr = IMFSourceResolver_EndCreateObjectFromByteStream(handler->resolver, result, &obj_type, &object);
++    scheme_handler_complete(handler, caller, hr, obj_type, object);
++
++    return S_OK;
++}
++
++static const IMFAsyncCallbackVtbl scheme_handler_resolver_callback_vtbl =
++{
++    scheme_handler_callback_QueryInterface,
++    scheme_handler_resolver_callback_AddRef,
++    scheme_handler_resolver_callback_Release,
++    scheme_handler_callback_GetParameters,
++    scheme_handler_resolver_callback_Invoke,
++};
++
+ static HRESULT file_stream_create(const WCHAR *url, DWORD flags, IMFByteStream **out)
+ {
+     WCHAR path[MAX_PATH];
+@@ -479,6 +536,7 @@ HRESULT file_scheme_handler_construct(REFIID riid, void **obj)
+ 
+     handler->IMFSchemeHandler_iface.lpVtbl = &scheme_handler_vtbl;
+     handler->IMFAsyncCallback_iface.lpVtbl = &scheme_handler_callback_vtbl;
++    handler->resolver_callback_iface.lpVtbl = &scheme_handler_resolver_callback_vtbl;
+     handler->refcount = 1;
+     list_init(&handler->results);
+     InitializeCriticalSection(&handler->cs);
+@@ -510,6 +568,7 @@ HRESULT http_scheme_handler_construct(REFIID riid, void **obj)
+ 
+     handler->IMFSchemeHandler_iface.lpVtbl = &scheme_handler_vtbl;
+     handler->IMFAsyncCallback_iface.lpVtbl = &scheme_handler_callback_vtbl;
++    handler->resolver_callback_iface.lpVtbl = &scheme_handler_resolver_callback_vtbl;
+     handler->refcount = 1;
+     list_init(&handler->results);
+     InitializeCriticalSection(&handler->cs);
+@@ -541,6 +600,7 @@ HRESULT secure_http_scheme_handler_construct(REFIID riid, void **obj)
+ 
+     handler->IMFSchemeHandler_iface.lpVtbl = &scheme_handler_vtbl;
+     handler->IMFAsyncCallback_iface.lpVtbl = &scheme_handler_callback_vtbl;
++    handler->resolver_callback_iface.lpVtbl = &scheme_handler_resolver_callback_vtbl;
+     handler->refcount = 1;
+     list_init(&handler->results);
+     InitializeCriticalSection(&handler->cs);
+@@ -592,6 +652,7 @@ HRESULT urlmon_scheme_handler_construct(REFIID riid, void **obj)
+ 
+     handler->IMFSchemeHandler_iface.lpVtbl = &scheme_handler_vtbl;
+     handler->IMFAsyncCallback_iface.lpVtbl = &scheme_handler_callback_vtbl;
++    handler->resolver_callback_iface.lpVtbl = &scheme_handler_resolver_callback_vtbl;
+     handler->refcount = 1;
+     list_init(&handler->results);
+     InitializeCriticalSection(&handler->cs);
+diff --git a/dlls/mfplat/main.c b/dlls/mfplat/main.c
+index 53db521..689dedf 100644
+--- a/dlls/mfplat/main.c
++++ b/dlls/mfplat/main.c
+@@ -5846,7 +5846,7 @@ struct resolver_queued_result
+     IUnknown *object;
+     MF_OBJECT_TYPE obj_type;
+     HRESULT hr;
+-    IRtwqAsyncResult *inner_result;
++    IRtwqAsyncResult *result;
+     enum resolved_object_origin origin;
+ };
+ 
+@@ -5895,6 +5895,7 @@ static HRESULT resolver_handler_end_create(struct source_resolver *resolver, enu
+     IRtwqAsyncResult *inner_result = (IRtwqAsyncResult *)IRtwqAsyncResult_GetStateNoAddRef(result);
+     RTWQASYNCRESULT *data = (RTWQASYNCRESULT *)inner_result;
+     struct resolver_queued_result *queued_result;
++    IRtwqAsyncResult *caller_result = NULL;
+     union
+     {
+         IUnknown *handler;
+@@ -5927,8 +5928,26 @@ static HRESULT resolver_handler_end_create(struct source_resolver *resolver, enu
+ 
+     if (data->hEvent)
+     {
+-        queued_result->inner_result = inner_result;
+-        IRtwqAsyncResult_AddRef(queued_result->inner_result);
++        queued_result->result = inner_result;
++        IRtwqAsyncResult_AddRef(queued_result->result);
++    }
++    else
++    {
++        IUnknown *caller_state = IRtwqAsyncResult_GetStateNoAddRef(inner_result);
++        HRESULT hr;
++
++        /* End*() is called with the result passed to the caller's callback. It identifies the request
++           even when the handler failed and no object was created. */
++        if (FAILED(hr = RtwqCreateAsyncResult(queued_result->object, data->pCallback, caller_state, &caller_result)))
++        {
++            if (queued_result->object)
++                IUnknown_Release(queued_result->object);
++            free(queued_result);
++            return hr;
++        }
++        IRtwqAsyncResult_SetStatus(caller_result, queued_result->hr);
++        queued_result->result = caller_result;
++        IRtwqAsyncResult_AddRef(queued_result->result);
+     }
+ 
+     /* Push resolved object type and created object, so we don't have to guess on End*() call. */
+@@ -5940,14 +5959,8 @@ static HRESULT resolver_handler_end_create(struct source_resolver *resolver, enu
+         SetEvent(data->hEvent);
+     else
+     {
+-        IUnknown *caller_state = IRtwqAsyncResult_GetStateNoAddRef(inner_result);
+-        IRtwqAsyncResult *caller_result;
+-
+-        if (SUCCEEDED(RtwqCreateAsyncResult(queued_result->object, data->pCallback, caller_state, &caller_result)))
+-        {
+-            RtwqInvokeCallback(caller_result);
+-            IRtwqAsyncResult_Release(caller_result);
+-        }
++        RtwqInvokeCallback(caller_result);
++        IRtwqAsyncResult_Release(caller_result);
+     }
+ 
+     return S_OK;
+@@ -6482,17 +6495,13 @@ static HRESULT resolver_end_create_object(struct source_resolver *resolver, enum
+         IRtwqAsyncResult *result, MF_OBJECT_TYPE *obj_type, IUnknown **out)
+ {
+     struct resolver_queued_result *queued_result = NULL, *iter;
+-    IUnknown *object;
+     HRESULT hr;
+ 
+-    if (FAILED(hr = IRtwqAsyncResult_GetObject(result, &object)))
+-        return hr;
+-
+     EnterCriticalSection(&resolver->cs);
+ 
+     LIST_FOR_EACH_ENTRY(iter, &resolver->pending, struct resolver_queued_result, entry)
+     {
+-        if (iter->inner_result == result || (iter->object == object && iter->origin == origin))
++        if (iter->result == result && iter->origin == origin)
+         {
+             list_remove(&iter->entry);
+             queued_result = iter;
+@@ -6502,15 +6511,12 @@ static HRESULT resolver_end_create_object(struct source_resolver *resolver, enum
+ 
+     LeaveCriticalSection(&resolver->cs);
+ 
+-    IUnknown_Release(object);
+-
+     if (queued_result)
+     {
+         *out = queued_result->object;
+         *obj_type = queued_result->obj_type;
+         hr = queued_result->hr;
+-        if (queued_result->inner_result)
+-            IRtwqAsyncResult_Release(queued_result->inner_result);
++        IRtwqAsyncResult_Release(queued_result->result);
+         free(queued_result);
+     }
+     else
+@@ -6565,6 +6571,7 @@ static ULONG WINAPI source_resolver_Release(IMFSourceResolver *iface)
+         {
+             if (result->object)
+                 IUnknown_Release(result->object);
++            IRtwqAsyncResult_Release(result->result);
+             list_remove(&result->entry);
+             free(result);
+         }
+diff --git a/dlls/mfplat/tests/mfplat.c b/dlls/mfplat/tests/mfplat.c
+index 8bd89ae..dce9d65 100644
+--- a/dlls/mfplat/tests/mfplat.c
++++ b/dlls/mfplat/tests/mfplat.c
+@@ -6860,6 +6860,342 @@ static void test_local_handlers(void)
+     IMFActivate_Release(local_activate);
+ }
+ 
++static struct
++{
++    IMFByteStreamHandler IMFByteStreamHandler_iface;
++    CRITICAL_SECTION cs;
++    HANDLE request_sem, done_sem;
++    IMFAsyncResult *pending[16];
++    unsigned int pending_count;
++    BOOL from_url;
++} async_handler;
++
++static HRESULT WINAPI async_handler_QueryInterface(IMFByteStreamHandler *iface, REFIID riid, void **obj)
++{
++    if (IsEqualIID(riid, &IID_IMFByteStreamHandler) || IsEqualIID(riid, &IID_IUnknown))
++    {
++        *obj = iface;
++        return S_OK;
++    }
++
++    *obj = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI async_handler_AddRef(IMFByteStreamHandler *iface)
++{
++    return 2;
++}
++
++static ULONG WINAPI async_handler_Release(IMFByteStreamHandler *iface)
++{
++    return 1;
++}
++
++/* Requests stay pending until the test thread completes them. */
++static HRESULT WINAPI async_handler_BeginCreateObject(IMFByteStreamHandler *iface, IMFByteStream *stream,
++        const WCHAR *url, DWORD flags, IPropertyStore *props, IUnknown **cancel_cookie, IMFAsyncCallback *callback,
++        IUnknown *state)
++{
++    IMFAttributes *attributes;
++    IMFAsyncResult *result;
++    HRESULT hr;
++
++    if (cancel_cookie)
++        *cancel_cookie = NULL;
++
++    if (url && wcsstr(url, L"begin_fail"))
++        return HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
++
++    hr = MFCreateAttributes(&attributes, 0);
++    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
++    hr = MFCreateAsyncResult((IUnknown *)attributes, callback, state, &result);
++    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
++    IMFAttributes_Release(attributes);
++
++    EnterCriticalSection(&async_handler.cs);
++    if (async_handler.pending_count < ARRAY_SIZE(async_handler.pending))
++        async_handler.pending[async_handler.pending_count++] = result;
++    else
++    {
++        ok(0, "Too many pending requests.\n");
++        IMFAsyncResult_Release(result);
++    }
++    LeaveCriticalSection(&async_handler.cs);
++
++    ReleaseSemaphore(async_handler.request_sem, 1, NULL);
++
++    return S_OK;
++}
++
++static HRESULT WINAPI async_handler_EndCreateObject(IMFByteStreamHandler *iface, IMFAsyncResult *result,
++        MF_OBJECT_TYPE *obj_type, IUnknown **object)
++{
++    HRESULT hr = IMFAsyncResult_GetStatus(result);
++
++    *obj_type = MF_OBJECT_INVALID;
++    *object = NULL;
++    if (SUCCEEDED(hr) && SUCCEEDED(hr = IMFAsyncResult_GetObject(result, object)))
++        *obj_type = MF_OBJECT_MEDIASOURCE;
++
++    return hr;
++}
++
++static HRESULT WINAPI async_handler_CancelObjectCreation(IMFByteStreamHandler *iface, IUnknown *cancel_cookie)
++{
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI async_handler_GetMaxNumberOfBytesRequiredForResolution(IMFByteStreamHandler *iface,
++        QWORD *bytes)
++{
++    return E_NOTIMPL;
++}
++
++static const IMFByteStreamHandlerVtbl async_handler_vtbl =
++{
++    async_handler_QueryInterface,
++    async_handler_AddRef,
++    async_handler_Release,
++    async_handler_BeginCreateObject,
++    async_handler_EndCreateObject,
++    async_handler_CancelObjectCreation,
++    async_handler_GetMaxNumberOfBytesRequiredForResolution,
++};
++
++static HRESULT WINAPI async_handler_activate_ActivateObject(IMFActivate *iface, REFIID riid, void **obj)
++{
++    return IMFByteStreamHandler_QueryInterface(&async_handler.IMFByteStreamHandler_iface, riid, obj);
++}
++
++/* The callback's param holds the HRESULT its request is expected to end with. */
++static HRESULT WINAPI async_resolve_callback_Invoke(IMFAsyncCallback *iface, IMFAsyncResult *result)
++{
++    IMFSourceResolver *resolver = (IMFSourceResolver *)IMFAsyncResult_GetStateNoAddRef(result);
++    HRESULT expected_hr = impl_from_IMFAsyncCallback(iface)->param;
++    MF_OBJECT_TYPE obj_type;
++    IUnknown *object = NULL;
++    HRESULT hr;
++
++    hr = IMFAsyncResult_GetStatus(result);
++    ok(hr == expected_hr, "Unexpected status %#lx.\n", hr);
++    if (async_handler.from_url)
++        hr = IMFSourceResolver_EndCreateObjectFromURL(resolver, result, &obj_type, &object);
++    else
++        hr = IMFSourceResolver_EndCreateObjectFromByteStream(resolver, result, &obj_type, &object);
++    ok(hr == expected_hr, "Unexpected hr %#lx.\n", hr);
++    if (SUCCEEDED(hr))
++        ok(obj_type == MF_OBJECT_MEDIASOURCE && object, "Unexpected type %d, object %p.\n", obj_type, object);
++    else
++        ok(!object, "Unexpected object %p.\n", object);
++    if (object)
++        IUnknown_Release(object);
++
++    ReleaseSemaphore(async_handler.done_sem, 1, NULL);
++
++    return S_OK;
++}
++
++static const IMFAsyncCallbackVtbl async_resolve_callback_vtbl =
++{
++    testcallback_QueryInterface,
++    testcallback_AddRef,
++    testcallback_Release,
++    testcallback_GetParameters,
++    async_resolve_callback_Invoke,
++};
++
++static unsigned int wait_async_handler_requests(unsigned int count)
++{
++    unsigned int i;
++
++    for (i = 0; i < count; ++i)
++    {
++        if (WaitForSingleObject(async_handler.request_sem, 5000))
++            break;
++    }
++
++    return i;
++}
++
++/* Completes requests from this thread as they arrive, until "count" callbacks ran or nothing happens for
++   five seconds, so that a blocked work queue cannot hang the test. */
++static unsigned int complete_async_handler_requests(unsigned int count, HRESULT hr)
++{
++    HANDLE handles[2] = { async_handler.done_sem, async_handler.request_sem };
++    IMFAsyncResult *pending[ARRAY_SIZE(async_handler.pending)];
++    unsigned int i, pending_count, done = 0;
++    DWORD ret;
++
++    while (done < count)
++    {
++        EnterCriticalSection(&async_handler.cs);
++        pending_count = async_handler.pending_count;
++        memcpy(pending, async_handler.pending, pending_count * sizeof(*pending));
++        async_handler.pending_count = 0;
++        LeaveCriticalSection(&async_handler.cs);
++
++        for (i = 0; i < pending_count; ++i)
++        {
++            IMFAsyncResult_SetStatus(pending[i], hr);
++            MFInvokeCallback(pending[i]);
++            IMFAsyncResult_Release(pending[i]);
++        }
++
++        ret = WaitForMultipleObjects(ARRAY_SIZE(handles), handles, FALSE, 5000);
++        if (ret == WAIT_OBJECT_0)
++            ++done;
++        else if (ret != WAIT_OBJECT_0 + 1)
++            break;
++    }
++
++    return done;
++}
++
++static void test_source_resolver_async(void)
++{
++    const HRESULT fail_hr[] = { HRESULT_FROM_WIN32(ERROR_INVALID_DATA), HRESULT_FROM_WIN32(ERROR_BAD_FORMAT) };
++    static IMFActivateVtbl activate_vtbl;
++    static IMFActivate activate = { &activate_vtbl };
++    struct test_callback *callback, *fail_callbacks[ARRAY_SIZE(fail_hr)];
++    IMFAsyncResult *pending[ARRAY_SIZE(fail_hr)];
++    WCHAR dir[MAX_PATH], path[MAX_PATH], fail_path[MAX_PATH];
++    IMFSourceResolver *resolver;
++    IMFByteStream *stream;
++    unsigned int i, count;
++    HANDLE file;
++    HRESULT hr;
++    BOOL ret;
++
++    if (!pMFRegisterLocalByteStreamHandler)
++    {
++        win_skip("Local handlers are not supported.\n");
++        return;
++    }
++
++    hr = MFStartup(MF_VERSION, MFSTARTUP_FULL);
++    ok(hr == S_OK, "Failed to start up, hr %#lx.\n", hr);
++
++    /* The handler stays registered for the rest of the process. */
++    async_handler.IMFByteStreamHandler_iface.lpVtbl = &async_handler_vtbl;
++    InitializeCriticalSection(&async_handler.cs);
++    async_handler.request_sem = CreateSemaphoreW(NULL, 0, LONG_MAX, NULL);
++    async_handler.done_sem = CreateSemaphoreW(NULL, 0, LONG_MAX, NULL);
++    activate_vtbl = activate_object_vtbl;
++    activate_vtbl.ActivateObject = async_handler_activate_ActivateObject;
++    hr = pMFRegisterLocalByteStreamHandler(L".mftest", NULL, &activate);
++    ok(hr == S_OK, "Failed to register stream handler, hr %#lx.\n", hr);
++
++    callback = create_test_callback(&async_resolve_callback_vtbl);
++    hr = pMFCreateSourceResolver(&resolver);
++    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
++    hr = MFCreateTempFile(MF_ACCESSMODE_READ | MF_ACCESSMODE_WRITE, MF_OPENMODE_FAIL_IF_EXIST, MF_FILEFLAGS_NONE, &stream);
++    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
++
++    /* Concurrent requests failing asynchronously, completed in reverse order, each get their own result
++       from End*(). Begin*() calls the handler on this thread, so pending[i] is request i. */
++    for (i = 0; i < ARRAY_SIZE(fail_hr); ++i)
++    {
++        fail_callbacks[i] = create_test_callback(&async_resolve_callback_vtbl);
++        fail_callbacks[i]->param = fail_hr[i];
++        hr = IMFSourceResolver_BeginCreateObjectFromByteStream(resolver, stream, L"test.mftest", MF_RESOLUTION_MEDIASOURCE,
++                NULL, NULL, &fail_callbacks[i]->IMFAsyncCallback_iface, (IUnknown *)resolver);
++        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
++    }
++    count = wait_async_handler_requests(ARRAY_SIZE(fail_hr));
++    ok(count == ARRAY_SIZE(fail_hr), "Got %u requests.\n", count);
++
++    EnterCriticalSection(&async_handler.cs);
++    count = async_handler.pending_count;
++    memcpy(pending, async_handler.pending, count * sizeof(*pending));
++    async_handler.pending_count = 0;
++    LeaveCriticalSection(&async_handler.cs);
++    for (i = count; i-- > 0;)
++    {
++        IMFAsyncResult_SetStatus(pending[i], fail_hr[i]);
++        MFInvokeCallback(pending[i]);
++        IMFAsyncResult_Release(pending[i]);
++    }
++    for (i = 0; i < count; ++i)
++        ok(!WaitForSingleObject(async_handler.done_sem, 5000), "Callback %u did not run.\n", i);
++    for (i = 0; i < ARRAY_SIZE(fail_hr); ++i)
++        IMFAsyncCallback_Release(&fail_callbacks[i]->IMFAsyncCallback_iface);
++
++    callback->param = S_OK;
++    hr = IMFSourceResolver_BeginCreateObjectFromByteStream(resolver, stream, L"test.mftest", MF_RESOLUTION_MEDIASOURCE,
++            NULL, NULL, &callback->IMFAsyncCallback_iface, (IUnknown *)resolver);
++    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
++    count = complete_async_handler_requests(1, S_OK);
++    ok(count == 1, "Got %u callbacks.\n", count);
++
++    /* The file scheme handler creates the media source without blocking a work queue thread, so more
++       requests than the IO queue has threads all reach the byte stream handler. */
++    GetTempPathW(ARRAY_SIZE(path), path);
++    ret = GetTempFileNameW(path, L"mfp", 0, dir);
++    ok(ret, "Failed to get a temporary name, error %lu.\n", GetLastError());
++    if (!ret)
++        goto done;
++    ret = DeleteFileW(dir) && CreateDirectoryW(dir, NULL);
++    ok(ret, "Failed to create directory, error %lu.\n", GetLastError());
++    if (!ret)
++        goto done;
++    lstrcpyW(path, dir);
++    lstrcatW(path, L"\\mfplat_async.mftest");
++    lstrcpyW(fail_path, dir);
++    lstrcatW(fail_path, L"\\mfplat_begin_fail.mftest");
++    file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
++    ok(file != INVALID_HANDLE_VALUE, "Failed to create file, error %lu.\n", GetLastError());
++    if (file != INVALID_HANDLE_VALUE)
++    {
++        CloseHandle(file);
++        file = CreateFileW(fail_path, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
++        ok(file != INVALID_HANDLE_VALUE, "Failed to create file, error %lu.\n", GetLastError());
++    }
++    if (file == INVALID_HANDLE_VALUE)
++        goto cleanup;
++    CloseHandle(file);
++
++    async_handler.from_url = TRUE;
++    for (i = 0; i < 6; ++i)
++    {
++        hr = IMFSourceResolver_BeginCreateObjectFromURL(resolver, path, MF_RESOLUTION_MEDIASOURCE, NULL, NULL,
++                &callback->IMFAsyncCallback_iface, (IUnknown *)resolver);
++        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
++    }
++    count = wait_async_handler_requests(6);
++    ok(count == 6, "Got %u requests.\n", count);
++    count = complete_async_handler_requests(6, S_OK);
++    ok(count == 6, "Got %u callbacks.\n", count);
++
++    callback->param = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
++    hr = IMFSourceResolver_BeginCreateObjectFromURL(resolver, path, MF_RESOLUTION_MEDIASOURCE, NULL, NULL,
++            &callback->IMFAsyncCallback_iface, (IUnknown *)resolver);
++    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
++    count = complete_async_handler_requests(1, callback->param);
++    ok(count == 1, "Got %u callbacks.\n", count);
++
++    /* The byte stream handler's BeginCreateObject() fails without calling back. */
++    callback->param = HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
++    hr = IMFSourceResolver_BeginCreateObjectFromURL(resolver, fail_path, MF_RESOLUTION_MEDIASOURCE, NULL, NULL,
++            &callback->IMFAsyncCallback_iface, (IUnknown *)resolver);
++    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
++    count = complete_async_handler_requests(1, S_OK);
++    ok(count == 1, "Got %u callbacks.\n", count);
++
++cleanup:
++    DeleteFileW(path);
++    DeleteFileW(fail_path);
++    RemoveDirectoryW(dir);
++
++done:
++    IMFByteStream_Release(stream);
++    IMFSourceResolver_Release(resolver);
++    IMFAsyncCallback_Release(&callback->IMFAsyncCallback_iface);
++
++    hr = MFShutdown();
++    ok(hr == S_OK, "Failed to shut down, hr %#lx.\n", hr);
++}
++
+ static void test_create_property_store(void)
+ {
+     static const PROPERTYKEY test_pkey = {{0x12345678}, 9};
+@@ -15804,6 +16140,7 @@ START_TEST(mfplat)
+     test_MFCreateWaveFormatExFromMFMediaType();
+     test_async_create_file();
+     test_local_handlers();
++    test_source_resolver_async();
+     test_create_property_store();
+     test_dxgi_device_manager();
+     test_MFCreateTransformActivate();

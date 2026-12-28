@@ -1,0 +1,99 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Let MoltenVK feed missing vertex attributes, opt-in (0223 port).
+
+A pipeline may read a vertex attribute that its vertex input state does not
+describe. Vulkan leaves the value undefined, and what a program then draws
+differs between implementations. MoltenVK builds that read
+MVK_MISSING_VERTEX_ATTRIBUTES_FROM_BUFFER from the Unix environment feed
+such an attribute from a bound vertex buffer instead.
+
+With the opt-in policy MoltenVKVertexAttributesFromBuffer, read with 0340's
+runeon_app_policy(), the process sets that variable to 1 before any Windows
+code runs, so before winevulkan can load MoltenVK, and logs one
+RUNEON_MOLTENVK_VERTEX_ATTRIBUTES line. A value the caller set is kept. As
+for 0347, RUNEON_MVK_VA_SET records that the policy set it and every process
+drops it at start, so it does not reach the program's children. MoltenVK
+builds that do not read the variable ignore it.
+
+The string "runeon-moltenvk-vertex-attributes-from-buffer-1" stays in the
+built module, so a launcher can tell this build supports the policy.
+
+Port of 0223-ntdll-moltenvk-vertex-attributes-from-buffer to the CrossOver
+Preview 20261211 base. The function is unchanged and moves next to 0347's,
+so both architectures have it under the same condition: only a program with
+the policy gets the variable.
+
+Original: 0223, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/ntdll/unix/env.c b/dlls/ntdll/unix/env.c
+index 0ff40d8..2ca033c 100644
+--- a/dlls/ntdll/unix/env.c
++++ b/dlls/ntdll/unix/env.c
+@@ -2097,6 +2097,43 @@ void d3dmetal_adapter_policy(void)
+ }
+ 
+ 
++/* MoltenVK vertex attributes from a buffer (MoltenVKVertexAttributesFromBuffer):
++ * a pipeline may read a vertex attribute its vertex input state does not
++ * describe, which Vulkan leaves undefined; MoltenVK builds that read
++ * MVK_MISSING_VERTEX_ATTRIBUTES_FROM_BUFFER then feed it from a bound vertex
++ * buffer instead. MoltenVK reads the variable from the Unix environment, so it
++ * is set here, before winevulkan can load it. A value the caller set is kept.
++ * As for D3DMetalReportNVIDIA, RUNEON_MVK_VA_SET records that the policy set it
++ * and each process drops it first, so the policy of one program does not reach
++ * its children.
++ * ponytail: set whether or not the process uses Vulkan or its MoltenVK reads the
++ * variable; nothing else does. */
++void moltenvk_vertex_attributes_policy(void)
++{
++    static const WCHAR moltenvk_vertex_attributes_from_bufferW[] =
++        {'M','o','l','t','e','n','V','K','V','e','r','t','e','x','A','t','t','r','i','b','u','t','e','s',
++         'F','r','o','m','B','u','f','f','e','r',0};
++    static const char var[] = "MVK_MISSING_VERTEX_ATTRIBUTES_FROM_BUFFER";
++
++    if (getenv( "RUNEON_MVK_VA_SET" ))
++    {
++        unsetenv( var );
++        unsetenv( "RUNEON_MVK_VA_SET" );
++    }
++    if (!runeon_app_policy( moltenvk_vertex_attributes_from_bufferW )) return;
++
++    if (!getenv( var ))
++    {
++        setenv( var, "1", 1 );
++        setenv( "RUNEON_MVK_VA_SET", "1", 1 );
++    }
++    /* the string stays in the built module, so a launcher can tell this build
++     * supports the policy */
++    ERR_(seh)( "RUNEON_MOLTENVK_VERTEX_ATTRIBUTES runeon-moltenvk-vertex-attributes-from-buffer-1 value=%s\n",
++               debugstr_a( getenv( var )) );
++}
++
++
+ /*************************************************************************
+  *		init_startup_info
+  */
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index 6aa22c9..95fffc9 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -2157,6 +2157,7 @@ static void start_main_thread(void)
+     set_load_order_app_name( main_wargv[0] );
+     init_graphics_route( &peb->ProcessParameters->ImagePathName );
+     d3dmetal_adapter_policy();  /* before any module can load D3DMetal, which reads the variables */
++    moltenvk_vertex_attributes_policy();  /* likewise for MoltenVK */
+     init_thread_stack( data->teb, 0, 0, 0 );
+     NtCreateKeyedEvent( &keyed_event, GENERIC_READ | GENERIC_WRITE, NULL, 0 );
+     load_ntdll();
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index 03c6be3..857c1b9 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -240,6 +240,7 @@ extern BOOL simulate_writecopy;
+ extern void init_environment(void);
+ extern void init_startup_info(void);
+ extern void d3dmetal_adapter_policy(void);
++extern void moltenvk_vertex_attributes_policy(void);
+ extern void *create_startup_info( const UNICODE_STRING *nt_image, ULONG process_flags,
+                                   const RTL_USER_PROCESS_PARAMETERS *params,
+                                   const struct pe_image_info *pe_info, DWORD *info_size );

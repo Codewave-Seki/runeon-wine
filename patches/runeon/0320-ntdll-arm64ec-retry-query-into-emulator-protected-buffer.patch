@@ -1,0 +1,53 @@
+From: Avery Felts <averyfelts@aol.com>
+Subject: [PATCH] ntdll: Retry NtQuerySystemInformation on ARM64EC after opening an emulator-trapped buffer.
+
+The emulator write-protects pages it translated code from, and a
+query buffer can share one. The unix side then faults where Windows
+writes, and the query returns STATUS_ACCESS_VIOLATION (the original
+commit reports a copy protection's firmware table query crashing this
+way; that was not reproduced here). Have the
+emulator open the buffer as it does for a file read into it, through
+BTCpu64NotifyReadFile(), and ask again; a query has no side effects
+to repeat.
+
+From MetalSharp-Wine commit e8e508034f118544e9072e65c54174b2eeff6fb3
+(Avery Felts, LGPL-2.1-or-later), code unchanged apart from the
+comment. The emulator side, BTCpu64NotifyReadFile() opening the
+buffer before the read, is in the pinned FEX fork already.
+
+Tested on a native arm64 build with a standalone x86_64 check: code
+on a PAGE_EXECUTE_READWRITE page runs, then SystemBasicInformation is
+queried into the second half of the same page. Without this patch the
+query returns STATUS_ACCESS_VIOLATION; with it the query succeeds.
+NtQueryPerformanceCounter() and NtQuerySystemTime() into such a page
+still return STATUS_ACCESS_VIOLATION, which this patch does not
+cover. ARM64EC only
+(signal_arm64ec.c); no structure, export, unix-call or wineserver
+protocol change, and no process is matched.
+
+---
+--- a/dlls/ntdll/signal_arm64ec.c
++++ b/dlls/ntdll/signal_arm64ec.c
+@@ -829,6 +829,22 @@
+ NTSTATUS SYSCALL_API NtQuerySystemInformation( SYSTEM_INFORMATION_CLASS class, void *info, ULONG size, ULONG *ret_size )
+ {
+     NTSTATUS status = syscall_NtQuerySystemInformation( class, info, size, ret_size );
++
++    /* The emulator write-protects pages it translated code from, and the buffer can share one.
++     * The unix side then faults where Windows writes, so have the emulator open the buffer as it
++     * does for a file read into it, and ask again: a query has no side effects to repeat. */
++    if (status == STATUS_ACCESS_VIOLATION && info && size && pBTCpu64NotifyReadFile &&
++        enter_syscall_callback())
++    {
++        pBTCpu64NotifyReadFile( NULL, info, size, FALSE, 0 );
++        leave_syscall_callback();
++        status = syscall_NtQuerySystemInformation( class, info, size, ret_size );
++        if (enter_syscall_callback())
++        {
++            pBTCpu64NotifyReadFile( NULL, info, size, TRUE, status );
++            leave_syscall_callback();
++        }
++    }
+ 
+     if (!status && class == SystemCpuInformation && pUpdateProcessorInformation) pUpdateProcessorInformation( info );
+     return status;

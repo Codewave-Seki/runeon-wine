@@ -1,0 +1,126 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Let MoltenVK show 203 nits as SDR white for HDR10, opt-in.
+
+macOS shows 100 nits of an HDR10 layer without HDR metadata as SDR white.
+A program that draws its white brighter and sends no metadata is then
+overexposed: Detroit: Become Human draws it at 300 nits. MoltenVK builds
+that read MVK_HDR10_WHITE_LEVEL from the Unix environment show that
+luminance as SDR white instead, and change nothing without it.
+
+With the opt-in policy MoltenVKHDR10ReferenceWhite, read with 0340's
+runeon_app_policy(), the process sets that variable to 203, the reference
+white of ITU-R BT.2408, before any Windows code runs, and logs one
+RUNEON_MOLTENVK_HDR10_REFERENCE_WHITE line. The policy only turns it on;
+it carries no number. A value the caller set is kept. RUNEON_MVK_HDR10_SET
+records that the policy set it and every process drops it at start, so it
+does not reach the program's children. MoltenVK builds that do not read
+the variable ignore it.
+
+The same steps served 0348's variable, so they move into a helper that both
+use; what 0348 does is unchanged.
+
+The string "runeon-moltenvk-hdr10-reference-white-1" stays in the built
+module, so a launcher can tell this build supports the policy.
+
+diff --git a/dlls/ntdll/unix/env.c b/dlls/ntdll/unix/env.c
+index 2c6d51d..9fb357c 100644
+--- a/dlls/ntdll/unix/env.c
++++ b/dlls/ntdll/unix/env.c
+@@ -2097,6 +2097,27 @@ void d3dmetal_adapter_policy(void)
+ }
+ 
+ 
++/* Set a variable that MoltenVK reads if the program has the opt-in policy. A
++ * value the caller set is kept. "owner" records that the policy set it, and each
++ * process drops it first, so it does not reach the program's children. */
++static BOOL moltenvk_env_policy( const WCHAR *policy, const char *var, const char *value, const char *owner )
++{
++    if (getenv( owner ))
++    {
++        unsetenv( var );
++        unsetenv( owner );
++    }
++    if (!runeon_app_policy( policy )) return FALSE;
++
++    if (!getenv( var ))
++    {
++        setenv( var, value, 1 );
++        setenv( owner, "1", 1 );
++    }
++    return TRUE;
++}
++
++
+ /* MoltenVK vertex attributes from a buffer (MoltenVKVertexAttributesFromBuffer):
+  * a pipeline may read a vertex attribute its vertex input state does not
+  * describe, which Vulkan leaves undefined; MoltenVK builds that read
+@@ -2115,18 +2136,7 @@ void moltenvk_vertex_attributes_policy(void)
+          'F','r','o','m','B','u','f','f','e','r',0};
+     static const char var[] = "MVK_MISSING_VERTEX_ATTRIBUTES_FROM_BUFFER";
+ 
+-    if (getenv( "RUNEON_MVK_VA_SET" ))
+-    {
+-        unsetenv( var );
+-        unsetenv( "RUNEON_MVK_VA_SET" );
+-    }
+-    if (!runeon_app_policy( moltenvk_vertex_attributes_from_bufferW )) return;
+-
+-    if (!getenv( var ))
+-    {
+-        setenv( var, "1", 1 );
+-        setenv( "RUNEON_MVK_VA_SET", "1", 1 );
+-    }
++    if (!moltenvk_env_policy( moltenvk_vertex_attributes_from_bufferW, var, "1", "RUNEON_MVK_VA_SET" )) return;
+     /* the string stays in the built module, so a launcher can tell this build
+      * supports the policy */
+     ERR_(seh)( "RUNEON_MOLTENVK_VERTEX_ATTRIBUTES runeon-moltenvk-vertex-attributes-from-buffer-1 value=%s\n",
+@@ -2134,6 +2144,25 @@ void moltenvk_vertex_attributes_policy(void)
+ }
+ 
+ 
++/* MoltenVK HDR10 reference white (MoltenVKHDR10ReferenceWhite): macOS shows 100
++ * nits of an HDR10 layer without HDR metadata as SDR white, so a program that
++ * draws its white brighter and sends no metadata is overexposed. MoltenVK builds
++ * that read MVK_HDR10_WHITE_LEVEL then show 203 nits, the reference white of
++ * ITU-R BT.2408, as SDR white instead. */
++void moltenvk_hdr10_reference_white_policy(void)
++{
++    static const WCHAR moltenvk_hdr10_reference_whiteW[] =
++        {'M','o','l','t','e','n','V','K','H','D','R','1','0',
++         'R','e','f','e','r','e','n','c','e','W','h','i','t','e',0};
++    static const char var[] = "MVK_HDR10_WHITE_LEVEL";
++
++    if (!moltenvk_env_policy( moltenvk_hdr10_reference_whiteW, var, "203", "RUNEON_MVK_HDR10_SET" )) return;
++    /* the string stays in the built module, as above */
++    ERR_(seh)( "RUNEON_MOLTENVK_HDR10_REFERENCE_WHITE runeon-moltenvk-hdr10-reference-white-1 value=%s\n",
++               debugstr_a( getenv( var )) );
++}
++
++
+ /*************************************************************************
+  *		init_startup_info
+  */
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index 3dcfaa1..7133a68 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -2165,6 +2165,7 @@ static void start_main_thread(void)
+     init_graphics_route( &peb->ProcessParameters->ImagePathName );
+     d3dmetal_adapter_policy();  /* before any module can load D3DMetal, which reads the variables */
+     moltenvk_vertex_attributes_policy();  /* likewise for MoltenVK */
++    moltenvk_hdr10_reference_white_policy();
+ #ifdef __APPLE__
+     dual_stack_ipv4_options_policy();
+ #endif
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index 6a56365..57d3bbd 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -251,6 +251,7 @@ extern void init_environment(void);
+ extern void init_startup_info(void);
+ extern void d3dmetal_adapter_policy(void);
+ extern void moltenvk_vertex_attributes_policy(void);
++extern void moltenvk_hdr10_reference_white_policy(void);
+ extern void dual_stack_ipv4_options_policy(void);
+ extern void *create_startup_info( const UNICODE_STRING *nt_image, ULONG process_flags,
+                                   const RTL_USER_PROCESS_PARAMETERS *params,

@@ -1,0 +1,82 @@
+From: Tx <243226414+TxCsOffc@users.noreply.github.com>
+Subject: [PATCH] ntdll: Let an ARM64EC thread suspended in macOS code go on there.
+
+A PE module can call macOS code directly: the ARM64EC code of Apple's
+D3DMetal calls Metal this way. Such a thread is in no system call of
+Wine, and the map of ARM64EC code, which only knows PE code, does not
+list its address. When another thread suspended it, usr1_handler() took
+the address for x64 code on resume and sent the thread to the emulator.
+FEX then ran macOS code as x64 code and the thread or program crashed;
+Apple's CrossArchitecture recognizes such an address and went on there.
+
+Leave the signal handler with the registers untouched when the address
+is not in memory of the process (its page has no protection byte) and is
+still the same after the suspend. What another thread reads from the
+context does not change. Registers written back without a new Rip are
+ignored there: an x64 context has no room for some of them. A new Rip is
+used as before.
+
+The protection byte is read without virtual_mutex. The suspended thread
+can hold a lock of macOS, such as malloc()'s, that the owner of the
+mutex waits for; taking the mutex in the handler would stop both.
+
+From gauthierpiarrette/highball-engine commit 5556a3db93 (patches-arm64
+0069, TxCsOffc, LGPL-2.1-or-later). Changed: the signal context is kept
+instead of merging the lost registers back into the new one, and memory
+of the process is told apart by its protection byte instead of by the
+emulator's InSimulation flag. CrossArchitecture passes on signals of
+translated code with the flag clear and the x64 address as the program
+counter, so by the flag that thread would count as one in macOS code.
+
+The x86_64 build compiles none of this code.
+
+--- a/dlls/ntdll/unix/signal_arm64.c
++++ b/dlls/ntdll/unix/signal_arm64.c
+@@ -1600,8 +1600,14 @@
+         save_context( &context, sigcontext );
+         context.ContextFlags |= CONTEXT_EXCEPTION_REPORTING;
+         wait_suspend( &context );
+-        restore_context( data, &context, sigcontext );
+-        return;
++        /* Host code called directly by a PE module looks like x64 code to is_emulated_code(). Unless the thread was
++         * moved elsewhere, go on there with all registers as they were instead of entering the emulator. */
++        if (!is_emulated_code( context.Pc ) || context.Pc != PC_sig(sigcontext) ||
++            virtual_is_tracked_page( context.Pc ))
++        {
++            restore_context( data, &context, sigcontext );
++            return;
++        }
+     }
+     leave_handler( data, sigcontext );
+ }
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -368,6 +368,7 @@
+ extern void *get_builtin_so_handle( void *module );
+ extern NTSTATUS set_builtin_unixlib_name( void *module, const char *name );
+ extern BOOL is_emulated_code( ULONG_PTR ptr );
++extern BOOL virtual_is_tracked_page( ULONG_PTR ptr );
+ 
+ extern NTSTATUS get_thread_ldt_entry( HANDLE handle, THREAD_DESCRIPTOR_INFORMATION *info, ULONG len );
+ extern void *get_native_context( CONTEXT *context );
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -2936,6 +2936,18 @@
+     ULONG_PTR page = ptr / page_size;
+     if (!is_arm64ec() || ptr >= (ULONG_PTR)user_space_limit) return FALSE;
+     return !((map[page / 64] >> (page & 63)) & 1);
++}
++
++
++/***********************************************************************
++ *           virtual_is_tracked_page
++ *
++ * Safe in a signal handler. Takes no virtual_mutex: its owner may be waiting for a host lock, malloc()'s for
++ * example, that the interrupted thread holds.
++ */
++BOOL virtual_is_tracked_page( ULONG_PTR ptr )
++{
++    return get_page_vprot( (void *)ptr ) != 0;
+ }
+ 
+ 

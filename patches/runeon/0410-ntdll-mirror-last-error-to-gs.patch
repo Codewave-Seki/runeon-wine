@@ -1,0 +1,128 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Mirror the last error into the %gs slot on macOS x86_64.
+
+Port of 0184 to the CrossOver Preview 20261211 base.
+
+On Windows x64 %gs points to the TEB, and code may read the last error
+from gs:[0x68], as Mono's JIT does after a P/Invoke declared with
+SetLastError=true. On macOS %gs points to the thread data of the host, and
+that slot holds the buffer of the C library's gmtime(), so such code read
+a stale pointer or zero.
+
+Store the last error into the slot too wherever Wine sets it: in ntdll,
+on its Unix side, and in the inline SetLastError() of Wine's PE modules.
+PE code finds the slot through TEB.Instrumentation[0], which only the
+macOS build sets. gmtime() is replaced by gmtime_r(), as localtime()
+already is, and a thread clears the slot before it ends, so the C library
+never frees an error code.
+
+Changed from 0184: left out of ARM64EC code, which defines __x86_64__ as
+well. Only x86_64 code changes.
+
+Original: 0184, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/ntdll/error.c b/dlls/ntdll/error.c
+index 1dd4845..78a5060 100644
+--- a/dlls/ntdll/error.c
++++ b/dlls/ntdll/error.c
+@@ -120,7 +120,16 @@ DWORD WINAPI RtlGetLastWin32Error(void)
+  */
+ void WINAPI RtlSetLastWin32Error( DWORD err )
+ {
+-    NtCurrentTeb()->LastErrorValue = err;
++    TEB *teb = NtCurrentTeb();
++
++    teb->LastErrorValue = err;
++#if defined(__x86_64__) && !defined(__arm64ec__)
++    /* On macOS %gs points to the host thread data recorded in Instrumentation[0],
++     * not to the TEB. Code that reads gs:[0x68] inline, as on Windows, finds the
++     * error there; store it zero-extended over the whole host slot. */
++    if (teb->Instrumentation[0])
++        *(ULONG_PTR *)&((TEB *)teb->Instrumentation[0])->LastErrorValue = err;
++#endif
+ }
+ 
+ /***********************************************************************
+@@ -136,5 +145,5 @@ void WINAPI RtlSetLastWin32Error( DWORD err )
+  */
+ void WINAPI RtlSetLastWin32ErrorAndNtStatusFromNtStatus( NTSTATUS status )
+ {
+-    NtCurrentTeb()->LastErrorValue = RtlNtStatusToDosError( status );
++    RtlSetLastWin32Error( RtlNtStatusToDosError( status ) );
+ }
+diff --git a/dlls/ntdll/unix/env.c b/dlls/ntdll/unix/env.c
+index 2ca033c..2c6d51d 100644
+--- a/dlls/ntdll/unix/env.c
++++ b/dlls/ntdll/unix/env.c
+@@ -2601,6 +2601,12 @@ void WINAPI RtlSetLastWin32Error( DWORD err )
+         if (wow_teb) wow_teb->LastErrorValue = err;
+ #endif
+         teb->LastErrorValue = err;
++#if defined(__APPLE__) && defined(__x86_64__)
++        /* Mirror it into the host slot %gs points to, see ntdll RtlSetLastWin32Error(). */
++        __asm__ volatile (".byte 0x65\n\tmovq %q0,%c1"
++                          :
++                          : "r" ((ULONG_PTR)err), "n" (FIELD_OFFSET(TEB, LastErrorValue)));
++#endif
+     }
+ }
+ 
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index b2301b2..3dcfaa1 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -2103,6 +2103,13 @@ struct tm *my_localtime(const time_t *timep)
+     return localtime_r(timep, &localtime_tls);
+ }
+ 
++/* gmtime() keeps its buffer in the %gs field the last error is mirrored into. */
++static __thread struct tm gmtime_tls;
++static struct tm *my_gmtime(const time_t *timep)
++{
++    return gmtime_r(timep, &gmtime_tls);
++}
++
+ static void hook(void *to_hook, const void *replace)
+ {
+     size_t offset;
+@@ -2174,6 +2181,7 @@ static void start_main_thread(void)
+     /* This is necessary because we poke PEB into pthread TLS at offset 0x60. It is normally in use by
+      * localtime(), which is called a lot by system libraries. Make localtime() go away. */
+     hook(localtime, my_localtime);
++    hook(gmtime, my_gmtime);
+ #endif
+ 
+     /* CW Hack 24067 */
+diff --git a/dlls/ntdll/unix/thread.c b/dlls/ntdll/unix/thread.c
+index f152dd8..eef957f 100644
+--- a/dlls/ntdll/unix/thread.c
++++ b/dlls/ntdll/unix/thread.c
+@@ -1153,6 +1153,10 @@ static DECLSPEC_NORETURN void pthread_exit_wrapper( int status )
+     __asm__ volatile (".byte 0x65\n\tmovq %q0,%c1"
+                       :
+                       : "r" (NULL), "n" (FIELD_OFFSET(TEB, Peb)));
++    /* Likewise for the last error mirrored into the gmtime() field. */
++    __asm__ volatile (".byte 0x65\n\tmovq %q0,%c1"
++                      :
++                      : "r" (NULL), "n" (FIELD_OFFSET(TEB, LastErrorValue)));
+ #endif
+ 
+     pthread_exit( UIntToPtr(status) );
+diff --git a/include/winbase.h b/include/winbase.h
+index 749e5aa..0ce74ed 100644
+--- a/include/winbase.h
++++ b/include/winbase.h
+@@ -2716,6 +2716,13 @@ static FORCEINLINE HANDLE WINAPI GetProcessHeap(void)
+ static FORCEINLINE void WINAPI SetLastError( DWORD err )
+ {
+     *(DWORD *)((void **)NtCurrentTeb() + 13) = err;
++#if defined(__x86_64__) && !defined(__arm64ec__)
++    {
++        /* TEB.Instrumentation[0]: the macOS %gs base, see RtlSetLastWin32Error(). */
++        void **gs_base = ((void ***)NtCurrentTeb())[0x16b8 / sizeof(void *)];
++        if (gs_base) gs_base[13] = (void *)(ULONG_PTR)err;
++    }
++#endif
+ }
+ 
+ #else  /* __WINESRC__ */

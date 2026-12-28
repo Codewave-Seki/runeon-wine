@@ -1,0 +1,88 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] Windows/macOS: End the process when hardware TSO fails for a thread.
+
+The fork switches every thread that runs x86 code to the memory order of
+x86 with macOS's thread_set_x86_64_compat() (MetalSharp-Wine commit
+26fe32820d767165fd21fa54d5910e0da3f92679, José Luis Huertas). It tries
+twice while a process starts, before any code is translated, and emulates
+the order in software if both fail, or with FEX_DISABLE_HW_TSO=1.
+
+A process that started with hardware TSO has code without software
+ordering, so a later thread that cannot enable it must not run. The fork
+uses ERROR_AND_DIE_FMT() there, which raises an illegal instruction
+exception. With one call made to fail, an i386 process went on without the
+thread, and an x64 one with a vectored exception handler hung. End the
+process with NtTerminateProcess() instead.
+
+Report a failed call on stderr with its result, since FEX's log is off by
+default. Read FEX_DISABLE_HW_TSO once per process.
+
+FEX is MIT licensed (SPDX headers of the files kept); this change is
+provided under the same licence.
+
+---
+--- a/Source/Windows/ARM64EC/Module.cpp
++++ b/Source/Windows/ARM64EC/Module.cpp
+@@ -1530,7 +1530,10 @@ NTSTATUS ThreadInit() {
+     CPUFeatures->EnableAPFLGForCurrentThread();
+   }
+   if (CTX && CTX->IsHardwareTSOSupported() && !FEX::Windows::UnixLib::TryEnableHardwareTSO()) {
+-    ERROR_AND_DIE_FMT("FEX: Failed to enable hardware TSO on guest thread");
++    // The process has code without software ordering, which this thread must not run. Not ERROR_AND_DIE_FMT:
++    // an exception this early does not end the process reliably.
++    LogMan::Msg::EFmt("FEX: Failed to enable hardware TSO on guest thread");
++    NtTerminateProcess(NtCurrentProcess(), STATUS_NOT_SUPPORTED);
+   }
+ 
+   const auto CPUArea = GetCPUArea();
+--- a/Source/Windows/UnixLib/FEXUnixLib.cpp
++++ b/Source/Windows/UnixLib/FEXUnixLib.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ #include <cstdint>
++#include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
+ #include <type_traits>
+@@ -78,16 +79,20 @@ constexpr NTSTATUS STATUS_INTERNAL_ERROR = 0xC00000E5;
+ static NTSTATUS FEXUnixLib_SetHardwareTSOControlHandler(void* _Args) {
+   auto Args = reinterpret_cast<const FEXUnixLib_SetHardwareTSOControlArgs*>(_Args);
+ #if defined(__APPLE__) && defined(__aarch64__)
+-  const char* DisableHwTso = getenv("FEX_DISABLE_HW_TSO");
+-  if (DisableHwTso && *DisableHwTso == '1') {
+-    return STATUS_NOT_SUPPORTED;
+-  }
+-  using SetCompatFn = int (*)(uint32_t);
+-  static auto SetCompat = reinterpret_cast<SetCompatFn>(dlsym(RTLD_DEFAULT, "thread_set_x86_64_compat"));
++  // Every thread that runs x86 code comes here: the switch and the address are settled once for the process.
++  static const auto SetCompat = [] {
++    const char* Disable = getenv("FEX_DISABLE_HW_TSO");
++    return reinterpret_cast<int (*)(uint32_t)>(Disable && *Disable == '1' ? nullptr : dlsym(RTLD_DEFAULT, "thread_set_x86_64_compat"));
++  }();
+   if (!SetCompat) {
+     return STATUS_NOT_SUPPORTED;
+   }
+-  return SetCompat(Args->Enable ? 1U : 0U) == 0 ? STATUS_SUCCESS : STATUS_NOT_SUPPORTED;
++  const int Result = SetCompat(Args->Enable ? 1U : 0U);
++  if (Result) {
++    // FEX's own log is off by default.
++    dprintf(STDERR_FILENO, "FEX: thread_set_x86_64_compat failed: %d\n", Result);
++  }
++  return Result ? STATUS_NOT_SUPPORTED : STATUS_SUCCESS;
+ #else
+   if (Args->Enable) {
+     int ret = prctl(PR_GET_MEM_MODEL, 0, 0, 0, 0);
+--- a/Source/Windows/WOW64/Module.cpp
++++ b/Source/Windows/WOW64/Module.cpp
+@@ -745,7 +745,10 @@ void BTCpuThreadInit() {
+     CPUFeatures->EnableAPFLGForCurrentThread();
+   }
+   if (CTX && CTX->IsHardwareTSOSupported() && !FEX::Windows::UnixLib::TryEnableHardwareTSO()) {
+-    ERROR_AND_DIE_FMT("FEX: Failed to enable hardware TSO on guest thread");
++    // The process has code without software ordering, which this thread must not run. Not ERROR_AND_DIE_FMT:
++    // an exception this early does not end the process reliably.
++    LogMan::Msg::EFmt("FEX: Failed to enable hardware TSO on guest thread");
++    NtTerminateProcess(NtCurrentProcess(), STATUS_NOT_SUPPORTED);
+   }
+ 
+   // Stands in for the CPU area until there is one, so that this thread is not suspended while it holds a lock.

@@ -1,0 +1,577 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Make Rosetta's CPU look like a real one, opt-in.
+
+Port of 0119, 0157, 0158 and 0159 to the CrossOver Preview 20261211 base.
+
+Rosetta has no x86 debug registers, reports an access to a non-canonical
+address at that address, and answers CPUID leaf 7 without CLFLUSHOPT,
+CLWB and RDPID. Copy protection that checks the CPU this way faults
+without end.
+
+With HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon, DWORD
+RosettaCpuFidelity = 1:
+
+- Execution breakpoints a thread sets on itself are kept, read back and
+  emulated by single-stepping the thread (0157). The trap flag this needs
+  is hidden from the program.
+- An access to a non-canonical address is reported as an access violation
+  reading address -1, as Windows reports a general protection fault
+  (0158).
+- CPUID leaf 7 reports the three instructions, in this process's copy of
+  Rosetta's table. The change is checked and taken back when the answer is
+  not the expected one. CLWB and RDPID are emulated. One line with the
+  marker RUNEON_ROSETTA_CPUID7 is logged (0159).
+
+Without the value nothing changes, except that with
+RUNEON_ROSETTA_DEBUG_REGISTER_REPORT_V1=1 the first hardware breakpoint
+that is accepted but can't work is logged with the marker
+RUNEON_ROSETTA_DEBUG_REGISTERS_UNSUPPORTED (0119).
+
+Not emulated: breakpoints on other threads or through another handle, the
+WoW64 path, and data and I/O breakpoints. The table is an undocumented
+layout of Rosetta; when it is not found exactly once, nothing is changed.
+
+Originals: 0119, 0157, 0158, 0159, Runeon contributors,
+LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
+index e8aba4f..4c81aa1 100644
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -89,6 +89,10 @@ WINE_DECLARE_DEBUG_CHANNEL(seh);
+ #include <sys/sysctl.h>
+ static BOOL is_rosetta2;
+ 
++#include <mach/mach_vm.h>
++/* CPUID leaf 7 bits added to Rosetta's answer in this process (Rosetta CPU fidelity) */
++static unsigned int rosetta_cpuid7_ebx, rosetta_cpuid7_ecx;
++
+ /* CW Hack 23427 */
+ static BOOL sequoia_or_later = FALSE;
+ #endif
+@@ -965,6 +969,70 @@ void *get_wow_context( CONTEXT *context )
+ }
+ 
+ 
++#ifdef __APPLE__
++/* Opt-in only: the RosettaCpuFidelity policy, see runeon_app_policy(). Rosetta's
++ * x86 differs from a real CPU in ways a program can observe: it has no debug
++ * registers, for one. Copy protection that checks the CPU this way faults
++ * endlessly. */
++static BOOL rosetta_cpu_fidelity;
++
++/* Rosetta has no x86 debug registers, so a hardware breakpoint a program sets
++ * never fires; setting them is faked as a success below. A program that relies
++ * on them fails later with nothing in default logs to say why. With
++ * RUNEON_ROSETTA_DEBUG_REGISTER_REPORT_V1=1, report the first faked set in a
++ * process at ERR level with fixed text. Nothing else changes. */
++static void report_unsupported_debug_registers(void)
++{
++    static LONG reported;
++    const char *value = getenv( "RUNEON_ROSETTA_DEBUG_REGISTER_REPORT_V1" );
++
++    if (rosetta_cpu_fidelity) return;  /* breakpoints are emulated, see below */
++    if (!value || strcmp( value, "1" )) return;
++    if (InterlockedExchange( &reported, 1 )) return;
++    ERR_(seh)( "RUNEON_ROSETTA_DEBUG_REGISTERS_UNSUPPORTED: hardware breakpoints cannot be set\n" );
++}
++
++/* With Rosetta CPU fidelity, execution breakpoints a thread sets on itself are
++ * emulated by single-stepping it and comparing each next instruction with
++ * DR0-DR3. Index of an enabled execution breakpoint (R/W 00) at rip, or -1. */
++static int rosetta_exec_bp_hit( struct amd64_thread_data *data, ULONG_PTR rip )
++{
++    DWORD_PTR dr7 = data->dr7, addr[4] = { data->dr0, data->dr1, data->dr2, data->dr3 };
++    int i;
++
++    for (i = 0; i < 4; i++)
++    {
++        if (!(dr7 & (3 << (i * 2))) || ((dr7 >> (16 + i * 4)) & 3)) continue;
++        if (addr[i] == rip) return i;
++    }
++    return -1;
++}
++
++static BOOL rosetta_exec_bp_any( struct amd64_thread_data *data )
++{
++    DWORD_PTR dr7 = data->dr7;
++    int i;
++
++    for (i = 0; i < 4; i++)
++        if ((dr7 & (3 << (i * 2))) && !((dr7 >> (16 + i * 4)) & 3)) return TRUE;
++    return FALSE;
++}
++
++/* The trap flag that does the stepping is ours, not the program's: if the
++ * instruction just stepped was a pushf, clear TF in the value it pushed. */
++static void rosetta_exec_bp_hide_pushf( ULONG_PTR rip, ULONG_PTR rsp )
++{
++    BYTE code[5], flags;
++    unsigned int len = virtual_uninterrupted_read_memory( (void *)rip, code, sizeof(code) ), i;
++
++    for (i = 0; i < len && (code[i] == 0x66 || (code[i] & 0xf0) == 0x40); i++) ;
++    if (i == len || code[i] != 0x9c) return;
++    if (virtual_uninterrupted_read_memory( (void *)(rsp + 1), &flags, 1 ) != 1) return;
++    flags &= ~1;  /* TF is bit 8 of the pushed flags */
++    virtual_uninterrupted_write_memory( (void *)(rsp + 1), &flags, 1 );
++}
++#endif
++
+ /***********************************************************************
+  *              NtSetContextThread  (NTDLL.@)
+  *              ZwSetContextThread  (NTDLL.@)
+@@ -1012,6 +1080,9 @@ NTSTATUS WINAPI NtSetContextThread( HANDLE handle, const CONTEXT *context )
+             /* CW HACK 22131 */
+             WARN_(seh)( "Setting debug registers is not supported under Rosetta, faking success\n" );
+             ret = STATUS_SUCCESS;
++            report_unsupported_debug_registers();
++            /* with Rosetta CPU fidelity, the calling thread's breakpoints are emulated below */
++            if (rosetta_cpu_fidelity && handle == GetCurrentThread()) self = TRUE;
+         }
+ #endif
+         if (ret || !self) return ret;
+@@ -1068,6 +1139,31 @@ NTSTATUS WINAPI NtSetContextThread( HANDLE handle, const CONTEXT *context )
+         if (xs->CompactionMask) frame->xstate.Mask |= mask & ~xs->CompactionMask;
+     }
+ 
++#ifdef __APPLE__
++    if (rosetta_cpu_fidelity && handle == GetCurrentThread())
++    {
++        BOOL was_armed = data->rosetta_bp_armed;
++
++        /* the resume flag skips a breakpoint on the first instruction once, as on x86 */
++        data->rosetta_bp_rf_rip = ((flags & CONTEXT_CONTROL) && (context->EFlags & 0x10000)) ? context->Rip : 0;
++        /* the trap flag is hidden from the contexts the program sees, so one set here is the program's */
++        data->rosetta_bp_app_tf = (flags & CONTEXT_CONTROL) && (context->EFlags & 0x100);
++        frame->eflags &= ~0x10000;
++        data->rosetta_bp_armed = rosetta_exec_bp_any( amd64_data );
++        data->rosetta_bp_prev_rip = frame->rip;
++        if (data->rosetta_bp_armed)
++        {
++            frame->eflags |= 0x100;
++            frame->restore_flags |= CONTEXT_CONTROL;
++        }
++        else if (was_armed && !(flags & CONTEXT_CONTROL))
++        {
++            /* the trap flag the syscall saved is ours */
++            frame->eflags &= ~0x100;
++            frame->restore_flags |= CONTEXT_CONTROL;
++        }
++    }
++#endif
+     frame->restore_flags |= flags & ~CONTEXT_INTEGER;
+     return STATUS_SUCCESS;
+ }
+@@ -1087,6 +1183,20 @@ NTSTATUS WINAPI NtGetContextThread( HANDLE handle, CONTEXT *context )
+ 
+     if (self && !frame) return STATUS_ACCESS_DENIED;
+ 
++#ifdef __APPLE__
++    /* with Rosetta CPU fidelity, the calling thread's debug registers are kept here */
++    if (rosetta_cpu_fidelity && self && (needed_flags & CONTEXT_DEBUG_REGISTERS))
++    {
++        context->Dr0 = amd64_data->dr0;
++        context->Dr1 = amd64_data->dr1;
++        context->Dr2 = amd64_data->dr2;
++        context->Dr3 = amd64_data->dr3;
++        context->Dr6 = amd64_data->dr6;
++        context->Dr7 = amd64_data->dr7;
++        context->ContextFlags |= CONTEXT_DEBUG_REGISTERS;
++        needed_flags &= ~CONTEXT_DEBUG_REGISTERS;
++    }
++#endif
+     /* debug registers require a server call */
+     if (needed_flags & CONTEXT_DEBUG_REGISTERS) self = FALSE;
+ 
+@@ -1120,6 +1230,9 @@ NTSTATUS WINAPI NtGetContextThread( HANDLE handle, CONTEXT *context )
+         context->Rsp    = frame->rsp;
+         context->Rip    = frame->rip;
+         context->EFlags = frame->eflags;
++#ifdef __APPLE__
++        if (data->rosetta_bp_armed) context->EFlags &= ~0x100;  /* ours, not the program's */
++#endif
+         context->SegCs  = cs64_sel;
+         context->SegSs  = ds64_sel;
+         context->ContextFlags |= CONTEXT_CONTROL;
+@@ -1249,6 +1362,7 @@ NTSTATUS set_thread_wow64_context( HANDLE handle, const void *ctx, ULONG size )
+             /* CW HACK 22131 */
+             WARN_(seh)( "Setting debug registers is not supported under Rosetta, faking success\n" );
+             ret = STATUS_SUCCESS;
++            report_unsupported_debug_registers();
+         }
+ #endif
+         if (ret || !self) return ret;
+@@ -1458,6 +1572,9 @@ static void setup_raise_exception( struct thread_data *data, ucontext_t *sigcont
+     XSAVE_AREA_HEADER *src_xs;
+     void *callback;
+ 
++#ifdef __APPLE__
++    if (data->rosetta_bp_armed) context->EFlags &= ~0x100;  /* ours, not the program's */
++#endif
+     status = send_debug_event( data, rec, context, TRUE );
+     if (status == DBG_CONTINUE || status == DBG_EXCEPTION_HANDLED)
+     {
+@@ -1779,6 +1896,88 @@ NTSTATUS WINAPI NtCallbackReturn( void *ret_ptr, ULONG ret_len, NTSTATUS status
+ }
+ 
+ #ifdef __APPLE__
++/***********************************************************************
++ *           emulate_clwb
++ *
++ * Rosetta has no CLWB (66 [REX] 0F AE /6, memory operand). It only writes a
++ * cache line back and changes no register, flag or memory, so it is skipped;
++ * unlike x86, an inaccessible address does not fault. Only while CPUID leaf 7
++ * advertises it (Rosetta CPU fidelity).
++ */
++static BOOL emulate_clwb( ucontext_t *sigcontext, CONTEXT *context )
++{
++    BYTE instr[16];
++    unsigned int len, pos = 1, mod, rm;
++
++    if (!(rosetta_cpuid7_ebx & (1u << 24))) return FALSE;
++    len = virtual_uninterrupted_read_memory( (BYTE *)context->Rip, instr, sizeof(instr) );
++    if (len < 4 || instr[0] != 0x66) return FALSE;
++    if ((instr[pos] & 0xf0) == 0x40) pos++;
++    if (len < pos + 3 || instr[pos] != 0x0f || instr[pos + 1] != 0xae) return FALSE;
++    mod = instr[pos + 2] >> 6;
++    rm = instr[pos + 2] & 7;
++    if (mod == 3 || ((instr[pos + 2] >> 3) & 7) != 6) return FALSE;
++    pos += 3;
++    if (rm == 4)
++    {
++        if (len <= pos) return FALSE;
++        if (mod == 0 && (instr[pos] & 7) == 5) pos += 4;  /* SIB without base: disp32 */
++        pos++;
++    }
++    else if (mod == 0 && rm == 5) pos += 4;  /* RIP-relative disp32 */
++    if (mod == 1) pos += 1;
++    else if (mod == 2) pos += 4;
++    if (pos > len) return FALSE;
++
++    RIP_sig(sigcontext) += pos;
++    TRACE_(seh)( "emulated a CLWB instruction\n" );
++    return TRUE;
++}
++
++/***********************************************************************
++ *           emulate_rdpid
++ *
++ * Rosetta has no RDPID (F3 [REX] 0F C7 /7, register operand). Windows keeps
++ * the processor number in the register it reads, so return that. Only while
++ * CPUID leaf 7 advertises it (Rosetta CPU fidelity).
++ */
++static BOOL emulate_rdpid( ucontext_t *sigcontext, CONTEXT *context )
++{
++    BYTE instr[8], rex = 0;
++    unsigned int len, pos = 1;
++    ULONG_PTR value;
++
++    if (!(rosetta_cpuid7_ecx & (1u << 22))) return FALSE;
++    len = virtual_uninterrupted_read_memory( (BYTE *)context->Rip, instr, sizeof(instr) );
++    if (len < 4 || instr[0] != 0xf3) return FALSE;
++    if ((instr[pos] & 0xf0) == 0x40) rex = instr[pos++];
++    if (len < pos + 3 || instr[pos] != 0x0f || instr[pos + 1] != 0xc7) return FALSE;
++    if ((instr[pos + 2] & 0xf8) != 0xf8) return FALSE;  /* mod 3, reg 7 */
++    value = NtGetCurrentProcessorNumber();
++
++    switch ((instr[pos + 2] & 7) | ((rex & 1) << 3))
++    {
++    case 0:  RAX_sig(sigcontext) = value; break;
++    case 1:  RCX_sig(sigcontext) = value; break;
++    case 2:  RDX_sig(sigcontext) = value; break;
++    case 3:  RBX_sig(sigcontext) = value; break;
++    case 4:  RSP_sig(sigcontext) = value; break;
++    case 5:  RBP_sig(sigcontext) = value; break;
++    case 6:  RSI_sig(sigcontext) = value; break;
++    case 7:  RDI_sig(sigcontext) = value; break;
++    case 8:  R8_sig(sigcontext)  = value; break;
++    case 9:  R9_sig(sigcontext)  = value; break;
++    case 10: R10_sig(sigcontext) = value; break;
++    case 11: R11_sig(sigcontext) = value; break;
++    case 12: R12_sig(sigcontext) = value; break;
++    case 13: R13_sig(sigcontext) = value; break;
++    case 14: R14_sig(sigcontext) = value; break;
++    case 15: R15_sig(sigcontext) = value; break;
++    }
++    RIP_sig(sigcontext) += pos + 3;
++    TRACE_(seh)( "emulated an RDPID instruction\n" );
++    return TRUE;
++}
+ /***********************************************************************
+  *           emulate_xgetbv
+  *
+@@ -2363,6 +2562,31 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
+ 
+     save_context( data, &context, sigcontext );
+ 
++#ifdef __APPLE__
++    /* An execution breakpoint is a fault taken before its instruction runs, so on
++     * an instruction that faults the program sees the breakpoint first. Stepping
++     * only checks an instruction after the one before it, which misses the first
++     * instruction after a resume. Continuing with the resume flag skips it once. */
++    {
++        int hit;
++
++        /* the resume flag stays until the instruction completes, so a fault Wine
++         * handles itself and retries does not report the breakpoint again */
++        if (data->rosetta_bp_armed && (hit = rosetta_exec_bp_hit( amd64_thread_data( data ), RIP_sig(sigcontext) )) >= 0 &&
++            data->rosetta_bp_rf_rip != RIP_sig(sigcontext))
++        {
++            TRACE_(seh)( "execution breakpoint dr%d at faulting %p\n", hit, (void *)RIP_sig(sigcontext) );
++            amd64_thread_data( data )->dr6 = 0xffff0ff0 | (1 << hit);
++            EFL_sig(sigcontext) &= ~0x100;
++            rec.ExceptionCode = EXCEPTION_SINGLE_STEP;
++            save_context( data, &context, sigcontext );
++            context.c.EFlags |= 0x10000;
++            setup_raise_exception( data, sigcontext, &rec, &context );
++            return;
++        }
++    }
++#endif
++
+     switch(TRAP_sig(sigcontext))
+     {
+     case TRAP_x86_OFLOW:   /* Overflow exception */
+@@ -2375,6 +2599,8 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
+ #ifdef __APPLE__
+         /* CW HACK 23427 */
+         if (emulate_xgetbv( sigcontext, &context.c )) return;
++        if (emulate_rdpid( sigcontext, &context.c )) return;
++        if (emulate_clwb( sigcontext, &context.c )) return;
+         /* CW HACK 27328, 25932, 27266 */
+         if (emulate_nop( sigcontext, &context.c )) return;
+ #endif
+@@ -2399,6 +2625,22 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
+         break;
+     case TRAP_x86_PAGEFLT:  /* Page fault */
+         rec.NumberParameters = 2;
++#ifdef __APPLE__
++        /* x86 raises #GP, not a page fault, for a non-canonical address, and
++         * Windows reports it as a read of address -1. Rosetta reports the address. */
++        if (rosetta_cpu_fidelity)
++        {
++            LONG64 addr = (LONG64)siginfo->si_addr;
++
++            if ((addr >> 47) != 0 && (addr >> 47) != -1)
++            {
++                rec.ExceptionCode = EXCEPTION_ACCESS_VIOLATION;
++                rec.ExceptionInformation[0] = 0;
++                rec.ExceptionInformation[1] = 0xffffffffffffffff;
++                break;
++            }
++        }
++#endif
+         rec.ExceptionInformation[0] = (ERROR_sig(sigcontext) >> 1) & 0x09;
+         rec.ExceptionInformation[1] = (ULONG_PTR)siginfo->si_addr;
+         if (!virtual_handle_fault( data, &rec, (void *)RSP_sig(sigcontext) ) ||
+@@ -2489,6 +2731,38 @@ static void trap_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
+ 
+     if (handle_syscall_trap( data, sigcontext, siginfo )) return;
+ 
++#ifdef __APPLE__
++    if (data->rosetta_bp_armed && TRAP_sig(sigcontext) == TRAP_x86_TRCTRAP)
++    {
++        int hit = rosetta_exec_bp_hit( amd64_thread_data( data ), RIP_sig(sigcontext) );
++        BOOL app_tf = data->rosetta_bp_app_tf;
++
++        /* the resume flag only covers the instruction just executed */
++        data->rosetta_bp_rf_rip = 0;
++        data->rosetta_bp_app_tf = FALSE;
++        if (data->rosetta_bp_prev_rip)
++            rosetta_exec_bp_hide_pushf( data->rosetta_bp_prev_rip, RSP_sig(sigcontext) );
++        data->rosetta_bp_prev_rip = RIP_sig(sigcontext);
++        if (hit < 0 && !app_tf)
++        {
++            EFL_sig(sigcontext) |= 0x100;  /* a popf may have cleared it */
++            leave_handler( data, sigcontext );
++            return;
++        }
++        TRACE_(seh)( "execution breakpoint dr%d, program single step %d at %p\n", hit, app_tf,
++                     (void *)RIP_sig(sigcontext) );
++        data->rosetta_bp_prev_rip = 0;
++        amd64_thread_data( data )->dr6 = 0xffff0ff0 | (hit >= 0 ? 1 << hit : 0) | (app_tf ? 0x4000 : 0);  /* B0-B3, BS */
++        EFL_sig(sigcontext) &= ~0x100;
++        rec.ExceptionCode = EXCEPTION_SINGLE_STEP;
++        rec.ExceptionAddress = (void *)RIP_sig(sigcontext);
++        save_context( data, &context, sigcontext );
++        if (hit >= 0) context.c.EFlags |= 0x10000;  /* resume flag: continuing skips the breakpoint once */
++        setup_raise_exception( data, sigcontext, &rec, &context );
++        return;
++    }
++#endif
++
+     save_context( data, &context, sigcontext );
+ 
+     switch (TRAP_sig(sigcontext))
+@@ -2993,6 +3267,137 @@ static int libc_addr_cb( struct dl_phdr_info *info, size_t info_size, void *arg
+ }
+ #endif
+ 
++#ifdef __APPLE__
++/* CPUID leaf 7 from code generated at run time, which Rosetta translates the
++ * way it translates application code; it translates ntdll.so ahead of time,
++ * and CPUID there does not see the change made below. */
++static BOOL jit_cpuid7( unsigned int regs[4] )
++{
++    static const BYTE code[] = { 0x53,                          /* push %rbx */
++                                 0xb8, 0x07, 0x00, 0x00, 0x00,  /* mov $7,%eax */
++                                 0x31, 0xc9,                    /* xor %ecx,%ecx */
++                                 0x0f, 0xa2,                    /* cpuid */
++                                 0x89, 0x07,                    /* mov %eax,(%rdi) */
++                                 0x89, 0x5f, 0x04,              /* mov %ebx,4(%rdi) */
++                                 0x89, 0x4f, 0x08,              /* mov %ecx,8(%rdi) */
++                                 0x89, 0x57, 0x0c,              /* mov %edx,12(%rdi) */
++                                 0x5b,                          /* pop %rbx */
++                                 0xc3 };                        /* ret */
++    void *page = mmap( NULL, page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0 );
++
++    if (page == MAP_FAILED) return FALSE;
++    memcpy( page, code, sizeof(code) );
++    if (mprotect( page, page_size, PROT_READ | PROT_EXEC ))
++    {
++        munmap( page, page_size );
++        return FALSE;
++    }
++    ((void (*)(unsigned int *))page)( regs );
++    munmap( page, page_size );
++    return TRUE;
++}
++
++static BOOL set_cpuid7_row( unsigned int *ebx7, unsigned int ebx, unsigned int ecx )
++{
++    mach_vm_address_t page = (mach_vm_address_t)ebx7 & ~(mach_vm_address_t)(page_size - 1);
++    mach_vm_size_t size = ((mach_vm_address_t)(ebx7 + 2) - page + page_size - 1) & ~(mach_vm_size_t)(page_size - 1);
++
++    /* VM_PROT_COPY gives this process a private copy of the page */
++    if (mach_vm_protect( mach_task_self(), page, size, FALSE, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY ))
++        return FALSE;
++    ebx7[0] = ebx;
++    ebx7[1] = ecx;
++    mach_vm_protect( mach_task_self(), page, size, FALSE, VM_PROT_READ | VM_PROT_EXECUTE );
++    return TRUE;
++}
++
++/***********************************************************************
++ *           init_rosetta_cpuid7
++ *
++ * Rosetta CPU fidelity. Rosetta answers CPUID leaf 7 without CLFLUSHOPT,
++ * which it executes, and without CLWB and RDPID, which are emulated above.
++ * Copy protection that compares the leaf with what instructions do faults
++ * endlessly. Rosetta keeps its CPUID leaves as {eax, ebx, ecx, edx} rows in
++ * its read-only runtime image, mapped into each translated process: set the
++ * three bits in this process's copy of the leaf 7 row, then check the answer
++ * with CPUID itself and restore the row if it is not exactly the expected one.
++ * This relies on an undocumented layout. Unless exactly one row matches,
++ * nothing is changed and CPUID is left as Rosetta answers it. The page is
++ * also Rosetta's code; if a future layout makes the change unacceptable to
++ * macOS, the process may be terminated instead. Logs one fixed marker per
++ * process.
++ */
++static void init_rosetta_cpuid7(void)
++{
++    static const unsigned int vendor[3] = { 0x756e6547, 0x6c65746e, 0x49656e69 };  /* "Genu", "ntel", "ineI": ebx, ecx, edx */
++    static const unsigned int add_ebx = (1u << 23) | (1u << 24);  /* CLFLUSHOPT, CLWB */
++    static const unsigned int add_ecx = 1u << 22;                  /* RDPID */
++    unsigned int *row = NULL, before[4], after[4];
++    mach_vm_address_t addr = 0;
++    mach_vm_size_t size = 0;
++    unsigned int found = 0, vendors = 0;
++
++    if (!jit_cpuid7( before ))
++    {
++        ERR_(seh)( "RUNEON_ROSETTA_CPUID7 selftest_failed: no code page\n" );
++        return;
++    }
++
++    for (;;)
++    {
++        vm_region_basic_info_data_64_t info;
++        mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
++        mach_port_t object;
++        unsigned int *p;
++        size_t j, n;
++
++        if (mach_vm_region( mach_task_self(), &addr, &size, VM_REGION_BASIC_INFO_64,
++                            (vm_region_info_t)&info, &count, &object )) break;
++        if ((info.protection & VM_PROT_ALL) == (VM_PROT_READ | VM_PROT_EXECUTE) && size <= 0x400000)
++        {
++            p = (unsigned int *)(ULONG_PTR)addr;
++            n = size / sizeof(*p);
++            for (j = 4; j + 32 < n; j++)
++            {
++                unsigned int *row1 = p + j, *ebx7 = row1 + 6 * 4 + 1;
++
++                /* leaf 0 ends with the vendor string, leaf 1 follows, leaf 7 six rows on */
++                if (row1[-3] != vendor[0] || row1[-2] != vendor[1] || row1[-1] != vendor[2]) continue;
++                vendors++;
++                if ((row1[0] & 0xfff00000) || !(row1[3] & (1u << 25))) continue;  /* leaf 1: SSE */
++                if (ebx7[-1] || ebx7[0] != before[1] || ebx7[1] != before[2] || ebx7[1]) continue;
++                if (ebx7[0] & ~0x128u) continue;  /* at most BMI1, AVX2, BMI2 */
++                row = ebx7;
++                found++;
++            }
++        }
++        addr += size;
++    }
++
++    if (found != 1)
++    {
++        ERR_(seh)( "RUNEON_ROSETTA_CPUID7 table_not_found rows=%u vendor_matches=%u leaf7=%08x,%08x\n",
++                   found, vendors, before[1], before[2] );
++        return;
++    }
++    if (!set_cpuid7_row( row, before[1] | add_ebx, before[2] | add_ecx ) || !jit_cpuid7( after ))
++        memset( after, 0, sizeof(after) );
++    if (after[1] != (before[1] | add_ebx) || after[2] != (before[2] | add_ecx) ||
++        after[0] != before[0] || after[3] != before[3])
++    {
++        set_cpuid7_row( row, before[1], before[2] );
++        ERR_(seh)( "RUNEON_ROSETTA_CPUID7 selftest_failed rows=%u got=%08x,%08x,%08x,%08x\n",
++                   found, after[0], after[1], after[2], after[3] );
++        return;
++    }
++    rosetta_cpuid7_ebx = add_ebx;
++    rosetta_cpuid7_ecx = add_ecx;
++    ERR_(seh)( "RUNEON_ROSETTA_CPUID7 active rows=%u leaf7 ebx %08x->%08x ecx %08x->%08x\n",
++               found, before[1], after[1], before[2], after[2] );
++}
++#endif
++
++
+ /**********************************************************************
+  *		signal_init_process
+  */
+@@ -3044,6 +3449,18 @@ void signal_init_process( TEB *teb )
+     /* CW Hack 23427: __builtin_available presumably isn't signal-safe. */
+     if (__builtin_available( macOS 15.0, * ))
+         sequoia_or_later = TRUE;
++
++    /* before any application code runs */
++    {
++        static const WCHAR rosetta_cpu_fidelityW[] = {'R','o','s','e','t','t','a','C','p','u','F','i','d','e','l','i','t','y',0};
++
++        if (is_rosetta2 && runeon_app_policy( rosetta_cpu_fidelityW ))
++        {
++            FIXME_(seh)( "Rosetta CPU fidelity enabled\n" );
++            rosetta_cpu_fidelity = TRUE;
++            init_rosetta_cpuid7();
++        }
++    }
+ #endif
+ 
+     sig_act.sa_mask = server_block_set;
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index 4128b5e..2a2258c 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -131,6 +131,10 @@ struct thread_data
+     BOOL         smc_step_request;  /* a write was just opened; single-step the writer */
+     BOOL         smc_step_armed;    /* the trap flag was set for that step */
+     BOOL         smc_step_app_tf;   /* the application had already set the trap flag */
++    BOOL         rosetta_bp_armed;    /* execution breakpoints are emulated by single-stepping */
++    BOOL         rosetta_bp_app_tf;   /* the program set the trap flag itself */
++    ULONG_PTR    rosetta_bp_prev_rip; /* instruction the next single-step trap follows */
++    ULONG_PTR    rosetta_bp_rf_rip;   /* resume flag: a breakpoint here is skipped once */
+ #endif
+     char         debug_info[0x800]; /* debug_info structure */
+     char         signal_stack[];    /* signal stack */

@@ -1,0 +1,158 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Survive a server reply into a buffer that can't be written.
+
+The data of a wineserver reply was read from the pipe straight into the
+caller's buffer. read() fails with EFAULT where that page is read-only on
+the host, and the thread was ended with "wine client error: read: Bad
+address". NtQueryValueKey(), NtEnumerateValueKey(),
+NtQueryInformationToken() and the end of an asynchronous read from a pipe
+did that to a program that passed
+
+- memory with write watch that was not written since the last reset,
+  unless the kernel keeps the watches. No emulator is involved, and the
+  program did nothing wrong;
+- a page it made read-only itself;
+- a PAGE_EXECUTE_READWRITE page whose code ran. Rosetta keeps such a page
+  read-only on the host and lets a store through, but not the kernel's;
+  an emulator on arm64 keeps it read-only as well.
+
+The asynchronous read ended the thread with virtual_mutex held.
+
+Calling read() again after making the page writable is not safe. read()
+on a pipe can take the first part of the data out before it fails on the
+rest, and does not say so, so what follows would be read into the wrong
+place and the next reply from the middle of this one. Another thread that
+runs code on the page can also make every new attempt fail.
+
+Read the data into a local buffer and copy it from there. The copy is a
+store like any the program makes: Rosetta lets it through, the fault
+handler clears a write watch, and it can only fail or go on. When it
+fails, read the rest of the reply without storing it, so that the pipe is
+at the start of the next one, and return STATUS_ACCESS_VIOLATION, as for
+request data that can't be read. The number of reads depends only on the
+size of the reply.
+
+The caller then gets that status where the thread ended before. What the
+request did in the server stays done, as before. On a native arm64 host
+this is also the result for a page that an emulator keeps read-only,
+where Windows writes it: Wine and the emulator have to work together for
+that, which this patch does not touch.
+
+The fault is caught with signals blocked, so this needs 0332.
+
+NtQueryVolumeInformationFile() for a file that only the server knows, such
+as a pipe, would have hidden that status: the wait for the finished
+request replaced it with success. It now uses virtual_locked_server_call(),
+as reads and ioctls do, which checks the buffer before the request is
+sent, so a buffer that can't be written gives STATUS_INVALID_USER_BUFFER.
+
+The fixed part of a reply is still read directly, into the request
+structure on the caller's stack.
+
+Tested with standalone checks on native arm64 and on x86_64 under
+Rosetta, x64 and x86 programs: the calls above on the pages of 0330's
+check, and three threads that read a 60000 byte registry value into a
+buffer with a read-only page or a page that ran code in the middle, each
+time followed by calls whose answers are checked. A registry value read
+into watched memory arrives, and the page counts as written. Calls with
+small replies take as long as before; 1 MB takes about 10% longer.
+---
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -7301,7 +7301,7 @@
+             req->handle = wine_server_obj_handle( handle );
+             req->info_class = info_class;
+             wine_server_set_reply( req, buffer, length );
+-            status = wine_server_call( req );
++            status = virtual_locked_server_call( req );
+             if (status != STATUS_PENDING)
+             {
+                 io->Status = status;
+--- a/dlls/ntdll/unix/server.c
++++ b/dlls/ntdll/unix/server.c
+@@ -266,16 +266,69 @@
+ 
+ 
+ /***********************************************************************
+- *           wait_reply
++ *           store_reply_data
+  *
+- * Wait for a reply from the server.
+- */
+-static inline unsigned int wait_reply( int reply_fd, struct __server_request_info *req )
++ * Copy reply data to a buffer that may be the program's; helper for read_reply_buffer.
++ */
++static BOOL store_reply_data( struct thread_data *data, void *buffer, const void *src, size_t size )
+ {
+-    read_reply_data( reply_fd, &req->u.reply, sizeof(req->u.reply) );
++    void *prev_jmp = data->jmp_buf;  /* a signal can have interrupted another __TRY block */
++
++    data->jmp_buf = NULL;
++    __TRY
++    {
++        memcpy( buffer, src, size );
++    }
++    __EXCEPT
++    {
++        data->jmp_buf = prev_jmp;
++        return FALSE;
++    }
++    __ENDTRY
++    data->jmp_buf = prev_jmp;
++    return TRUE;
++}
++
++
++/***********************************************************************
++ *           read_reply_buffer
++ *
++ * Read the variable part of a reply; helper for wait_reply. The buffer can be one that the program
++ * passed to a system call. read() must not store to it: where that fails, on a page that the program
++ * can't write or that a store would make writable, part of the data may be gone from the pipe already.
++ * The data is always read to its end, the next reply follows it.
++ */
++static unsigned int read_reply_buffer( struct thread_data *data, char *buffer, size_t size )
++{
++    char tmp[4096];
++    BOOL ok = TRUE;
++
++    while (size)
++    {
++        size_t len = min( size, sizeof(tmp) );
++
++        read_reply_data( data->reply_fd, tmp, len );
++        if (ok) ok = store_reply_data( data, buffer, tmp, len );
++        buffer += len;
++        size -= len;
++    }
++    return ok ? STATUS_SUCCESS : STATUS_ACCESS_VIOLATION;
++}
++
++
++/***********************************************************************
++ *           wait_reply
++ *
++ * Wait for a reply from the server.
++ */
++static inline unsigned int wait_reply( struct thread_data *data, struct __server_request_info *req )
++{
++    unsigned int ret = STATUS_SUCCESS;
++
++    read_reply_data( data->reply_fd, &req->u.reply, sizeof(req->u.reply) );
+     if (req->u.reply.reply_header.reply_size)
+-        read_reply_data( reply_fd, req->reply_data, req->u.reply.reply_header.reply_size );
+-    return req->u.reply.reply_header.error;
++        ret = read_reply_buffer( data, req->reply_data, req->u.reply.reply_header.reply_size );
++    return ret ? ret : req->u.reply.reply_header.error;
+ }
+ 
+ 
+@@ -289,7 +342,7 @@
+     unsigned int ret;
+ 
+     if ((ret = send_request( data->request_fd, req ))) return ret;
+-    return wait_reply( data->reply_fd, req );
++    return wait_reply( data, req );
+ }
+ 
+ 

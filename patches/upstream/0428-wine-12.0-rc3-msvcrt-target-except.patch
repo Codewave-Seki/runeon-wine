@@ -1,0 +1,55 @@
+From: Jacek Caban <jacek@codeweavers.com>
+Subject: [PATCH] msvcrt: Stop at the target __except record when unwinding in __C_specific_handler.
+
+Backport of WineHQ commit 91c8ca4b612e0596cbde52c0034a9bf2fde23a87
+(wine-12.0-rc3), production code unchanged. No later commit up to
+8233e7e4bd names it.
+
+0326 for the handler of the C runtimes (msvcrt, ucrtbase, msvcr80 to
+msvcr120), which has the same code: a __finally record after the target
+__except record that covers the raising code but not the target ran as
+well.
+
+diff --git a/dlls/msvcrt/except.c b/dlls/msvcrt/except.c
+index b70d74e..5f71fa3 100644
+--- a/dlls/msvcrt/except.c
++++ b/dlls/msvcrt/except.c
+@@ -1126,7 +1126,11 @@ EXCEPTION_DISPOSITION WINAPI __C_specific_handler( EXCEPTION_RECORD *rec, void *
+         {
+             if (pc < base + table->ScopeRecord[i].BeginAddress) continue;
+             if (pc >= base + table->ScopeRecord[i].EndAddress) continue;
+-            if (table->ScopeRecord[i].JumpTarget) continue;
++            if (table->ScopeRecord[i].JumpTarget)
++            {
++                if (dispatch->TargetPc == base + table->ScopeRecord[i].JumpTarget) break;
++                continue;
++            }
+ 
+             if (rec->ExceptionFlags & EXCEPTION_TARGET_UNWIND &&
+                 dispatch->TargetPc >= base + table->ScopeRecord[i].BeginAddress &&
+@@ -1204,7 +1208,11 @@ EXCEPTION_DISPOSITION WINAPI __C_specific_handler( EXCEPTION_RECORD *rec, void *
+         {
+             if (pc < base + table->ScopeRecord[i].BeginAddress) continue;
+             if (pc >= base + table->ScopeRecord[i].EndAddress) continue;
+-            if (table->ScopeRecord[i].JumpTarget) continue;
++            if (table->ScopeRecord[i].JumpTarget)
++            {
++                if (dispatch->TargetPc == base + table->ScopeRecord[i].JumpTarget) break;
++                continue;
++            }
+ 
+             if (rec->ExceptionFlags & EXCEPTION_TARGET_UNWIND &&
+                 dispatch->TargetPc >= base + table->ScopeRecord[i].BeginAddress &&
+@@ -1281,7 +1289,11 @@ EXCEPTION_DISPOSITION WINAPI __C_specific_handler( EXCEPTION_RECORD *rec, void *
+         {
+             if (pc < base + table->ScopeRecord[i].BeginAddress) continue;
+             if (pc >= base + table->ScopeRecord[i].EndAddress) continue;
+-            if (table->ScopeRecord[i].JumpTarget) continue;
++            if (table->ScopeRecord[i].JumpTarget)
++            {
++                if (dispatch->TargetIp == base + table->ScopeRecord[i].JumpTarget) break;
++                continue;
++            }
+ 
+             if (rec->ExceptionFlags & EXCEPTION_TARGET_UNWIND &&
+                 dispatch->TargetIp >= base + table->ScopeRecord[i].BeginAddress &&

@@ -1,0 +1,64 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] winemac: Refuse compatibility contexts above OpenGL 2.1.
+
+macOS has OpenGL 3.2 to 4.1 in core contexts only; a compatibility context
+is 2.1. The CrossOver Preview 20261211 base compares the requested version
+with that of core contexts only and answers a compatibility context of 3.2
+to 4.1 with a 2.1 one. win32u drops the version 3.0 or 3.1 before the driver
+sees it, so these get 2.1 too. A program that asks for a compatibility
+context first and for a core context when that fails, as on Windows drivers
+without the profile, then stays on 2.1. The CrossOver 26.3 base refused all
+of these requests.
+
+Fail when the context can't have the requested version: win32u now drops
+only a version up to 2.1, and winemac refuses a compatibility context above
+that, with ERROR_INVALID_PROFILE_ARB from 3.2 on and
+ERROR_INVALID_VERSION_ARB below, as the 26.3 base did. A 3.0 or 3.1 request
+that is not forward compatible is one for a compatibility context, whatever
+profile it names, since profiles exist from 3.2 on.
+
+Unchanged are contexts without a version and up to 2.1, win32u's own
+contexts, which name no version, and core contexts. A forward-compatible 3.0
+or 3.1 request with the core profile still gets a 4.1 core context, which
+the 26.3 base refused, because it satisfies the request. winemac is the only
+driver on macOS that sees the version win32u keeps.
+
+LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/win32u/opengl.c b/dlls/win32u/opengl.c
+index 9fed6a5..9d52041 100644
+--- a/dlls/win32u/opengl.c
++++ b/dlls/win32u/opengl.c
+@@ -3241,7 +3241,8 @@ static struct opengl_context *win32u_context_create( HDC hdc, struct opengl_cont
+     {
+         WARN( "Ignoring legacy OpenGL version %d.%d\n", attrs.major, attrs.minor == -1 ? 0 : attrs.minor );
+         attrs.profile = WGL_CONTEXT_COMPATIBILITY_PROFILE_BIT_ARB;
+-        attrs.major = attrs.minor = -1;
++        /* Runeon: a version above 2.1 stays, so that the driver can refuse what it can't provide */
++        if (attrs.major < 2 || (attrs.major == 2 && attrs.minor <= 1)) attrs.major = attrs.minor = -1;
+         attrs.flags &= ~WGL_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB;
+     }
+     else if ((attrs.major > 3 || attrs.minor >= 2) && !attrs.profile)
+diff --git a/dlls/winemac.drv/opengl.c b/dlls/winemac.drv/opengl.c
+index 9985f1b..1e21a8f 100644
+--- a/dlls/winemac.drv/opengl.c
++++ b/dlls/winemac.drv/opengl.c
+@@ -1721,6 +1721,18 @@ static struct opengl_context *macdrv_context_create(const struct opengl_context_
+         RtlSetLastWin32Error(ERROR_INVALID_VERSION_ARB);
+         return NULL;
+     }
++    /* Runeon: max_major and max_minor are those of core contexts, a compatibility context is
++     * OpenGL 2.1 on macOS. Refuse a higher version instead of answering it with 2.1, so that
++     * the application can try a core context. An unspecified version is -1. */
++    if ((attrs->profile & WGL_CONTEXT_COMPATIBILITY_PROFILE_BIT_ARB) &&
++        (attrs->major > 2 || (attrs->major == 2 && attrs->minor > 1)))
++    {
++        WARN("Compatibility profile version %d.%d not supported\n", attrs->major, attrs->minor);
++        /* profiles exist from 3.2 on */
++        RtlSetLastWin32Error(attrs->major > 3 || (attrs->major == 3 && attrs->minor > 1) ?
++                             ERROR_INVALID_PROFILE_ARB : ERROR_INVALID_VERSION_ARB);
++        return NULL;
++    }
+ 
+     if (!(pf = get_pixel_format(attrs->format, TRUE /* non-displayable */)))
+     {

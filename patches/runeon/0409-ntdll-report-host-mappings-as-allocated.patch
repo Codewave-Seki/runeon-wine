@@ -1,0 +1,68 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Report host mappings outside the reserved areas as allocated.
+
+Port of 0176 to the CrossOver Preview 20261211 base.
+
+Windows reports a range as free only when it can be allocated. Outside the
+areas Wine reserves, macOS maps the loader, its own allocations, the
+shared cache and Rosetta, which Wine has no view for. VirtualQuery()
+reported one free range across them, and a program that picks a large
+block from its answers kept choosing one that can't be allocated.
+
+Outside the reserved areas, ask the host for the mapping at or above the
+address. A host mapping is reported reserved and inaccessible, as i386
+reports everything outside the reserved areas, and a free range ends at
+the next host mapping. Any range ends at the end of its area. Allocation
+is unchanged.
+
+Changed from 0176: written for the areas this base keeps instead of
+struct reserved_area, and also compiled for arm64. The guard for a short
+buffer in the MemoryRegionInformation query is not needed; the base only
+copies what fits.
+
+Original: 0176, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index ee6216f..2acaef0 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -6207,6 +6207,39 @@ static struct file_view *get_memory_region_size( char *base, char **region_start
+             next = mem_area_end( area + 1 );
+         *region_end = min( next, *region_end );
+     }
++#elif defined(__APPLE__)
++    {
++        unsigned int area = find_mem_area( base );
++        mach_vm_address_t address = (mach_vm_address_t)base;
++        mach_vm_size_t size;
++        vm_region_basic_info_data_64_t info;
++        mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
++        mach_port_t dummy_object_name = MACH_PORT_NULL;
++
++        *region_start = max( *region_start, (char *)mem_area_base( area ));
++        *region_end   = min( *region_end, (char *)mem_area_end( area ));
++        if (mem_area_state( area ) != AREA_FREE)
++        {
++            *fake_reserved = mem_area_state( area ) == AREA_BLOCKED;
++            return NULL;
++        }
++
++        /* Outside the reserved areas the host maps the loader, the shared cache,
++         * Rosetta and its own allocations, which have no view. Windows only
++         * reports free what can be allocated, so report a host mapping as
++         * allocated, as i386 does. */
++        if (mach_vm_region( mach_task_self(), &address, &size, VM_REGION_BASIC_INFO_64,
++                            (vm_region_info_t)&info, &count, &dummy_object_name ) != KERN_SUCCESS)
++            return NULL;
++        if ((char *)address > base)
++        {
++            if ((char *)address < *region_end) *region_end = (char *)address;
++            return NULL;
++        }
++        if ((char *)address > *region_start) *region_start = (char *)address;
++        if ((char *)address + size < *region_end) *region_end = (char *)address + size;
++        *fake_reserved = TRUE;
++    }
+ #endif
+     return NULL;
+ }

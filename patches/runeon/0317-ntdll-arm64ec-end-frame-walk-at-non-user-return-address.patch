@@ -1,0 +1,39 @@
+From: Avery Felts <averyfelts@aol.com>
+Subject: [PATCH] ntdll: End an ARM64EC frame chain walk at a return address that can't be user code.
+
+RtlWalkFrameChain(), which RtlCaptureStackBackTrace() uses, unwinds an
+x64 frame without unwind information as a leaf function and takes the
+value at the stack pointer as its return address. When that value is
+data, as after a function that pushed something before a call or on a
+corrupted stack, the walk recorded it as a frame and went on
+unwinding from the data above it. A return address below 0x10000 or
+above the user address space cannot be user code: end the walk there
+instead, using the HighestUserAddress bound RtlIsEcCode() already
+uses (0316).
+
+From MetalSharp-Wine commit 554d343543afa1b6d5635f2a1ed3ce64448ba0f9
+(Avery Felts, LGPL-2.1-or-later): only its RtlWalkFrameChain() part,
+code unchanged; its RtlIsEcCode() part is 0316, which this patch
+needs for highest_user_address().
+
+Tested on a native arm64 build with a standalone x86_64 check: a
+function without unwind information pushes a value and calls a
+helper that calls RtlCaptureStackBackTrace(). Without this patch the
+pushed value is recorded as a frame, both for 0x80e300a70070 and for
+0x1234, and the walk goes on past it; with it the walk ends there and
+the value is not recorded in either case. ARM64EC only
+(signal_arm64ec.c); no structure, export, unix-call or wineserver
+protocol change, and no process is matched.
+
+---
+--- a/dlls/ntdll/signal_arm64ec.c
++++ b/dlls/ntdll/signal_arm64ec.c
+@@ -1933,6 +1933,8 @@
+                                &data, &frame, NULL, NULL, NULL, &handler, 0 ))
+             break;
+         if (!context.Rip) break;
++        /* a return address that can't be user code ends the walk, as on Windows: past it the frames are data */
++        if (context.Rip < 0x10000 || context.Rip > highest_user_address()) break;
+         if (!frame || !is_valid_frame( frame )) break;
+         if (context.Rsp == (ULONG_PTR)NtCurrentTeb()->Tib.StackBase) break;
+         if (i >= skip) buffer[num_entries++] = (void *)context.Rip;

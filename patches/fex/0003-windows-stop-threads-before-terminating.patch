@@ -1,0 +1,378 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] Windows: Stop the other threads before the process ends.
+
+Based on FEX commit 71444c94bf15460350bd06a4654bd03a1007a0b0, "WINE:
+Fixes race on TerminateProcess" (Ryan Houdek, MIT).
+
+A process that ends kills its other threads first, with
+NtTerminateProcess(0), and then runs its DLLs' DllMain. Wine kills them
+with a signal wherever they are. One that was compiling a block kept the
+lock it held (EntryCompileLocks, LookupCache, ImageTracker's ImagesLock),
+and the last thread waited for that forever as soon as it needed new code
+itself. An i386 program whose threads end or run new code at that moment
+hung in a third to three quarters of the runs, an x64 one as often when an
+x64 DLL runs code in DllMain.
+
+Like the FEX commit, use the notification before the system call to
+suspend every other thread: in FEX that is cooperative, so that a thread
+stops only once it has left FEX and holds none of its locks. The commit as
+it is does not end or leaves a lock held in these cases:
+
+- It waits for a thread to stop with ThreadCreationMutex held, which that
+  thread may need to get out of FEX. Suspend all threads under the mutex,
+  then wait without it. One pass is enough: a thread that starts later
+  sees that the process ends and ends itself, and an ending thread keeps
+  the mutex until its state is gone.
+- A thread that starts, or one of an i386 program that ends, was suspended
+  at once, whatever it held, as it had no CPU area or doorbell. Give it
+  one meanwhile. This also fixes programs that suspend a thread right
+  after they create it, as garbage collectors do: with
+  ThreadCreationMutex held by that thread, the program hung at its next
+  VirtualAlloc() (i386) or FlushInstructionCache() (x64).
+- Two threads that both call NtTerminateProcess(0) suspended each other.
+  The second one ends itself.
+- A thread that had suspended the last one could no longer resume it. The
+  last thread resumes itself.
+
+The fork writes and closes its code map at the same notification, under
+CodeInvalidationMutex. Do that once the other threads have stopped, and
+without the mutex: nothing else can use the code map then, and a thread
+that was killed with TerminateThread() may have left the mutex locked. The
+code map only exists with FEX's code cache, which is off by default, so
+the mutex was taken for nothing.
+
+Not covered, as in the FEX commit: a thread that another process kills
+with TerminateThread() may leave a lock locked. A lock of the i386 ntdll,
+such as the spin locks of RtlWaitOnAddress(), is not FEX's: a thread can
+still be stopped and killed while it holds one.
+
+Threads that run are not affected; starting and ending a thread takes
+about 0.03 ms longer. FEX is MIT licensed (SPDX headers of the files
+kept); this change is provided under the same licence.
+
+---
+--- a/Source/Windows/ARM64EC/Module.cpp
++++ b/Source/Windows/ARM64EC/Module.cpp
+@@ -66,6 +66,7 @@ $end_info$
+ #include <optional>
+ #include <unordered_map>
+ #include <utility>
++#include <vector>
+ #include <ntstatus.h>
+ #include <windef.h>
+ #include <winternl.h>
+@@ -150,7 +151,10 @@ struct ThreadCPUArea {
+ };
+ 
+ struct FrontendThreadData {
++  FEX::Windows::ScopedHandle ThreadHandle;
+   bool InLockedRWXRead {};
++  FrontendThreadData(FEX::Windows::ScopedHandle&& ThreadHandle)
++    : ThreadHandle {std::move(ThreadHandle)} {}
+ };
+ 
+ namespace {
+@@ -1095,10 +1099,59 @@ NTSTATUS ProcessInit() {
+   return STATUS_SUCCESS;
+ }
+ 
++// Set while a thread ends the process, `ThreadCreationMutex` must be locked when accessing
++static bool ProcessTerminating {};
++
++// Locks `ThreadCreationMutex`. Ends the current thread instead if another one is ending the process: it would be killed anyway,
++// and must not take locks of FEX any more when `SuspendAllThreads` has not seen it.
++static std::unique_lock<decltype(ThreadCreationMutex)> LockUnlessTerminating() {
++  std::unique_lock Lock(ThreadCreationMutex);
++  if (ProcessTerminating) {
++    Lock.unlock();
++    NtTerminateThread(NtCurrentThread(), 0);
++  }
++  return Lock;
++}
++
++// Stops every other thread of the process outside FEX, where it holds none of FEX's locks.
++static void SuspendAllThreads() {
++  std::vector<FEX::Windows::ScopedHandle> Suspended;
++  {
++    const auto Lock = LockUnlessTerminating();
++    ProcessTerminating = true;
++    for (auto& [TID, Thread] : Threads) {
++      if (TID != GetCurrentThreadId()) {
++        // The thread may end, and close its own handle, once the mutex is unlocked.
++        Suspended.emplace_back(FEX::Windows::DupHandle(*GetFrontendThreadData(Thread)->ThreadHandle, THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT));
++        NtSuspendThread(*Suspended.back(), nullptr);
++      }
++    }
++  }
++
++  // This will wait for the threads to be suspended, or to end. They may need the mutex to get there.
++  for (const auto& Thread : Suspended) {
++    CONTEXT TmpContext;
++    TmpContext.ContextFlags = CONTEXT_CONTROL;
++    NtGetContextThread(*Thread, &TmpContext);
++  }
++
++  // One of them may have suspended this thread, and can't resume it any more.
++  for (ULONG Count = 1; Count && !NtResumeThread(NtCurrentThread(), &Count);) {}
++}
++
+ void ProcessTerm(HANDLE Handle, BOOL After, NTSTATUS Status) {
+-  if (!After && CTX) {
+-    std::scoped_lock Lock(CTX->GetCodeInvalidationMutex());
+-    CTX->FlushAndCloseCodeMap();
++  if (After == false) {
++    // Someone called `NtTerminateProcess`. It is FEX's responsibility to spin down the threads in this moment.
++    // After we return from this, WINE will start indiscriminately killing threads with SIGQUIT.
++    // If we don't stop them now, then locks will be held by dead threads while the final process thread is trying to finish.
++    SuspendAllThreads();
++    if (CTX) {
++      // Not under CodeInvalidationMutex: nothing runs in FEX any more, and a thread that was killed earlier may have left it locked.
++      CTX->FlushAndCloseCodeMap();
++    }
++  } else {
++    // The other threads are gone. This one may call `NtTerminateProcess` again, from a DllMain.
++    ProcessTerminating = false;
+   }
+ }
+ 
+@@ -1480,9 +1533,13 @@ NTSTATUS ThreadInit() {
+     ERROR_AND_DIE_FMT("FEX: Failed to enable hardware TSO on guest thread");
+   }
+ 
+-  std::scoped_lock Lock(ThreadCreationMutex);
+-  FEX::Windows::InitCRTThread();
+   const auto CPUArea = GetCPUArea();
++  // Until the thread has a doorbell this one keeps it from being suspended while it holds a lock.
++  volatile ULONG Doorbell {};
++  CPUArea.Area->SuspendDoorbell = const_cast<ULONG*>(&Doorbell);
++
++  const auto Lock = LockUnlessTerminating();
++  FEX::Windows::InitCRTThread();
+ 
+   static constexpr size_t EmulatorStackSize = 0x40000;
+   const uint64_t EmulatorStack =
+@@ -1534,7 +1591,8 @@ NTSTATUS ThreadInit() {
+                             .AMD64_ControlWord = 0x27f};
+   Exception::LoadStateFromECContext(Thread, CPUArea.ContextAmd64().AMD64_Context);
+ 
+-  Thread->FrontendPtr = new FrontendThreadData();
++  Thread->FrontendPtr =
++    new FrontendThreadData(FEX::Windows::DupHandle(GetCurrentThread(), THREAD_QUERY_INFORMATION | THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT));
+ 
+   {
+     auto ThreadTID = GetCurrentThreadId();
+@@ -1556,6 +1614,9 @@ NTSTATUS ThreadInit() {
+ 
+   CPUArea.ThreadState() = Thread;
+   CPUArea.Area->SuspendDoorbell = reinterpret_cast<ULONG*>(&Thread->InterruptFaultPage.InternalData.SuspendDoorbell);
++  if (Doorbell) {
++    *CPUArea.Area->SuspendDoorbell = Doorbell;
++  }
+   return STATUS_SUCCESS;
+ }
+ 
+@@ -1593,8 +1654,9 @@ NTSTATUS ThreadTerm(HANDLE Thread, LONG ExitCode) {
+     return Err;
+   }
+ 
++  // Locked to the end: `SuspendAllThreads` doesn't see this thread once it is not in `Threads`.
++  std::scoped_lock Lock(ThreadCreationMutex);
+   {
+-    std::scoped_lock Lock(ThreadCreationMutex);
+     auto it = Threads.find(ThreadTID);
+     if (it == Threads.end()) {
+       // Thread already terminated
+@@ -1615,6 +1677,9 @@ NTSTATUS ThreadTerm(HANDLE Thread, LONG ExitCode) {
+   }
+   auto ThreadState = CPUArea.ThreadState();
+ 
++  // A suspend of this thread still rings the doorbell, which is freed with the state.
++  static ULONG TerminatedDoorbell;
++  CPUArea.Area->SuspendDoorbell = &TerminatedDoorbell;
+   delete GetFrontendThreadData(ThreadState);
+ 
+   // GDT and LDT are mirrored, only free one.
+--- a/Source/Windows/WOW64/Module.cpp
++++ b/Source/Windows/WOW64/Module.cpp
+@@ -57,6 +57,7 @@ $end_info$
+ #include <atomic>
+ #include <mutex>
+ #include <utility>
++#include <vector>
+ #include <unordered_map>
+ #include <ntstatus.h>
+ #include <windef.h>
+@@ -116,11 +117,13 @@ WOW64_CONTEXT* GetWow64Context() {
+ }
+ 
+ struct FrontendThreadData {
++  FEX::Windows::ScopedHandle ThreadHandle;
+   bool InLockedRWXRead {};
+-  CHPE_V2_CPU_AREA_INFO CpuArea {};
++  CHPE_V2_CPU_AREA_INFO CpuArea {.InSimulation = TRUE}; // Until `BTCpuThreadInit` is done
+   EXCEPTION_RECORD TmpRecord {};
+ 
+-  FrontendThreadData(const TLS& TLS) {
++  FrontendThreadData(const TLS& TLS, FEX::Windows::ScopedHandle&& ThreadHandle)
++    : ThreadHandle {std::move(ThreadHandle)} {
+     CpuArea.SuspendDoorbell = reinterpret_cast<ULONG*>(&TLS.ThreadState()->InterruptFaultPage.InternalData.SuspendDoorbell);
+     TLS.CpuArea() = &CpuArea;
+   }
+@@ -679,10 +682,61 @@ void BTCpuProcessInit() {
+   }
+ }
+ 
++// Set while a thread ends the process, `ThreadCreationMutex` must be locked when accessing
++static bool ProcessTerminating {};
++
++// Locks `ThreadCreationMutex`. Ends the current thread instead if another one is ending the process: it would be killed anyway,
++// and must not take locks of FEX any more when `SuspendAllThreads` has not seen it.
++static std::unique_lock<decltype(ThreadCreationMutex)> LockUnlessTerminating() {
++  std::unique_lock Lock(ThreadCreationMutex);
++  if (ProcessTerminating) {
++    Lock.unlock();
++    NtTerminateThread(NtCurrentThread(), 0);
++  }
++  return Lock;
++}
++
++// Stops every other thread of the process outside FEX, where it holds none of FEX's locks.
++static void SuspendAllThreads() {
++  std::vector<FEX::Windows::ScopedHandle> Suspended;
++  Context::LockJITContext(Context::NeedStateSave::False);
++  {
++    const auto Lock = LockUnlessTerminating();
++    ProcessTerminating = true;
++    for (auto& [TID, Thread] : Threads) {
++      if (TID != GetCurrentThreadId()) {
++        // The thread may end, and close its own handle, once the mutex is unlocked.
++        Suspended.emplace_back(FEX::Windows::DupHandle(*GetFrontendThreadData(Thread)->ThreadHandle, THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT));
++        NtSuspendThread(*Suspended.back(), nullptr);
++      }
++    }
++  }
++
++  // This will wait for the threads to be suspended, or to end. They may need the mutex to get there.
++  for (const auto& Thread : Suspended) {
++    CONTEXT TmpContext;
++    TmpContext.ContextFlags = CONTEXT_CONTROL;
++    NtGetContextThread(*Thread, &TmpContext);
++  }
++
++  // One of them may have suspended this thread, and can't resume it any more.
++  for (ULONG Count = 1; Count && !NtResumeThread(NtCurrentThread(), &Count);) {}
++  Context::UnlockJITContext();
++}
++
+ void BTCpuProcessTerm(HANDLE Handle, BOOL After, ULONG Status) {
+-  if (!After && CTX) {
+-    std::scoped_lock Lock(CTX->GetCodeInvalidationMutex());
+-    CTX->FlushAndCloseCodeMap();
++  if (After == false) {
++    // Someone called `NtTerminateProcess`. It is FEX's responsibility to spin down the threads in this moment.
++    // After we return from this, WINE will start indiscriminately killing threads with SIGQUIT.
++    // If we don't stop them now, then locks will be held by dead threads while the final process thread is trying to finish.
++    SuspendAllThreads();
++    if (CTX) {
++      // Not under CodeInvalidationMutex: nothing runs in FEX any more, and a thread that was killed earlier may have left it locked.
++      CTX->FlushAndCloseCodeMap();
++    }
++  } else {
++    // The other threads are gone. This one may call `NtTerminateProcess` again, from a DllMain.
++    ProcessTerminating = false;
+   }
+ }
+ 
+@@ -694,8 +748,13 @@ void BTCpuThreadInit() {
+     ERROR_AND_DIE_FMT("FEX: Failed to enable hardware TSO on guest thread");
+   }
+ 
++  // Stands in for the CPU area until there is one, so that this thread is not suspended while it holds a lock.
++  volatile ULONG Doorbell {};
++  CHPE_V2_CPU_AREA_INFO StartingCpuArea {.InSimulation = TRUE, .SuspendDoorbell = const_cast<ULONG*>(&Doorbell)};
++  GetTLS().CpuArea() = &StartingCpuArea;
++
+   static constexpr size_t DefaultWow64CS {4};
+-  std::scoped_lock Lock(ThreadCreationMutex);
++  auto Lock = LockUnlessTerminating();
+   FEX::Windows::InitCRTThread();
+   auto* Thread = CTX->CreateThread();
+ 
+@@ -724,9 +783,9 @@ void BTCpuThreadInit() {
+   const auto TLS = GetTLS();
+   TLS.ThreadState() = Thread;
+ 
+-  Thread->FrontendPtr = new FrontendThreadData(TLS);
+-
+   auto ThreadTID = GetCurrentThreadId();
++  Thread->FrontendPtr = new FrontendThreadData(
++    TLS, FEX::Windows::DupHandle(GetCurrentThread(), THREAD_QUERY_INFORMATION | THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT));
+   {
+     std::unique_lock ThreadsMapLock(InvalidationTracker->ThreadsLock);
+     Threads.emplace(ThreadTID, Thread);
+@@ -734,6 +793,12 @@ void BTCpuThreadInit() {
+   if (StatAllocHandler) {
+     Thread->ThreadStats = StatAllocHandler->AllocateSlot(ThreadTID);
+   }
++
++  Lock.unlock();
++  if (Doorbell) {
++    *TLS.CpuArea()->SuspendDoorbell = Doorbell;
++  }
++  Context::UnlockJITContext();
+ }
+ 
+ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -770,11 +835,15 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+     return;
+   }
+ 
++  // Locked to the end: `SuspendAllThreads` doesn't see this thread once it is not in `Threads`.
++  Context::LockJITContext(Context::NeedStateSave::False);
++  std::unique_lock Lock(ThreadCreationMutex);
+   {
+-    std::scoped_lock Lock(ThreadCreationMutex);
+     auto it = Threads.find(ThreadTID);
+     if (it == Threads.end()) {
+       // Thread already terminated
++      Lock.unlock();
++      Context::UnlockJITContext();
+       return;
+     }
+ 
+@@ -788,7 +857,10 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+   }
+   auto ThreadState = TLS.ThreadState();
+ 
+-  TLS.CpuArea() = nullptr;
++  // Stands in for the CPU area, which is freed, so that this thread is still not suspended while it holds a lock.
++  static ULONG TerminatedDoorbell;
++  static CHPE_V2_CPU_AREA_INFO TerminatedCpuArea {.InSimulation = TRUE, .SuspendDoorbell = &TerminatedDoorbell};
++  TLS.CpuArea() = Self ? &TerminatedCpuArea : nullptr;
+   delete GetFrontendThreadData(ThreadState);
+ 
+   // GDT and LDT are mirrored, only free one.
+@@ -799,6 +871,13 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+   if (Self) {
+     FEX::Windows::DeinitCRTThread();
+   }
++
++  Lock.unlock();
++  if (Self) {
++    TLS.CpuArea() = nullptr;
++  } else {
++    Context::UnlockJITContext();
++  }
+ }
+ 
+ void* BTCpuGetBopCode() {
+--- a/Source/Windows/include/winternl.h
++++ b/Source/Windows/include/winternl.h
+@@ -557,6 +557,7 @@ NTSTATUS WINAPI NtQueryValueKey(HANDLE, const UNICODE_STRING*, KEY_VALUE_INFORMA
+ NTSTATUS WINAPI NtQueryVirtualMemory(HANDLE, LPCVOID, MEMORY_INFORMATION_CLASS, PVOID, SIZE_T, SIZE_T*);
+ NTSTATUS WINAPI NtRaiseException(EXCEPTION_RECORD*, CONTEXT*, BOOL);
+ NTSTATUS WINAPI NtReadFile(HANDLE, HANDLE, PIO_APC_ROUTINE, PVOID, PIO_STATUS_BLOCK, PVOID, ULONG, PLARGE_INTEGER, PULONG);
++NTSTATUS WINAPI NtResumeThread(HANDLE, PULONG);
+ NTSTATUS WINAPI NtSetContextThread(HANDLE, const CONTEXT*);
+ NTSTATUS WINAPI NtSetEvent(HANDLE, LONG*);
+ NTSTATUS WINAPI NtSuspendThread(HANDLE, PULONG);

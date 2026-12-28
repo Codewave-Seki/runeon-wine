@@ -1,0 +1,214 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Do not unwind x64 frames past the stack base.
+
+Port of 0112, 0121 and 0155 to the CrossOver Preview 20261211 base.
+
+The search for an exception handler checks a frame against the stack
+limits only after it unwound it, and unwinding a leaf frame reads the
+return address at Rsp. When an earlier frame was misread and left Rsp at
+or above StackBase, that read faulted, the new exception was dispatched
+through the same frames, and the process never got further.
+
+Check before each unwind that the return address lies below StackBase, and
+otherwise end the search with EXCEPTION_STACK_INVALID, as for a frame
+outside the stack (0112). Do the same after a collided unwind, for
+language and TEB handlers (0121), and log the exception that was being
+dispatched there, because the process ends without running its own crash
+handler (0155).
+
+Added here: the ARM64EC dispatcher does the same for x64 frames. An
+address on the emulator's stack is accepted as well. Frames of ARM64EC
+code have their return address in a register and are not checked.
+
+Originals: 0112, 0121, 0155, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/ntdll/signal_arm64ec.c b/dlls/ntdll/signal_arm64ec.c
+index 8ca620d..51ea5f4 100644
+--- a/dlls/ntdll/signal_arm64ec.c
++++ b/dlls/ntdll/signal_arm64ec.c
+@@ -1317,6 +1317,45 @@ static DWORD __attribute__((naked)) call_seh_handler( EXCEPTION_RECORD *rec, ULO
+ }
+ 
+ 
++/**********************************************************************
++ *           is_valid_unwind_rsp
++ *
++ * Unwinding an x64 leaf frame reads the return address at Rsp before the
++ * establisher frame can be checked against the stack limits, so make sure
++ * that slot still lies below the base of the thread or emulator stack.
++ * An arm64 leaf frame has it in Lr.
++ */
++static inline BOOL is_valid_unwind_rsp( const CONTEXT *context )
++{
++    if (RtlIsEcCode( context->Rip )) return TRUE;
++    if (context->Rsp <= (ULONG64)NtCurrentTeb()->Tib.StackBase - sizeof(ULONG64)) return TRUE;
++    return (context->Rsp >= get_arm64ec_cpu_area()->EmulatorStackLimit &&
++            context->Rsp <= get_arm64ec_cpu_area()->EmulatorStackBase - sizeof(ULONG64));
++}
++
++
++/**********************************************************************
++ *           dump_collided_exception
++ *
++ * Ending the search after a collided unwind leaves the process to die
++ * without the application's own crash handler running, so this line is the
++ * only record of the exception that was being dispatched.
++ */
++static void dump_collided_exception( const EXCEPTION_RECORD *rec )
++{
++    LDR_DATA_TABLE_ENTRY *module;
++    ULONG_PTR info0 = rec->NumberParameters > 0 ? rec->ExceptionInformation[0] : 0;
++    ULONG_PTR info1 = rec->NumberParameters > 1 ? rec->ExceptionInformation[1] : 0;
++
++    if (!LdrFindEntryForAddress( rec->ExceptionAddress, &module ))
++        ERR( "dispatching code=%lx at %p (%s+%Ix) info=%Ix,%Ix\n", rec->ExceptionCode, rec->ExceptionAddress,
++             debugstr_us( &module->BaseDllName ), (ULONG_PTR)rec->ExceptionAddress - (ULONG_PTR)module->DllBase,
++             info0, info1 );
++    else
++        ERR( "dispatching code=%lx at %p info=%Ix,%Ix\n", rec->ExceptionCode, rec->ExceptionAddress, info0, info1 );
++}
++
++
+ /**********************************************************************
+  *           call_seh_handlers
+  *
+@@ -1343,6 +1382,14 @@ NTSTATUS call_seh_handlers( EXCEPTION_RECORD *rec, CONTEXT *orig_context )
+ 
+     for (;;)
+     {
++        if (!is_valid_unwind_rsp( &context.AMD64_Context ))
++        {
++            ERR( "invalid stack pointer %I64x (%p-%p)\n", context.Sp,
++                 NtCurrentTeb()->Tib.StackLimit, NtCurrentTeb()->Tib.StackBase );
++            rec->ExceptionFlags |= EXCEPTION_STACK_INVALID;
++            break;
++        }
++
+         status = virtual_unwind( UNW_FLAG_EHANDLER, &dispatch, &context );
+         if (status != STATUS_SUCCESS) return status;
+ 
+@@ -1378,6 +1425,16 @@ NTSTATUS call_seh_handlers( EXCEPTION_RECORD *rec, CONTEXT *orig_context )
+                 TRACE( "nested exception\n" );
+                 break;
+             case ExceptionCollidedUnwind:
++                /* the handler restored the collided unwind's context, which
++                 * the check at the top of the loop has not seen */
++                if (!is_valid_unwind_rsp( &context.AMD64_Context ))
++                {
++                    ERR( "invalid stack pointer %I64x after collided unwind (%p-%p)\n", context.Sp,
++                         NtCurrentTeb()->Tib.StackLimit, NtCurrentTeb()->Tib.StackBase );
++                    dump_collided_exception( rec );
++                    rec->ExceptionFlags |= EXCEPTION_STACK_INVALID;
++                    return STATUS_UNHANDLED_EXCEPTION;
++                }
+                 RtlVirtualUnwind( UNW_FLAG_NHANDLER, dispatch.ImageBase,
+                                   dispatch.ControlPc, dispatch.FunctionEntry,
+                                   &context.AMD64_Context, &dispatch.HandlerData, &frame, NULL );
+@@ -1407,6 +1464,14 @@ NTSTATUS call_seh_handlers( EXCEPTION_RECORD *rec, CONTEXT *orig_context )
+                 TRACE( "nested exception\n" );
+                 break;
+             case ExceptionCollidedUnwind:
++                if (!is_valid_unwind_rsp( &context.AMD64_Context ))
++                {
++                    ERR( "invalid stack pointer %I64x after collided TEB unwind (%p-%p)\n", context.Sp,
++                         NtCurrentTeb()->Tib.StackLimit, NtCurrentTeb()->Tib.StackBase );
++                    dump_collided_exception( rec );
++                    rec->ExceptionFlags |= EXCEPTION_STACK_INVALID;
++                    return STATUS_UNHANDLED_EXCEPTION;
++                }
+                 RtlVirtualUnwind( UNW_FLAG_NHANDLER, dispatch.ImageBase,
+                                   dispatch.ControlPc, dispatch.FunctionEntry,
+                                   &context.AMD64_Context, &dispatch.HandlerData, &frame, NULL );
+diff --git a/dlls/ntdll/signal_x86_64.c b/dlls/ntdll/signal_x86_64.c
+index 8da7100..5749a80 100644
+--- a/dlls/ntdll/signal_x86_64.c
++++ b/dlls/ntdll/signal_x86_64.c
+@@ -293,6 +293,41 @@ static DWORD call_seh_handler( EXCEPTION_RECORD *rec, ULONG_PTR frame,
+ #endif
+ 
+ 
++/**********************************************************************
++ *           is_valid_unwind_rsp
++ *
++ * Unwinding a leaf frame reads the return address at Rsp before the
++ * establisher frame can be checked against the stack limits, so make sure
++ * that slot still lies below StackBase.
++ */
++static inline BOOL is_valid_unwind_rsp( ULONG64 rsp )
++{
++    return rsp <= (ULONG64)NtCurrentTeb()->Tib.StackBase - sizeof(ULONG64);
++}
++
++
++/**********************************************************************
++ *           dump_collided_exception
++ *
++ * Ending the search after a collided unwind leaves the process to die
++ * without the application's own crash handler running, so this line is the
++ * only record of the exception that was being dispatched.
++ */
++static void dump_collided_exception( const EXCEPTION_RECORD *rec )
++{
++    LDR_DATA_TABLE_ENTRY *module;
++    ULONG_PTR info0 = rec->NumberParameters > 0 ? rec->ExceptionInformation[0] : 0;
++    ULONG_PTR info1 = rec->NumberParameters > 1 ? rec->ExceptionInformation[1] : 0;
++
++    if (!LdrFindEntryForAddress( rec->ExceptionAddress, &module ))
++        ERR( "dispatching code=%lx at %p (%s+%Ix) info=%Ix,%Ix\n", rec->ExceptionCode, rec->ExceptionAddress,
++             debugstr_us( &module->BaseDllName ), (ULONG_PTR)rec->ExceptionAddress - (ULONG_PTR)module->DllBase,
++             info0, info1 );
++    else
++        ERR( "dispatching code=%lx at %p info=%Ix,%Ix\n", rec->ExceptionCode, rec->ExceptionAddress, info0, info1 );
++}
++
++
+ /**********************************************************************
+  *           call_seh_handlers
+  *
+@@ -317,6 +352,14 @@ NTSTATUS call_seh_handlers( EXCEPTION_RECORD *rec, CONTEXT *orig_context )
+     nested_frame = 0;
+     for (;;)
+     {
++        if (!is_valid_unwind_rsp( context.Rsp ))
++        {
++            ERR( "invalid stack pointer %p (%p-%p)\n", (void *)context.Rsp,
++                 NtCurrentTeb()->Tib.StackLimit, NtCurrentTeb()->Tib.StackBase );
++            rec->ExceptionFlags |= EXCEPTION_STACK_INVALID;
++            break;
++        }
++
+         status = virtual_unwind( UNW_FLAG_EHANDLER, &dispatch, &context );
+         if (status != STATUS_SUCCESS) return status;
+ 
+@@ -354,6 +397,16 @@ NTSTATUS call_seh_handlers( EXCEPTION_RECORD *rec, CONTEXT *orig_context )
+                 TRACE( "nested exception\n" );
+                 break;
+             case ExceptionCollidedUnwind:
++                /* the handler restored the collided unwind's context, which
++                 * the check at the top of the loop has not seen */
++                if (!is_valid_unwind_rsp( context.Rsp ))
++                {
++                    ERR( "invalid stack pointer %p after collided unwind (%p-%p)\n", (void *)context.Rsp,
++                         NtCurrentTeb()->Tib.StackLimit, NtCurrentTeb()->Tib.StackBase );
++                    dump_collided_exception( rec );
++                    rec->ExceptionFlags |= EXCEPTION_STACK_INVALID;
++                    return STATUS_UNHANDLED_EXCEPTION;
++                }
+                 RtlVirtualUnwind( UNW_FLAG_NHANDLER, dispatch.ImageBase, dispatch.ControlPc,
+                                   dispatch.FunctionEntry, &context, NULL, &frame, NULL );
+                 goto unwind_done;
+@@ -385,6 +438,14 @@ NTSTATUS call_seh_handlers( EXCEPTION_RECORD *rec, CONTEXT *orig_context )
+                 TRACE( "nested exception\n" );
+                 break;
+             case ExceptionCollidedUnwind:
++                if (!is_valid_unwind_rsp( context.Rsp ))
++                {
++                    ERR( "invalid stack pointer %p after collided TEB unwind (%p-%p)\n", (void *)context.Rsp,
++                         NtCurrentTeb()->Tib.StackLimit, NtCurrentTeb()->Tib.StackBase );
++                    dump_collided_exception( rec );
++                    rec->ExceptionFlags |= EXCEPTION_STACK_INVALID;
++                    return STATUS_UNHANDLED_EXCEPTION;
++                }
+                 RtlVirtualUnwind( UNW_FLAG_NHANDLER, dispatch.ImageBase, dispatch.ControlPc,
+                                   dispatch.FunctionEntry, &context, NULL, &frame, NULL );
+                 teb_frame = teb_frame->Prev;

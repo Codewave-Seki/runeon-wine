@@ -1,0 +1,70 @@
+From: AsherJN <105890094+AsherJN@users.noreply.github.com>
+Subject: [PATCH] win32u: Refuse the instance id of a font that was freed.
+
+GetFontFileData() and GetFontFileInfo() take the instance id that
+GetFontRealizationInfo() returns, and a program can keep it longer than the
+font; DirectWrite does for fonts loaded from memory. The table entry of a
+freed font links the list of free entries, but its generation still matched,
+so the entry was read as a font. The call faulted while it held the font
+lock, the lock was never released, and the next thread that used a font
+waited forever.
+
+Free entries are marked, and a font whose file is not loaded yet has no data
+to read.
+
+Source: AsherJN/recall at 04f82cf, patches/wine12-recall.patch.
+Code unchanged, comment shortened.
+LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/win32u/font.c b/dlls/win32u/font.c
+index 4a8dc7b..b55da29 100644
+--- a/dlls/win32u/font.c
++++ b/dlls/win32u/font.c
+@@ -2410,6 +2410,7 @@ struct font_handle_entry
+ {
+     struct gdi_font *font;
+     WORD generation; /* generation count for reusing handle values */
++    WORD used;       /* a free entry's font member links the free list: it is not a font */
+ };
+ 
+ static struct font_handle_entry font_handles[MAX_FONT_HANDLES];
+@@ -2420,7 +2421,8 @@ static struct font_handle_entry *handle_entry( unsigned int handle )
+ {
+     unsigned int idx = LOWORD(handle) - FIRST_FONT_HANDLE;
+ 
+-    if (idx < MAX_FONT_HANDLES)
++    /* a program can keep a handle longer than the font, dwrite's font streams do */
++    if (idx < MAX_FONT_HANDLES && font_handles[idx].used)
+     {
+         if (!HIWORD( handle ) || HIWORD( handle ) == font_handles[idx].generation)
+             return &font_handles[idx];
+@@ -2453,6 +2455,7 @@ static DWORD alloc_font_handle( struct gdi_font *font )
+         return 0;
+     }
+     entry->font = font;
++    entry->used = 1;
+     if (++entry->generation == 0xffff) entry->generation = 1;
+     return MAKELONG( entry - font_handles + FIRST_FONT_HANDLE, entry->generation );
+ }
+@@ -2463,6 +2466,7 @@ static void free_font_handle( DWORD handle )
+ 
+     if ((entry = handle_entry( handle )))
+     {
++        entry->used = 0;
+         entry->font = (struct gdi_font *)next_free;
+         next_free = entry;
+     }
+@@ -7044,7 +7048,12 @@ BOOL WINAPI NtGdiGetFontFileData( DWORD instance_id, DWORD file_index, UINT64 *o
+ 
+     if (!font_funcs) return FALSE;
+     pthread_mutex_lock( &font_lock );
+-    if ((font = get_font_from_handle( instance_id )))
++    if ((font = get_font_from_handle( instance_id )) && !font->private)
++    {
++        /* a linked font is only loaded when a glyph first needs it: it has no data to read yet */
++        RtlSetLastWin32Error( ERROR_INVALID_PARAMETER );
++    }
++    else if (font)
+     {
+         if (font->ttc_item_offset) tag = MS_TTCF_TAG;
+         size = font_funcs->get_font_data( font, tag, 0, NULL, 0 );

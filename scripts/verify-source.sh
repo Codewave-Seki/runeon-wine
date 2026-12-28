@@ -19,24 +19,28 @@ require_file "$marker"
 [[ "$(json_value "$marker" '.baseSourceSha256')" == "$base_archive_sha256" ]] \
   || die "patch marker base SHA-256 mismatch"
 
-for version_file in \
-  "$source_root/dlls/msvcp140/version.rc" \
-  "$source_root/dlls/msvcp140_2/version.rc" \
-  "$source_root/dlls/vcruntime140_1/version.rc"
-do
-  grep -Fq '#define WINE_FILEVERSION 14,50,35719,0' "$version_file" \
-    || die "VC14 builtin version marker missing: $version_file"
-done
+# The VC14 version and CEF process-argument markers come from patches of the
+# CrossOver 26.3 line; other bases carry none of them yet.
+if [[ "$base_id" == crossover-26.3-wine-11.0 ]]; then
+  for version_file in \
+    "$source_root/dlls/msvcp140/version.rc" \
+    "$source_root/dlls/msvcp140_2/version.rc" \
+    "$source_root/dlls/vcruntime140_1/version.rc"
+  do
+    grep -Fq '#define WINE_FILEVERSION 14,50,35719,0' "$version_file" \
+      || die "VC14 builtin version marker missing: $version_file"
+  done
 
-process_source="$source_root/dlls/kernelbase/process.c"
-for marker_text in \
-  'append_steamwebhelper_inprocess_gpu' \
-  'append_socialclubhelper_inprocess_gpu' \
-  'append_socialclubhelper_unsafe_swiftshader' \
-  'append_socialclubhelper_use_angle_swiftshader'
-do
-  grep -Fq "$marker_text" "$process_source" || die "process patch marker missing: $marker_text"
-done
+  process_source="$source_root/dlls/kernelbase/process.c"
+  for marker_text in \
+    'append_steamwebhelper_inprocess_gpu' \
+    'append_socialclubhelper_inprocess_gpu' \
+    'append_socialclubhelper_unsafe_swiftshader' \
+    'append_socialclubhelper_use_angle_swiftshader'
+  do
+    grep -Fq "$marker_text" "$process_source" || die "process patch marker missing: $marker_text"
+  done
+fi
 
 if jq -e '.patches[] | select(.path | contains("cfgmgr32-invalid-notification-handle"))' "$patch_manifest" >/dev/null; then
   cfgmgr32_source="$source_root/dlls/cfgmgr32/main.c"

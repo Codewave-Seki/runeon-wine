@@ -1,0 +1,74 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] server: Check the interrupted wait again after a cooperative suspend.
+
+An ARM64EC thread that gets the suspend signal while it runs emulated
+code or a syscall callback does not stop in the signal handler: it
+sends a select with SELECT_COOPERATIVE_SUSPEND, check_wait() marks its
+context cooperative and returns STATUS_THREAD_WAS_SUSPENDED, and the
+thread runs on to a safe point where the emulator can hand over a
+consistent x86_64 context (WineHQ commits
+b8d8f34ffd8b62be712c8839ed082b40f57f07c8 and
+211e7a3d3b59b8bd8c8810f063434849b1b5e616).
+
+The signal can interrupt the thread while it already waits in the
+server, for example for an event inside a syscall callback. Between
+suspend_thread() and the cooperative select the thread counts as
+suspended, so check_wait() does not satisfy its wait and
+thread_timeout() ignores it: an object signaled in that window stays
+signaled but is not given to the interrupted wait, and an expiring
+timeout is dropped. select_on()
+completes the cooperative wait without checking the interrupted one
+again, and nothing else does until another wake-up reaches the thread.
+The thread then sleeps on a satisfied wait, never reaches the safe
+point, and a caller of NtGetContextThread() on it waits forever.
+Chromium's sampling profiler, which suspends threads and reads their
+context, hung the Steam client this way on a native arm64 build. Wine
+already checks the remaining waits again after a completed wait, a
+timeout and a resume (wake_thread_queue_entry(), thread_timeout(),
+resume_thread()).
+
+After the cooperative wait ends, call wake_thread() when the thread
+still has an interrupted wait. wake_thread() runs check_wait() again,
+which now sees the thread as not suspended: a wait that is satisfied,
+alerted or timed out completes and its wake-up is queued as usual,
+and any other wait keeps waiting. An auto-reset event consumed by
+another waiter in the meantime is not given twice.
+
+This only changes the reply to a select that ends with
+STATUS_THREAD_WAS_SUSPENDED, which only the arm64 client asks for
+(usr1_handler() in signal_arm64.c, for ARM64EC threads in emulated
+code or a syscall callback); the current x86 client has no trigger
+path. No wineserver protocol, shared structure, unix-call or
+configuration change, and no process is matched.
+
+Tested on a native arm64 build with a standalone check: an ARM64EC
+thread sets InSyscallCallback and waits for an auto-reset event, and
+another thread suspends it, sets the event and reads its context.
+Without this patch NtGetContextThread() hung in the first iteration of
+every run, and so did the manual-reset and the repeated suspend cases.
+With it every case passed. The other cases (an event that is never
+set, two waiters on one auto-reset event, a timeout expiring while the
+thread is suspended, a busy thread with no wait) passed without the
+patch as well and only check that nothing else changes; in particular
+the timeout never expired inside the window, so that path is covered
+by code review only. With WINEMSYNC=1 events do not wait in the
+server, and the unpatched build passed every case as well.
+
+---
+--- a/server/thread.c
++++ b/server/thread.c
+@@ -1341,7 +1341,13 @@
+     if ((ret = check_wait( current )) != -1)
+     {
+         /* condition is already satisfied */
+-        set_error( end_wait( current, ret ));
++        unsigned int status = end_wait( current, ret );
++
++        /* Objects signaled and timeouts expired while the thread was marked
++         * suspended were not given to the wait the suspend signal interrupted,
++         * and nothing else checks it again: do it now that it is cooperative. */
++        if (ret == STATUS_THREAD_WAS_SUSPENDED && current->wait) wake_thread( current );
++        set_error( status );
+         return 1;
+     }
+ 

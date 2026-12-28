@@ -1,0 +1,136 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Log where a fault inside a system call happened.
+
+Port of 0163 to the CrossOver Preview 20261211 base.
+
+A fault in Unix code run for a system call returns to the caller as a
+failure status and is logged at TRACE level only, so a default log can't
+show where, for example, an audio driver crashed. Log one ERR line with
+the exception code, the instruction, and the Unix module and nearest
+symbol from dladdr(). The first access violation and the first other fault
+of a process are logged. The first access violation may be an expected
+one, from an invalid buffer, and then hides a later one; +seh shows it.
+
+Changed from 0163: the line is written by one function in unix/debug.c for
+both hosts. It takes the name of its caller, so that an access violation
+is still logged as "handle_syscall_fault fault in system call", which
+launchers look for. On arm64 an illegal instruction and a trap inside a
+system call don't reach handle_syscall_fault(); they are logged as well,
+and handled as before.
+
+dladdr() is called at most twice per process, in the signal handler, and
+can block when the fault happened under the lock of the dynamic loader.
+
+Original: 0163, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/ntdll/unix/debug.c b/dlls/ntdll/unix/debug.c
+index 53516b9..be09b1d 100644
+--- a/dlls/ntdll/unix/debug.c
++++ b/dlls/ntdll/unix/debug.c
+@@ -25,6 +25,7 @@
+ #include "config.h"
+ 
+ #include <assert.h>
++#include <dlfcn.h>
+ #include <fcntl.h>
+ #include <stdarg.h>
+ #include <stdio.h>
+@@ -42,6 +43,7 @@
+ #include "wine/debug.h"
+ 
+ WINE_DECLARE_DEBUG_CHANNEL(pid);
++WINE_DECLARE_DEBUG_CHANNEL(seh);
+ WINE_DECLARE_DEBUG_CHANNEL(timestamp);
+ WINE_DEFAULT_DEBUG_CHANNEL(ntdll);
+ 
+@@ -389,3 +391,37 @@ NTSTATUS WINAPI NtSetDebugFilterState( ULONG component_id, ULONG level, BOOLEAN
+ 
+     return STATUS_SUCCESS;
+ }
++
++
++/***********************************************************************
++ *		log_syscall_fault
++ *
++ * A fault in Unix code run for a system call, where the caller sees the
++ * exception code as a failure status at most: record where it happened.
++ * Access violations, which may come from an invalid caller buffer, are counted
++ * apart from other faults. Only the first of each kind is logged; use +seh for
++ * the rest. func is the signal handler's function, which begins the line:
++ * launchers look for "handle_syscall_fault fault in system call".
++ */
++void log_syscall_fault( const char *func, const EXCEPTION_RECORD *rec )
++{
++    static LONG reported[2];
++    const char *module = "?", *symbol = "?", *slash;
++    ULONG_PTR base = 0, ip = (ULONG_PTR)rec->ExceptionAddress;
++    Dl_info info;
++
++    if (!ERR_ON(seh) || InterlockedExchange( &reported[rec->ExceptionCode != EXCEPTION_ACCESS_VIOLATION], 1 )) return;
++
++    if (dladdr( rec->ExceptionAddress, &info ))
++    {
++        if (info.dli_fname) module = (slash = strrchr( info.dli_fname, '/' )) ? slash + 1 : info.dli_fname;
++        base = (ULONG_PTR)info.dli_fbase;
++        if (info.dli_sname)
++        {
++            symbol = info.dli_sname;
++            base = (ULONG_PTR)info.dli_saddr;
++        }
++    }
++    wine_dbg_log( __WINE_DBCL_ERR, &__wine_dbch_seh, func, "fault in system call: code=%x ip=%lx (%s %s+%lx)\n",
++                  rec->ExceptionCode, ip, module, symbol, ip - base );
++}
+diff --git a/dlls/ntdll/unix/signal_arm64.c b/dlls/ntdll/unix/signal_arm64.c
+index 97b849e..c67f2b5 100644
+--- a/dlls/ntdll/unix/signal_arm64.c
++++ b/dlls/ntdll/unix/signal_arm64.c
+@@ -1207,6 +1207,7 @@ static BOOL handle_syscall_fault( struct thread_data *data, ucontext_t *context,
+     }
+     if ((frame = get_syscall_frame( data )))
+     {
++        log_syscall_fault( __func__, rec );
+         TRACE( "returning to user mode ip=%p ret=%08x\n", (void *)frame->pc, rec->ExceptionCode );
+         REGn_sig(0, context)  = rec->ExceptionCode;
+         REGn_sig(1, context)  = (ULONG_PTR)data->teb;
+@@ -1303,6 +1304,8 @@ static void ill_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
+         }
+     }
+ 
++    /* handle_syscall_fault() doesn't see this fault, or a trap below, which is what __builtin_trap() is here */
++    if (is_inside_syscall( data, SP_sig(sigcontext) )) log_syscall_fault( __func__, &rec );
+     save_context( &context, sigcontext );
+     setup_raise_exception( data, sigcontext, &rec, &context );
+ }
+@@ -1372,6 +1375,7 @@ static void trap_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
+         break;
+     }
+ 
++    if (is_inside_syscall( data, SP_sig(sigcontext) )) log_syscall_fault( __func__, &rec );
+     setup_raise_exception( data, sigcontext, &rec, &context );
+ }
+ 
+diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
+index 4c81aa1..6302149 100644
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -2391,6 +2391,7 @@ static BOOL handle_syscall_fault( struct thread_data *data, ucontext_t *sigconte
+     }
+     if ((frame = get_syscall_frame( data )))
+     {
++        log_syscall_fault( __func__, rec );
+         TRACE_(seh)( "returning to user mode ip=%016lx ret=%08x\n", frame->rip, rec->ExceptionCode );
+         RAX_sig(sigcontext) = rec->ExceptionCode;
+         R13_sig(sigcontext) = (ULONG_PTR)data->teb;
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index 2a2258c..9df2f80 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -440,6 +440,7 @@ extern NTSTATUS wow64_wine_spawnvp( void *args );
+ #endif
+ 
+ extern void dbg_init(void);
++extern void log_syscall_fault( const char *func, const EXCEPTION_RECORD *rec );
+ 
+ extern void close_inproc_sync( HANDLE handle );
+ 

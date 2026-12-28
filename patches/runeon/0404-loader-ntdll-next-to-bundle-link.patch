@@ -1,0 +1,75 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] loader: Find ntdll.so next to the link to a bundled x86_64 loader.
+
+Port of 0126 to the CrossOver Preview 20261211 base.
+
+macOS gives a program Game Mode and other game policies from the
+LSApplicationCategoryType of the bundle it runs from. A signed bundle may
+not hold a symlink that points outside it, so it holds the loader alone,
+started through a symlink next to ntdll.so.
+
+When the directory of the resolved loader is an app bundle's
+Contents/MacOS, first look for ntdll.so next to the path the loader was
+started through, which _NSGetExecutablePath() reports. Any other layout,
+and a failed lookup, takes the existing path.
+
+Changed from 0126: compiled for x86_64 only. The arm64 build has the
+loader in wine.app and its own lookup.
+
+Original: 0126, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/loader/main.c b/loader/main.c
+index 0a5e5c4..7d2122d 100644
+--- a/loader/main.c
++++ b/loader/main.c
+@@ -165,6 +165,35 @@ static const char *get_self_exe(void)
+     return NULL;
+ }
+ 
++#if defined(__APPLE__) && defined(__x86_64__)
++/* An app bundle may hold only the loader, so that macOS reads the bundle's
++ * Info.plist for it; the loader is then started through a symlink placed where
++ * it normally lives, and ntdll.so stays next to that symlink. A bundle cannot
++ * hold a symlink to ntdll.so either, since a signed bundle may not point outside
++ * itself. Only taken when the resolved directory is a bundle's Contents/MacOS.
++ * The arm64 loader has its own bundle, handled in try_dlopen(). */
++static void *try_dlopen_next_to_link( const char *argv0, const char *dir )
++{
++    char *bundle, *link_dir, *path, *p;
++    void *handle;
++
++    if (!(bundle = remove_tail( dir, ".app/Contents/MacOS" ))) return NULL;
++    free( bundle );
++    if (!(link_dir = strdup( argv0 ))) return NULL;
++    if (!(p = strrchr( link_dir, '/' )) || p == link_dir)
++    {
++        free( link_dir );
++        return NULL;
++    }
++    *p = 0;
++    path = build_path( link_dir, "ntdll.so" );
++    handle = dlopen( path, RTLD_NOW | RTLD_NODELETE );
++    free( link_dir );
++    free( path );
++    return handle;
++}
++#endif
++
+ static void *try_dlopen( const char *argv0 )
+ {
+     char *dir, *path, *p;
+@@ -173,6 +202,14 @@ static void *try_dlopen( const char *argv0 )
+     if (!argv0) return NULL;
+     if (!(dir = realpath_dirname( argv0 ))) return NULL;
+ 
++#if defined(__APPLE__) && defined(__x86_64__)
++    if ((handle = try_dlopen_next_to_link( argv0, dir )))
++    {
++        free( dir );
++        return handle;
++    }
++#endif
++
+     if ((p = remove_tail( dir, "/loader" )))
+         path = build_path( p, "dlls/ntdll/ntdll.so" );
+ #if defined(__APPLE__) && defined(__aarch64__)

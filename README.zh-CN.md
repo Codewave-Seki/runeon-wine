@@ -123,4 +123,4 @@ scripts/build-patchset-bundle.sh dist
 
 ## 许可
 
-本仓库中的 Wine 及源自 Wine/CrossOver Wine 的修改以 LGPL-2.1-or-later 授权，见 [`LICENSE`](LICENSE)。上游提交保留原作者信息。本仓库不改变 Runeon App 的许可。
+本仓库中的 Wine 及源自 Wine/CrossOver Wine 的修改以 LGPL-2.1-or-later 授权，见 [`LICENSE`](LICENSE)。其中补丁 `0424` 由其作者仅以 LGPL-2.1 授权（见补丁头），因此包含它的构建适用 2.1 版。上游提交保留原作者信息。本仓库不改变 Runeon App 的许可。

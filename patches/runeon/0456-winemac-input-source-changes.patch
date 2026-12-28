@@ -1,0 +1,61 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] winemac.drv: Notice every change of the selected input source.
+
+The driver learned about a new input source from a notification that AppKit
+sends for a text input context in use. With a keyboard layout selected, no
+key goes through a context, so a switch from ABC to Pinyin or back while a
+program was running had no effect on it.
+
+Also listen to the distributed notification of the Text Input Sources
+API. It is held back while the application is in the background and comes
+when it is active again. The check for a context stays with the AppKit
+notification.
+
+LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+index 12ea682..aa45fee 100644
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -567,13 +567,6 @@ - (void) keyboardSelectionDidChange:(BOOL)force
+     {
+         TISInputSourceRef inputSource, inputSourceLayout;
+ 
+-        if (!force)
+-        {
+-            NSTextInputContext* context = [NSTextInputContext currentInputContext];
+-            if (!context || ![context client])
+-                return;
+-        }
+-
+         inputSource = TISCopyCurrentKeyboardInputSource();
+         inputSourceLayout = TISCopyCurrentKeyboardLayoutInputSource();
+         if (!force && EqualInputSource(inputSource, lastKeyboardInputSource) &&
+@@ -623,6 +616,13 @@ - (void) keyboardSelectionDidChange:(BOOL)force
+     }
+ 
+     - (void) keyboardSelectionDidChange
++    {
++        NSTextInputContext* context = [NSTextInputContext currentInputContext];
++        if (context && [context client])
++            [self keyboardSelectionDidChange:NO];
++    }
++
++    - (void) selectedKeyboardInputSourceChanged:(NSNotification*)notification
+     {
+         [self keyboardSelectionDidChange:NO];
+     }
+@@ -2302,6 +2302,13 @@ - (void) setupObservations
+                          object:nil
+              suspensionBehavior:NSNotificationSuspensionBehaviorDrop];
+ 
++        /* AppKit's notification above only comes while a text input context is
++           in use, which it isn't before the first key goes to an input method. */
++        [dnc addObserver:self
++                selector:@selector(selectedKeyboardInputSourceChanged:)
++                    name:(NSString*)kTISNotifySelectedKeyboardInputSourceChanged
++                  object:nil];
++
+         [dnc addObserver:self
+                 selector:@selector(enabledKeyboardInputSourcesChanged)
+                     name:(NSString*)kTISNotifyEnabledKeyboardInputSourcesChanged

@@ -1,0 +1,22 @@
+From: Sun Fengxin <sunfengxin0511@126.com>
+Subject: [PATCH] winemac: Fix inverted open_hkcu_key() check.
+
+Backport of WineHQ commit 8233e7e4bd1561efabb57705300cf413f03c2f64
+(master after wine-12.0-rc3), unchanged.
+
+HKCU\Software\Wine\Mac Driver\Cursors, which names a macOS cursor for a
+Windows one, was only read when it could not be opened.
+
+diff --git a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
+index b93e0b6..10ba7ee 100644
+--- a/dlls/winemac.drv/mouse.c
++++ b/dlls/winemac.drv/mouse.c
+@@ -173,7 +173,7 @@ CFStringRef copy_system_cursor_name(ICONINFOEXW *info)
+     }
+ 
+     /* @@ Wine registry key: HKCU\Software\Wine\Mac Driver\Cursors */
+-    if (!(key = open_hkcu_key("Software\\Wine\\Mac Driver\\Cursors")))
++    if ((key = open_hkcu_key("Software\\Wine\\Mac Driver\\Cursors")))
+     {
+         char buffer[2048];
+         KEY_VALUE_PARTIAL_INFORMATION *info = (void *)buffer;

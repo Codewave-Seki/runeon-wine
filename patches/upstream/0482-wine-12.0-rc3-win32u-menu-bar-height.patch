@@ -1,0 +1,43 @@
+From: Rémi Bernon <rbernon@codeweavers.com>
+Subject: [PATCH] Revert "win32u: Use NtUserDrawMenuBarTemp to recompute menu bar height."
+
+Backport of WineHQ commit ca34ce600d9b137cb2a6714344e54d460c5240ab
+(wine-12.0-rc3), unchanged. No later commit up to 8233e7e4bd changes it.
+Wine-Bug: https://bugs.winehq.org/show_bug.cgi?id=61027
+
+Calculating the frame of a window drew its menu bar: programs with owner-drawn
+items got WM_DRAWITEM for every WM_NCCALCSIZE. Only measure the items.
+
+Like NtUserDrawMenuBarTemp() before, calc_menu_bar_size() runs without the user
+lock here, so WM_MEASUREITEM can be sent (see 0449). A menu bar without any
+item has no height again.
+
+diff --git a/dlls/win32u/menu.c b/dlls/win32u/menu.c
+index 0212114..45ce848 100644
+--- a/dlls/win32u/menu.c
++++ b/dlls/win32u/menu.c
+@@ -2252,19 +2252,19 @@ static void calc_menu_bar_size( HDC hdc, POINT pos, UINT width, struct menu *men
+ 
+ UINT get_menu_bar_height( HWND hwnd, UINT width, INT org_x, INT org_y )
+ {
+-    RECT rect = { org_x, org_y, org_x + width, 0 };
++    POINT pos = { org_x, org_y };
+     struct menu *menu;
+-    UINT height;
+     HDC hdc;
+ 
+     TRACE( "hwnd %p, width %d, at (%d, %d).\n", hwnd, width, org_x, org_y );
+ 
+-    if ((menu = unsafe_menu_ptr( get_menu( hwnd )))) menu->Height = 0; /* force size recalculate */
++    if (!(menu = unsafe_menu_ptr( get_menu( hwnd )))) return 0;
+ 
+     hdc = NtUserGetDCEx( hwnd, 0, DCX_CACHE | DCX_WINDOW );
+-    height = NtUserDrawMenuBarTemp( hwnd, hdc, &rect, 0, 0 );
++    NtGdiSelectFont( hdc, get_menu_font(FALSE));
++    calc_menu_bar_size( hdc, pos, width, menu, hwnd );
+     NtUserReleaseDC( hwnd, hdc );
+-    return height;
++    return menu->Height;
+ }
+ 
+ static void draw_popup_arrow( HDC hdc, RECT rect, UINT arrow_width, UINT arrow_height )

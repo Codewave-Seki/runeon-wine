@@ -1,0 +1,139 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll, setupapi: Keep the dots that end a name in Unix paths.
+
+Port of 0171 and 0172 to the CrossOver Preview 20261211 base.
+
+collapse_path() drops the dots and spaces that end a name, as Windows
+does, also in paths that come from Unix, where they are part of the
+name. A runtime or prefix under a directory such as /Users/name./ then
+points to a directory that does not exist or to a different one, and the
+first process exits with c0000135.
+
+A new argument keeps them for a converted Unix path. A relative or DOS
+name follows the Windows rule as before, and a path without such a name
+converts as before.
+
+wineboot opens wine.inf through a \\?\ name, which SetupOpenInfFileW()
+normalizes with GetFullPathNameW(). When the normalized name can't be
+opened and differs, open the name as given, as CreateFileW() would. Names
+that open today are tried first and behave as before.
+
+Win32 path APIs still drop the dot from Z:\...\name.\, as on Windows, so
+wine-mono and Gecko under such a runtime, and a current directory under
+such a name, are not covered.
+
+Originals: 0171 and 0172, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/ntdll/unix/file.c b/dlls/ntdll/unix/file.c
+index 85ace54..d1ffcbf 100644
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -3583,8 +3583,11 @@ static NTSTATUS nt_to_unix_file_name( OBJECT_ATTRIBUTES *attr, UNICODE_STRING *n
+  *		collapse_path
+  *
+  * Get rid of . and .. components in the path.
++ *
++ * Windows drops the dots and spaces that end a name, but a Unix name keeps
++ * them. A converted Unix path must keep_dots or it names another directory.
+  */
+-static WCHAR *collapse_path( WCHAR *path )
++static WCHAR *collapse_path( WCHAR *path, BOOL keep_dots )
+ {
+     WCHAR *p, *start, *next;
+ 
+@@ -3646,13 +3649,13 @@ static WCHAR *collapse_path( WCHAR *path )
+         if (*p == '\\')
+         {
+             /* remove last dot in previous dir name */
+-            if (p > start && p[-1] == '.') memmove( p-1, p, (wcslen(p) + 1) * sizeof(WCHAR) );
++            if (!keep_dots && p > start && p[-1] == '.') memmove( p-1, p, (wcslen(p) + 1) * sizeof(WCHAR) );
+             else p++;
+         }
+     }
+ 
+     /* remove trailing spaces and dots (yes, Windows really does that, don't ask) */
+-    while (p > start && (p[-1] == ' ' || p[-1] == '.')) p--;
++    if (!keep_dots) while (p > start && (p[-1] == ' ' || p[-1] == '.')) p--;
+     *p = 0;
+     return path;
+ }
+@@ -3969,7 +3972,7 @@ static NTSTATUS find_drive_nt_root( char *unix_name, unsigned int len,
+             lenW = ARRAY_SIZE(dos_prefixW);
+             lenW += ntdll_umbstowcs( unix_name + pos, len, buffer + lenW, len );
+             buffer[lenW] = 0;
+-            *nt_name = collapse_path( buffer );
++            *nt_name = collapse_path( buffer, TRUE );
+             return status;
+         }
+         if (pos <= 1) break;
+@@ -3999,7 +4002,7 @@ NTSTATUS unix_to_nt_file_name( const char *unix_name, WCHAR **nt, UINT dispositi
+         if (!(buffer = malloc( sizeof(unix_prefixW) + len * sizeof(WCHAR) ))) return STATUS_NO_MEMORY;
+         memcpy( buffer, unix_prefixW, sizeof(unix_prefixW) );
+         ntdll_umbstowcs( unix_name, len, buffer + ARRAY_SIZE(unix_prefixW), len );
+-        collapse_path( buffer );
++        collapse_path( buffer, TRUE );
+     }
+ 
+     *nt = buffer;
+@@ -4120,6 +4123,7 @@ NTSTATUS get_full_path( char *name, const WCHAR *curdir, UNICODE_STRING *nt_name
+ {
+     WCHAR *ret;
+     ULONG prefix_len, len = max( ARRAY_SIZE(unix_prefixW), wcslen(curdir) ) + strlen(name) + 1;
++    BOOL keep_dots = FALSE;
+ 
+     /* special case for Unix file name */
+     if (name[0] == '/' && !find_drive_nt_root( name, strlen(name), &ret, FILE_OPEN ) && ret) goto done;
+@@ -4150,6 +4154,7 @@ NTSTATUS get_full_path( char *name, const WCHAR *curdir, UNICODE_STRING *nt_name
+         /* if we got here, there is no DOS drive */
+         memcpy( ret, unix_prefixW, sizeof(unix_prefixW) );
+         prefix_len = ARRAY_SIZE(unix_prefixW);
++        keep_dots = TRUE;
+     }
+     else if (name[0] == '\\')  /* absolute path */
+     {
+@@ -4171,7 +4176,7 @@ NTSTATUS get_full_path( char *name, const WCHAR *curdir, UNICODE_STRING *nt_name
+     }
+ 
+     ntdll_umbstowcs( name, strlen(name) + 1, ret + prefix_len, len - prefix_len );
+-    collapse_path( ret );
++    collapse_path( ret, keep_dots );
+  done:
+     init_unicode_string( nt_name, ret );
+     return STATUS_SUCCESS;
+@@ -4212,7 +4217,7 @@ NTSTATUS get_nt_path( const WCHAR *name, UNICODE_STRING *nt_name )
+         p += ARRAY_SIZE( nt_prefixW );
+     }
+     wcscpy( p, name );
+-    collapse_path( ret );
++    collapse_path( ret, FALSE );
+     init_unicode_string( nt_name, ret );
+     return STATUS_SUCCESS;
+ }
+diff --git a/dlls/setupapi/parser.c b/dlls/setupapi/parser.c
+index a9c49ff..61da500 100644
+--- a/dlls/setupapi/parser.c
++++ b/dlls/setupapi/parser.c
+@@ -1106,6 +1106,23 @@ HINF WINAPI SetupOpenInfFileW( PCWSTR name, PCWSTR class, DWORD style, UINT *err
+         }
+         GetFullPathNameW( name, len, path, NULL );
+         handle = CreateFileW( path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, 0 );
++        /* A \\?\ name is literal, but GetFullPathNameW() drops a trailing dot
++         * from a directory name, as on Windows. Retry the name as given. */
++        if (handle == INVALID_HANDLE_VALUE && !wcsncmp( name, L"\\\\?\\", 4 ) && wcscmp( name, path ))
++        {
++            WCHAR *literal = wcsdup( name );
++
++            if (literal)
++            {
++                handle = CreateFileW( literal, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, 0 );
++                if (handle != INVALID_HANDLE_VALUE)
++                {
++                    free( path );
++                    path = literal;
++                }
++                else free( literal );
++            }
++        }
+     }
+     else  /* try Windows directory */
+     {

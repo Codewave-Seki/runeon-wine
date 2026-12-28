@@ -1,0 +1,69 @@
+From: Avery Felts <averyfelts@aol.com>
+Subject: [PATCH] ntdll: Keep a thread's native registers when its x64 context is written back.
+
+An x64 context has no room for x13, x14, x23, x24 and x28, so the
+ARM64EC NtSetContextThread() cleared them in the thread it set.
+ARM64EC code does not use them, but the emulator does on its way
+between x64 and native code: a thread suspended there whose context
+was read and written back unchanged crashed or hung as soon as it went
+on. Take them from the thread's current context, unless the new
+context moves the thread elsewhere.
+
+From MetalSharp-Wine commit 2948d60eb241b93e89208231f190053489ba47a7
+(Avery Felts, LGPL-2.1-or-later). Its copy of v16-v31 is left out. On
+this base an x64 context sets them only through CONTEXT_XSTATE, as the
+high halves of the YMM registers, and the copy would overwrite the
+values the caller passed. Without CONTEXT_XSTATE they are lost on the
+unix side instead, which 0325 fixes.
+
+Tested on a native arm64 build. A standalone x86_64 check suspends a
+thread that keeps calling ARM64EC code, reads its context, writes it
+back and resumes it, 3000 times: without this patch each of three runs
+ends in an access violation or a thread that fails or never ends;
+with this patch alone three of three pass, and with 0325 alone they
+still fail, so these registers are the cause. A standalone ARM64EC
+check with known values in the registers finds all five cleared
+without this patch and kept with it, and YMM high halves passed with
+CONTEXT_XSTATE set as before; with the v16-v31 copy of the source
+commit those were lost.
+
+The registers can only be read through a handle with THREAD_GET_CONTEXT
+access: with THREAD_SET_CONTEXT alone they are cleared, and the thread
+can crash, as before. ARM64EC only (signal_arm64ec.c); no structure,
+export, unix-call or wineserver protocol change, and no process is
+matched.
+
+---
+--- a/dlls/ntdll/signal_arm64ec.c
++++ b/dlls/ntdll/signal_arm64ec.c
+@@ -879,12 +879,30 @@ NTSTATUS SYSCALL_API NtReadFile( HANDLE handle, HANDLE event, PIO_APC_ROUTINE ap
+     return status;
+ }
+ 
++/* Keep the registers that an x64 context has no room for (x13, x14, x23, x24 and x28), instead of clearing them.
++ * ARM64EC code doesn't use them, but the emulator does on its way between x64 and native code: a thread suspended there
++ * crashed when its context was read and written back. A context that moves the thread elsewhere has no use for them. */
++static void keep_native_registers( HANDLE handle, ARM64_NT_CONTEXT *arm_ctx )
++{
++    ARM64_NT_CONTEXT cur = { .ContextFlags = CONTEXT_ARM64_CONTROL | CONTEXT_ARM64_INTEGER };
++
++    if (handle == GetCurrentThread()) return;
++    if (syscall_NtGetContextThread( handle, &cur )) return;
++    if ((arm_ctx->ContextFlags & CONTEXT_ARM64_CONTROL) == CONTEXT_ARM64_CONTROL && arm_ctx->Pc != cur.Pc) return;
++    arm_ctx->X13 = cur.X13;
++    arm_ctx->X14 = cur.X14;
++    arm_ctx->X23 = cur.X23;
++    arm_ctx->X24 = cur.X24;
++    arm_ctx->X28 = cur.X28;
++}
++
+ NTSTATUS SYSCALL_API NtSetContextThread( HANDLE handle, const CONTEXT *context )
+ {
+     ARM64_NT_CONTEXT arm_ctx;
+     NTSTATUS status;
+ 
+     if ((status = context_x64_to_arm( &arm_ctx, (ARM64EC_NT_CONTEXT *)context ))) return status;
++    keep_native_registers( handle, &arm_ctx );
+     return syscall_NtSetContextThread( handle, &arm_ctx );
+ }
+ 

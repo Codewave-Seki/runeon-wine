@@ -1,0 +1,42 @@
+From: Hans Leidekker <hans@codeweavers.com>
+Subject: [PATCH] winhttp: Restore default infinite response timeout.
+
+Wine-Bug: https://bugs.winehq.org/show_bug.cgi?id=60966
+
+Backport of WineHQ commit db8ab14355e120eaa3d7019368fa7047eb6aee6d
+(wine-12.0-rc2), adapted. No later commit up to 8233e7e4bd names it.
+
+WinHttpReceiveResponse() gave up after 21 seconds when the program had
+not set WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, whatever its other
+timeouts were, so a server that needs longer to answer failed. Upstream
+found that on Windows the 21 seconds belong to connecting.
+
+Changed here: upstream then waits without limit. The base also ignored
+the receive timeout set with WinHttpSetTimeouts() while it waited for the
+response, and without any limit a program that relies on it would hang.
+The receive timeout now limits this wait like any other receive: 30
+seconds by default, and none if the program sets none.
+
+diff --git a/dlls/winhttp/request.c b/dlls/winhttp/request.c
+index 7a9a490..b44b067 100644
+--- a/dlls/winhttp/request.c
++++ b/dlls/winhttp/request.c
+@@ -43,8 +43,6 @@ WINE_DEFAULT_DEBUG_CHANNEL(winhttp);
+ 
+ #define DEFAULT_KEEP_ALIVE_TIMEOUT 30000
+ 
+-#define ACTUAL_DEFAULT_RECEIVE_RESPONSE_TIMEOUT 21000
+-
+ /* return the size of data available to be read immediately */
+ static DWORD query_data_stream( struct request *request, DWORD *size )
+ {
+@@ -1998,7 +1996,8 @@ static DWORD ensure_cred_handle( struct request *request )
+ 
+ static int get_receive_response_timeout( struct request *request )
+ {
+-    if (request->receive_response_timeout == -1) return ACTUAL_DEFAULT_RECEIVE_RESPONSE_TIMEOUT;
++    /* without a limit of its own, the response has the one of every other receive */
++    if (request->receive_response_timeout == -1) return request->receive_timeout;
+     return request->receive_response_timeout;
+ }
+ 

@@ -1,0 +1,64 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] Windows: Tell Wine that a write protection is the emulator's own.
+
+InvalidationTracker write-protects pages it translated code from with
+NtProtectVirtualMemory(), so the program saw PAGE_EXECUTE_READ on its
+PAGE_EXECUTE_READWRITE page. WriteProcessMemory(), or any code that
+restores the old protection after a write, then made the page read-only
+for good, and the program's next store to it was an access violation.
+
+Add the Wine-private flag WINE_PAGE_EMULATOR_TRAP (0x00100000, Runeon
+Wine patch 0333) to the protections used to set and remove that write
+protection. Wine then keeps the program's protection as it is. A Wine
+without the patch ignores the flag.
+
+With the flag the call fails for a page the program can't write to.
+HandleRWXAccessViolation() gets there when another process made the
+page read-only and the notification is still pending; retrying the
+store would fault forever, so leave the fault to the program.
+
+FEX is MIT licensed (SPDX header of the file kept); this change is
+provided under the same licence.
+
+---
+--- a/Source/Windows/Common/InvalidationTracker.cpp
++++ b/Source/Windows/Common/InvalidationTracker.cpp
+@@ -393,7 +393,10 @@
+       ULONG TmpProt;
+       void* TmpAddress = reinterpret_cast<void*>(FaultAddress);
+       SIZE_T TmpSize = 1;
+-      NtProtectVirtualMemory(NtCurrentProcess(), &TmpAddress, &TmpSize, UntrapProt, &TmpProt);
++      if (NtProtectVirtualMemory(NtCurrentProcess(), &TmpAddress, &TmpSize, UntrapProt, &TmpProt)) {
++        // Another process made the page read-only and the notification is still pending: the fault is the program's own.
++        return false;
++      }
+     }
+     DetectMonoBackpatcherBlock(Thread, HostPc);
+     return true;
+@@ -648,18 +651,22 @@
+   } while (Query.Size);
+ }
+ 
++// Runeon Wine's WINE_PAGE_EMULATOR_TRAP: only the emulator's write protection changes, the program still sees the page as
++// writable. It fails for a page that the program can't write to (any more). Other hosts ignore the flag.
++static constexpr ULONG WineEmulatorTrap = 0x00100000;
++
+ ULONG InvalidationTracker::GetTrapProt(uint64_t Address) const {
+   if (DEPDisabled && DEPPromotedIntervals.Query(Address).Enclosed) {
+-    return PAGE_READONLY;
++    return PAGE_READONLY | WineEmulatorTrap;
+   }
+-  return PAGE_EXECUTE_READ;
++  return PAGE_EXECUTE_READ | WineEmulatorTrap;
+ }
+ 
+ ULONG InvalidationTracker::GetUntrapProt(uint64_t Address) const {
+   if (DEPDisabled && DEPPromotedIntervals.Query(Address).Enclosed) {
+-    return PAGE_READWRITE;
++    return PAGE_READWRITE | WineEmulatorTrap;
+   }
+-  return PAGE_EXECUTE_READWRITE;
++  return PAGE_EXECUTE_READWRITE | WineEmulatorTrap;
+ }
+ 
+ void InvalidationTracker::InvalidateIntervalInternal(uint64_t Address, uint64_t Size) {

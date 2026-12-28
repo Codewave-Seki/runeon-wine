@@ -1,0 +1,34 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Restart the loader with 4 KB pages on arm64 macOS.
+
+preloader_exec() asks for 4 KB pages (posix_spawn attribute, exec in
+place), but only when a process is started through it: children had 4 KB
+host pages, while a program started from the host ran in the first
+process with 16 KB ones. Windows programs expect 4 KB. Protections of
+neighbouring pages were merged there, FEX could not see changed code in
+that process (it write-protects single pages), and Apple's
+CrossArchitecture, which needs 4 KB pages, hung or ended it.
+
+Have pre_exec() ask for the restart when the page size is not 4 KB yet.
+The restart is the existing one: it stays in the same process, the pid
+and the parent do not change, and WINELOADERNOEXEC, removed again right
+after it, keeps it from happening twice. If posix_spawn() fails, the
+existing execv() keeps the 16 KB pages, as before. wineserver is started
+by posix_spawn() without the attribute and keeps 16 KB pages.
+
+arm64 macOS only; the x86_64 loader has 4 KB pages. No structure,
+export, unix-call or wineserver protocol change, and no process is
+matched.
+
+---
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -2305,6 +2305,8 @@
+     }
+ #ifdef HAVE_WINE_PRELOADER
+     return 1;
++#elif defined(__aarch64__)
++    return getpagesize() != 0x1000;  /* preloader_exec() asks for 4 KB pages, as Windows programs expect */
+ #else
+     return 0;
+ #endif

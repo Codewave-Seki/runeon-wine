@@ -1,0 +1,211 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] Complete fixes that the base contains from upstream.
+
+The base contains the upstream commits that 0079, 0087, 0145, 0167 and
+0187 backported, but not the corrections those patches made to them. All
+seven defects are in upstream master as well.
+
+- windowscodecs: IWICDdsDecoder_GetFrame() returned with the decoder's
+  lock held when it refused a frame that is too large (0079).
+- ieframe: navigate_url() used a task without checking its allocation and
+  leaked it when the callback could not be created; navigate_hlink()
+  released a callback that was not created (0079).
+- winhttp: WINHTTP_OPTION_ENABLE_HTTP2_PLUS_CLIENT_CERT read a BOOL from
+  a buffer of any size (0087).
+- ntdll: CFURLCopyResourcePropertyForKey() may succeed without a value,
+  and CFNumberGetValue() was then called with NULL (0145).
+- winecoreaudio: the spatial mixer was used for channel masks that do not
+  describe every channel, which it refuses, so the stream failed; and the
+  wrong variable was cleared before the mixer was looked up (0167).
+- wbemprox: enumerating a key without values doubled a count of zero, so
+  realloc() freed the array and the cleanup freed it again (0187).
+- dbghelp: the unexpected type of a PDB record was reported after the
+  record was freed (0187), in three places.
+
+Originals: 0079, 0087, 0145, 0167, 0187, the parts written by Runeon
+contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/dbghelp/pdb.c b/dlls/dbghelp/pdb.c
+index e2ecade..b622d62 100644
+--- a/dlls/dbghelp/pdb.c
++++ b/dlls/dbghelp/pdb.c
+@@ -3146,8 +3146,9 @@ static enum pdb_result pdb_reader_TPI_fillin_enumlist(struct pdb_reader *pdb, sy
+     if ((result = pdb_reader_TPI_alloc_and_read_full_reftype(pdb, enumlist_cv_typeid, &cv_reftype, &tpi_offset))) return result;
+     if (cv_reftype->generic.id != LF_FIELDLIST_V2)
+     {
++        result = PDB_REPORT_UNEXPECTED("enum list", cv_reftype->generic.id);
+         pdb_reader_free(pdb, cv_reftype);
+-        return PDB_REPORT_UNEXPECTED("enum list", cv_reftype->generic.id);
++        return result;
+     }
+     start = ptr = (const unsigned char *)cv_reftype->fieldlist.list;
+     last = (const unsigned char *)cv_reftype + sizeof(cv_reftype->generic.id) + cv_reftype->generic.len;
+@@ -3197,8 +3198,9 @@ static enum pdb_result pdb_reader_TPI_fillin_enumlist(struct pdb_reader *pdb, sy
+             break;
+ 
+         default:
++            result = PDB_REPORT_UNEXPECTED("enum field list", cv_field->generic.id);
+             pdb_reader_free(pdb, cv_reftype);
+-            return PDB_REPORT_UNEXPECTED("enum field list", cv_field->generic.id);
++            return result;
+         }
+     }
+     pdb_reader_free(pdb, cv_reftype);
+@@ -3268,8 +3270,9 @@ static enum pdb_result pdb_reader_TPI_fillin_UDTlist(struct pdb_reader *pdb, sym
+     if ((result = pdb_reader_TPI_alloc_and_read_full_reftype(pdb, udtlist_cv_typeid, &cv_reftype, &tpi_offset))) return result;
+     if (cv_reftype->generic.id != LF_FIELDLIST_V2)
+     {
++        result = PDB_REPORT_UNEXPECTED("list", cv_reftype->generic.id);
+         pdb_reader_free(pdb, cv_reftype);
+-        return PDB_REPORT_UNEXPECTED("list", cv_reftype->generic.id);
++        return result;
+     }
+     start = ptr = (const unsigned char *)cv_reftype->fieldlist.list;
+     last = (const unsigned char *)cv_reftype + sizeof(cv_reftype->generic.id) + cv_reftype->generic.len;
+diff --git a/dlls/ieframe/navigate.c b/dlls/ieframe/navigate.c
+index 371a09c..f66c879 100644
+--- a/dlls/ieframe/navigate.c
++++ b/dlls/ieframe/navigate.c
+@@ -1062,10 +1062,14 @@ HRESULT navigate_url(DocHost *This, LPCWSTR url, const VARIANT *Flags,
+         task_navigate_bsc_t *task;
+ 
+         task = malloc(sizeof(*task));
+-        if((task->bsc = create_callback(This, url, post_data, post_data_len, headers)))
++        if(!task)
++            hres = E_OUTOFMEMORY;
++        else if((task->bsc = create_callback(This, url, post_data, post_data_len, headers)))
+             push_dochost_task(This, &task->header, navigate_bsc_proc, navigate_bsc_task_destr, This->url == NULL);
+-        else
++        else {
++            free(task);
+             hres = E_OUTOFMEMORY;
++        }
+     }
+ 
+     if(post_data)
+@@ -1116,11 +1120,12 @@ static HRESULT navigate_hlink(DocHost *This, IMoniker *mon, IBindCtx *bindctx,
+     if(This->doc_navigate) {
+         hres = async_doc_navigate(This, url, headers, post_data, post_data_len, FALSE);
+     }else {
+-        if((bsc = create_callback(This, url, post_data, post_data_len, headers)))
++        if((bsc = create_callback(This, url, post_data, post_data_len, headers))) {
+             hres = navigate_bsc(This, bsc, mon);
+-        else
++            IBindStatusCallback_Release(&bsc->IBindStatusCallback_iface);
++        }else {
+             hres = E_OUTOFMEMORY;
+-        IBindStatusCallback_Release(&bsc->IBindStatusCallback_iface);
++        }
+     }
+ 
+     CoTaskMemFree(url);
+diff --git a/dlls/ntdll/unix/file.c b/dlls/ntdll/unix/file.c
+index bdcc1f3..21fad63 100644
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -1878,7 +1878,8 @@ static LONGLONG get_free_bytes_for_important_data(int fd)
+     if (!(path = malloc( MAXPATHLEN ))) goto done;
+     if (fcntl( fd, F_GETPATH, path ) == -1) goto done;
+     if (!(url = CFURLCreateFromFileSystemRepresentation( NULL, (UInt8 *)path, strlen(path), false ))) goto done;
+-    if (!CFURLCopyResourcePropertyForKey( url, kCFURLVolumeAvailableCapacityForImportantUsageKey, &num, NULL )) goto done;
++    /* The call may succeed without a value; fall back to statfs then. */
++    if (!CFURLCopyResourcePropertyForKey( url, kCFURLVolumeAvailableCapacityForImportantUsageKey, &num, NULL ) || !num) goto done;
+     CFNumberGetValue( num, kCFNumberLongLongType, &space );
+     if (space == 0)
+     {
+diff --git a/dlls/wbemprox/reg.c b/dlls/wbemprox/reg.c
+index 2a0fd18..6db039e 100644
+--- a/dlls/wbemprox/reg.c
++++ b/dlls/wbemprox/reg.c
+@@ -293,7 +293,7 @@ static HRESULT enum_values( HKEY root, const WCHAR *subkey, VARIANT *names, VARI
+     {
+         if (i >= count)
+         {
+-            count *= 2;
++            count = count ? count * 2 : 1;
+             if (!(tmp_names = realloc( value_names, count * sizeof(*tmp_names) ))) { hr = E_OUTOFMEMORY; break; }
+             value_names = tmp_names;
+             if (!(tmp_types = realloc( value_types, count * sizeof(*tmp_types) ))) { hr = E_OUTOFMEMORY; break; }
+diff --git a/dlls/windowscodecs/ddsformat.c b/dlls/windowscodecs/ddsformat.c
+index d523d3b..9858265 100644
+--- a/dlls/windowscodecs/ddsformat.c
++++ b/dlls/windowscodecs/ddsformat.c
+@@ -1432,8 +1432,11 @@ static HRESULT WINAPI DdsDecoder_Dds_GetFrame(IWICDdsDecoder *iface,
+     }
+ 
+     if (This->info.pixel_format_bpp && (frame_height == 0 || frame_width >= (UINT_MAX / (This->info.pixel_format_bpp / 8) / frame_height)))
++    {
+         /* Size calculation in CopyPixels may overflow */
+-        return E_FAIL;
++        hr = E_FAIL;
++        goto end;
++    }
+ 
+     hr = DdsFrameDecode_CreateInstance(&frame_decode);
+     if (hr != S_OK) goto end;
+diff --git a/dlls/winecoreaudio.drv/coreaudio.c b/dlls/winecoreaudio.drv/coreaudio.c
+index 28762a2..bbe05af 100644
+--- a/dlls/winecoreaudio.drv/coreaudio.c
++++ b/dlls/winecoreaudio.drv/coreaudio.c
+@@ -920,14 +920,21 @@ static HRESULT get_device_channel_mask(AudioDeviceID dev_id, EDataFlow flow, WOR
+     return S_OK;
+ }
+ 
+-static BOOL use_mixer(AUDCLNT_SHAREMODE share, const WAVEFORMATEX *fmt, DWORD dev_channel_mask)
++static BOOL use_mixer(AUDCLNT_SHAREMODE share, const WAVEFORMATEX *fmt, DWORD dev_channel_mask, WORD dev_channels)
+ {
+     const WAVEFORMATEXTENSIBLE *fmtex = (const WAVEFORMATEXTENSIBLE *)fmt;
++    DWORD fmt_channel_mask = get_format_channel_mask(fmt);
+ 
+     if(share != AUDCLNT_SHAREMODE_SHARED)
+         return FALSE;
+ 
+-    if(get_format_channel_mask(fmt) == dev_channel_mask || fmt->nChannels <= 2)
++    if(fmt_channel_mask == dev_channel_mask || fmt->nChannels <= 2)
++        return FALSE;
++
++    /* The mixer rejects a channel bitmap that doesn't describe every channel, such as the empty
++     * one get_channel_mask() gives above 8 channels; HALOutput only warns about those. */
++    if(__builtin_popcount(fmt_channel_mask) != fmt->nChannels ||
++       __builtin_popcount(dev_channel_mask) != dev_channels)
+         return FALSE;
+ 
+     /* Other formats are not supported in convert_to_canonical() */
+@@ -1014,7 +1021,7 @@ static HRESULT ca_setup_audiounit(AudioDeviceID dev_id, EDataFlow dataflow, AUDC
+ 
+         /* HALOutput doesn't support downmixing, for example, from 5.1 to 2.0. So we need to add a
+          * mixer so that the audio sounds correctly */
+-        if(use_mixer(share, fmt, dev_channel_mask)){
++        if(use_mixer(share, fmt, dev_channel_mask, dev_channels)){
+             AudioComponentDescription comp_desc;
+             AudioComponent comp;
+             AudioStreamBasicDescription mixer_in_asbd, mixer_out_asbd;
+@@ -1022,7 +1029,7 @@ static HRESULT ca_setup_audiounit(AudioDeviceID dev_id, EDataFlow dataflow, AUDC
+             AudioUnitConnection connection;
+             UInt32 algorithm;
+ 
+-            memset(&desc, 0, sizeof(comp_desc));
++            memset(&comp_desc, 0, sizeof(comp_desc));
+             comp_desc.componentType = kAudioUnitType_Mixer;
+             comp_desc.componentSubType = kAudioUnitSubType_SpatialMixer;
+             comp_desc.componentManufacturer = kAudioUnitManufacturer_Apple;
+diff --git a/dlls/winhttp/session.c b/dlls/winhttp/session.c
+index dba1853..3f8f71f 100644
+--- a/dlls/winhttp/session.c
++++ b/dlls/winhttp/session.c
+@@ -365,10 +365,13 @@ static BOOL session_set_option( struct object_header *hdr, DWORD option, void *b
+         return TRUE;
+ 
+     case WINHTTP_OPTION_ENABLE_HTTP2_PLUS_CLIENT_CERT:
+-    {
++        if (buflen != sizeof(BOOL))
++        {
++            SetLastError( ERROR_INSUFFICIENT_BUFFER );
++            return FALSE;
++        }
+         FIXME( "WINHTTP_OPTION_ENABLE_HTTP2_PLUS_CLIENT_CERT: %d\n", *(BOOL *)buffer );
+         return TRUE;
+-    }
+ 
+     default:
+         FIXME( "unimplemented option %lu\n", option );

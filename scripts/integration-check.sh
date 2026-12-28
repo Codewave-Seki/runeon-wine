@@ -29,97 +29,108 @@ fi
 "$script_dir/apply-series.sh" "$candidate_root"
 "$script_dir/verify-source.sh" "$candidate_root"
 
-# The route parser check compiles the patched function itself, so it runs
-# only for a patch set that carries it.
-if grep -Fq 'GRAPHICS_ROUTES_PROTOCOL' "$candidate_root/dlls/ntdll/unix/loadorder.c"; then
-  python3 "$script_dir/../tests/graphics-route-check.py" "$candidate_root" >/dev/null \
-    || die "graphics route parser check failed"
-fi
+# The checks below test patched functions taken from the tree. A check runs when
+# the series lists the patch that needs it, or when the patched source has the
+# feature: a patch that was renumbered, merged or renamed cannot drop its check,
+# and a renamed function fails its check instead of skipping it. Every check is
+# listed as "ran" or "not applicable".
+ran=' '
+listed() { grep -Fqx "patches/$1" "$series_file"; }
+feature() { [[ -f "$candidate_root/$1" ]] && grep -Fq -- "$2" "$candidate_root/$1"; }
+# run_check NAME SCRIPT [ARGS...]
+run_check() {
+  local name="$1" script="$2"
+  shift 2
+  python3 "$script_dir/../tests/$script" "$@" >/dev/null || die "$name check failed"
+  printf 'ran             %s\n' "$name"
+  ran+="$name "
+}
+skip_check() { printf 'not applicable  %s\n' "$1"; }
 
-# Likewise for the dwrite emoji fallback entries.
-if grep -Fq 'L"Segoe UI Emoji"' "$candidate_root/dlls/dwrite/analyzer.c"; then
-  python3 "$script_dir/../tests/emoji-fallback-check.py" "$candidate_root" >/dev/null \
-    || die "dwrite emoji fallback check failed"
-fi
+if feature dlls/ntdll/unix/loadorder.c GRAPHICS_ROUTES_PROTOCOL; then
+  run_check graphics-routes graphics-route-check.py "$candidate_root"
+else skip_check graphics-routes; fi
 
-# The Steam launch selector is checked from the patched functions: with route
-# preparation, by its own check, which also covers the downlevel gate.
-if grep -Fq 'RUNEON_LAUNCH_PREPARE_V1' "$candidate_root/dlls/kernelbase/process.c"; then
-  python3 "$script_dir/../tests/launch-prepare-check.py" "$candidate_root" >/dev/null \
-    || die "Steam launch preparation check failed"
-elif grep -Fq 'RUNEON_D3D12ON7_GUARD_V1' "$candidate_root/dlls/kernelbase/process.c"; then
-  python3 "$script_dir/../tests/d3d12on7-launch-check.py" "$candidate_root" >/dev/null \
-    || die "Steam downlevel selector check failed"
-fi
+if feature dlls/dwrite/analyzer.c 'L"Segoe UI Emoji"'; then
+  run_check dwrite-emoji-fallback emoji-fallback-check.py "$candidate_root"
+else skip_check dwrite-emoji-fallback; fi
 
-# The x64 handler search bound is checked from the patched dispatcher. Gate on
-# the series entry so a renamed helper fails the check instead of skipping it.
-if grep -Fqx 'patches/runeon/0112-ntdll-seh-dispatch-stack-bounds.patch' "$series_file"; then
-  seh_bounds_flag=''
-  if grep -Fqx 'patches/runeon/0121-ntdll-seh-collided-unwind-stack-bounds.patch' "$series_file"; then
-    seh_bounds_flag='--collided'
-  fi
-  python3 "$script_dir/../tests/seh-dispatch-stack-bounds-check.py" ${seh_bounds_flag:+"$seh_bounds_flag"} "$candidate_root" >/dev/null \
-    || die "x64 SEH dispatch stack bounds check failed"
-fi
+# The Steam launch selector: with route preparation, by its own check, which
+# also covers the downlevel gate.
+if feature dlls/kernelbase/process.c RUNEON_LAUNCH_PREPARE_V1; then
+  run_check steam-launch launch-prepare-check.py "$candidate_root"
+elif feature dlls/kernelbase/process.c RUNEON_D3D12ON7_GUARD_V1; then
+  run_check steam-launch d3d12on7-launch-check.py "$candidate_root"
+else skip_check steam-launch; fi
 
-# The winemac context attribute backport is checked from the patched function.
-if grep -Fqx 'patches/upstream/0080-wine-11.19-winemac-context-attribs.patch' "$series_file"; then
-  python3 "$script_dir/../tests/macdrv-context-attribs-check.py" "$candidate_root" >/dev/null \
-    || die "winemac context attribute check failed"
-fi
+# The x64 handler search bound (0112). Collided unwinds have it from 0121 on;
+# only a series with 0112 but without 0121 lacks it there.
+if listed runeon/0112-ntdll-seh-dispatch-stack-bounds.patch && ! listed runeon/0121-ntdll-seh-collided-unwind-stack-bounds.patch; then
+  run_check seh-stack-bounds seh-dispatch-stack-bounds-check.py "$candidate_root"
+elif listed runeon/0112-ntdll-seh-dispatch-stack-bounds.patch || feature dlls/ntdll/signal_x86_64.c is_valid_unwind_rsp; then
+  run_check seh-stack-bounds seh-dispatch-stack-bounds-check.py --collided "$candidate_root"
+else skip_check seh-stack-bounds; fi
 
-# Code page 54936 is checked from the patched conversion helpers.
-if grep -Fqx 'patches/runeon/0115-kernelbase-gb18030-codepage.patch' "$series_file"; then
-  python3 "$script_dir/../tests/gb18030-codepage-check.py" "$candidate_root" >/dev/null \
-    || die "GB18030 code page check failed"
-fi
+# The context attribute backport changes a winemac function that newer bases no
+# longer have, so only the series entry counts.
+if listed upstream/0080-wine-11.19-winemac-context-attribs.patch; then
+  run_check winemac-context-attribs macdrv-context-attribs-check.py "$candidate_root"
+else skip_check winemac-context-attribs; fi
 
-# Two-dimensional BPTC decoding is checked from the patched helper.
-if grep -Fqx 'patches/runeon/0117-winemac-bptc-2d-decode.patch' "$series_file"; then
-  python3 "$script_dir/../tests/bptc-2d-decode-check.py" "$candidate_root" >/dev/null \
-    || die "BPTC decode check failed"
-fi
+if listed runeon/0115-kernelbase-gb18030-codepage.patch || feature dlls/kernelbase/locale.c 'gb18030_linear('; then
+  run_check gb18030-codepage gb18030-codepage-check.py "$candidate_root"
+else skip_check gb18030-codepage; fi
 
-# Spatial audio static objects are checked from the patched channel mapping.
-if grep -Fqx 'patches/runeon/0128-mmdevapi-spatial-static-object-order.patch' "$series_file"; then
-  python3 "$script_dir/../tests/spatial-static-map-check.py" "$candidate_root" >/dev/null \
-    || die "spatial audio static object map check failed"
-fi
+if listed runeon/0117-winemac-bptc-2d-decode.patch || feature dlls/winemac.drv/opengl.c RUNEON_GL_BPTC_DECODE; then
+  run_check bptc-2d-decode bptc-2d-decode-check.py "$candidate_root"
+else skip_check bptc-2d-decode; fi
 
-# Unix path conversion is checked from the patched collapse_path().
-if grep -Fqx 'patches/runeon/0171-ntdll-keep-trailing-dots-in-unix-paths.patch' "$series_file"; then
-  python3 "$script_dir/../tests/unix-path-trailing-dot-check.py" "$candidate_root" >/dev/null \
-    || die "Unix path trailing dot check failed"
-fi
+if listed runeon/0128-mmdevapi-spatial-static-object-order.patch || feature dlls/mmdevapi/spatialaudio.c '{ AudioObjectType_FrontLeft, SPEAKER_FRONT_LEFT }'; then
+  run_check spatial-static-map spatial-static-map-check.py "$candidate_root"
+else skip_check spatial-static-map; fi
+
+if listed runeon/0171-ntdll-keep-trailing-dots-in-unix-paths.patch || feature dlls/ntdll/unix/file.c 'BOOL keep_dots'; then
+  run_check unix-path-trailing-dot unix-path-trailing-dot-check.py "$candidate_root"
+else skip_check unix-path-trailing-dot; fi
+
+# The page protections with the self-modifying code policy, and the status
+# block check, of CrossOver 27 patch sets (0400, 0403).
+if feature dlls/ntdll/unix/virtual.c 'static const BOOL rosetta_smc_step'; then
+  run_check memory-policy memory-policy-check.py "$candidate_root"
+else skip_check memory-policy; fi
 
 # The TCP connection table handler (0210) and its nsiproxy caller (0211) are
-# checked from the patched tree, and against the unpatched one where their
-# results must not change.
-if grep -Fqx 'patches/runeon/0210-server-sample-tcp-state-once.patch' "$series_file"; then
-  python3 "$script_dir/../tests/tcp-connections-single-sample-check.py" "$candidate_root" "$input_source_root" >/dev/null \
-    || die "TCP connection table check failed"
-fi
+# also checked against the unpatched tree, where their results must not change.
+if listed runeon/0210-server-sample-tcp-state-once.patch; then
+  run_check tcp-single-sample tcp-connections-single-sample-check.py "$candidate_root" "$input_source_root"
+else skip_check tcp-single-sample; fi
 
-# The local name refresh of connected TCP sockets (0230) is checked from the
-# patched functions.
-if grep -Fqx 'patches/runeon/0230-server-refresh-connected-socket-name.patch' "$series_file"; then
-  python3 "$script_dir/../tests/connected-socket-name-check.py" "$candidate_root" >/dev/null \
-    || die "connected socket name check failed"
-fi
+# The local name refresh of connected TCP sockets (0230).
+if listed runeon/0230-server-refresh-connected-socket-name.patch; then
+  run_check connected-socket-name connected-socket-name-check.py "$candidate_root"
+else skip_check connected-socket-name; fi
 
-# The runeondxgi wide display mode filter (0215) is checked from the patched
-# functions.
-if grep -Fqx 'patches/runeon/0215-runeondxgi-wide-display-modes.patch' "$series_file"; then
-  python3 "$script_dir/../tests/dxgi-wide-display-modes-check.py" "$candidate_root" >/dev/null \
-    || die "DXGI wide display mode check failed"
-fi
+if listed runeon/0215-runeondxgi-wide-display-modes.patch || feature dlls/runeondxgi/driver.c runeon-dxgi-wide-display-modes-1; then
+  run_check dxgi-wide-display-modes dxgi-wide-display-modes-check.py "$candidate_root"
+else skip_check dxgi-wide-display-modes; fi
 
-# The image path table lookup shared by the policy readers (0221) is checked
-# from the patched header.
-if grep -Fqx 'patches/runeon/0221-runeon-app-policy-paths.patch' "$series_file"; then
-  python3 "$script_dir/../tests/app-policy-paths-check.py" "$candidate_root" >/dev/null \
-    || die "image path table check failed"
+if listed runeon/0221-runeon-app-policy-paths.patch || feature include/wine/runeon_app_policy.h RUNEON_APP_POLICY_PATHS_PROTOCOL; then
+  run_check app-policy-paths app-policy-paths-check.py "$candidate_root"
+else skip_check app-policy-paths; fi
+
+if listed runeon/0487-ntdll-crossarchitecture-directory-list.patch; then
+  run_check emulator-routes emulator-route-check.py "$candidate_root"
+else skip_check emulator-routes; fi
+
+if feature dlls/ntdll/unix/signal_arm64.c RUNEON_METAL_SHADER_CACHE; then
+  run_check metal-shader-cache-expand metal-shader-cache-expand-check.py "$candidate_root"
+else skip_check metal-shader-cache-expand; fi
+
+# Checks a CrossOver 27 patch set has to run; add one with the patch it tests.
+if [[ "$patch_set_id" == cx27p-* ]]; then
+  for name in tcp-single-sample app-policy-paths graphics-routes emulator-routes dxgi-wide-display-modes bptc-2d-decode steam-launch gb18030-codepage spatial-static-map connected-socket-name dwrite-emoji-fallback unix-path-trailing-dot memory-policy seh-stack-bounds metal-shader-cache-expand; do
+    [[ "$ran" == *" $name "* ]] || die "the $name check did not run for $patch_set_id"
+  done
 fi
 
 if "$script_dir/apply-series.sh" "$candidate_root" >"$temp_root/reapply.stdout" 2>"$temp_root/reapply.stderr"; then

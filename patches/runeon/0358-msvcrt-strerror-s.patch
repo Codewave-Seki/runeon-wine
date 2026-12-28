@@ -1,0 +1,168 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] msvcrt: Implement _strerror_s.
+
+Port of 0220 to the CrossOver Preview 20261211 base, same code.
+
+Windows' CRT implements _strerror_s; Wine only had a stub in msvcr80 to
+msvcr120 and ucrtbase, so any caller aborted with an unimplemented
+function exception.
+
+The message is the one _strerror() and __wcserror_s() build: the
+caller's string and ": " when it is not empty, the CRT message for the
+current errno, and a newline. A NULL buffer or a zero size invokes the
+invalid parameter handler and returns EINVAL. A message that does not
+fit is truncated, as strerror_s() already does, instead of failing.
+
+The conformance test 0220 adds to ucrtbase is left out; these builds use
+--disable-tests.
+
+Original: 0220, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/msvcr100/msvcr100.spec b/dlls/msvcr100/msvcr100.spec
+index 348aa7e..f09285b 100644
+--- a/dlls/msvcr100/msvcr100.spec
++++ b/dlls/msvcr100/msvcr100.spec
+@@ -1511,7 +1511,7 @@
+ @ cdecl _strdate_s(ptr long)
+ @ cdecl _strdup(str)
+ @ cdecl _strerror(long)
+-@ stub _strerror_s
++@ cdecl _strerror_s(ptr long str)
+ @ cdecl _strftime_l(ptr long str ptr ptr)
+ @ cdecl _stricmp(str str)
+ @ cdecl _stricmp_l(str str ptr)
+diff --git a/dlls/msvcr110/msvcr110.spec b/dlls/msvcr110/msvcr110.spec
+index 00a3657..64392b1 100644
+--- a/dlls/msvcr110/msvcr110.spec
++++ b/dlls/msvcr110/msvcr110.spec
+@@ -1697,7 +1697,7 @@
+ @ cdecl _strdate_s(ptr long)
+ @ cdecl _strdup(str)
+ @ cdecl _strerror(long)
+-@ stub _strerror_s
++@ cdecl _strerror_s(ptr long str)
+ @ cdecl _strftime_l(ptr long str ptr ptr)
+ @ cdecl _stricmp(str str)
+ @ cdecl _stricmp_l(str str ptr)
+diff --git a/dlls/msvcr120/msvcr120.spec b/dlls/msvcr120/msvcr120.spec
+index d107ee0..1b43cd9 100644
+--- a/dlls/msvcr120/msvcr120.spec
++++ b/dlls/msvcr120/msvcr120.spec
+@@ -1709,7 +1709,7 @@
+ @ cdecl _strdate_s(ptr long)
+ @ cdecl _strdup(str)
+ @ cdecl _strerror(long)
+-@ stub _strerror_s
++@ cdecl _strerror_s(ptr long str)
+ @ cdecl _strftime_l(ptr long str ptr ptr)
+ @ cdecl _stricmp(str str)
+ @ cdecl _stricmp_l(str str ptr)
+diff --git a/dlls/msvcr120_app/msvcr120_app.spec b/dlls/msvcr120_app/msvcr120_app.spec
+index 8014857..825f382 100644
+--- a/dlls/msvcr120_app/msvcr120_app.spec
++++ b/dlls/msvcr120_app/msvcr120_app.spec
+@@ -1420,7 +1420,7 @@
+ @ cdecl _strdate_s(ptr long) msvcr120._strdate_s
+ @ cdecl _strdup(str) msvcr120._strdup
+ @ cdecl _strerror(long) msvcr120._strerror
+-@ stub _strerror_s
++@ cdecl _strerror_s(ptr long str) msvcr120._strerror_s
+ @ cdecl _strftime_l(ptr long str ptr ptr) msvcr120._strftime_l
+ @ cdecl _stricmp(str str) msvcr120._stricmp
+ @ cdecl _stricmp_l(str str ptr) msvcr120._stricmp_l
+diff --git a/dlls/msvcr80/msvcr80.spec b/dlls/msvcr80/msvcr80.spec
+index 917a6e3..1d4b327 100644
+--- a/dlls/msvcr80/msvcr80.spec
++++ b/dlls/msvcr80/msvcr80.spec
+@@ -1043,7 +1043,7 @@
+ @ cdecl _strdate_s(ptr long)
+ @ cdecl _strdup(str)
+ @ cdecl _strerror(long)
+-@ stub _strerror_s
++@ cdecl _strerror_s(ptr long str)
+ @ cdecl _strftime_l(ptr long str ptr ptr)
+ @ cdecl _stricmp(str str)
+ @ cdecl _stricmp_l(str str ptr)
+diff --git a/dlls/msvcr90/msvcr90.spec b/dlls/msvcr90/msvcr90.spec
+index d5a7c49..c71ade8 100644
+--- a/dlls/msvcr90/msvcr90.spec
++++ b/dlls/msvcr90/msvcr90.spec
+@@ -1018,7 +1018,7 @@
+ @ cdecl _strdate_s(ptr long)
+ @ cdecl _strdup(str)
+ @ cdecl _strerror(long)
+-@ stub _strerror_s
++@ cdecl _strerror_s(ptr long str)
+ @ cdecl _strftime_l(ptr long str ptr ptr)
+ @ cdecl _stricmp(str str)
+ @ cdecl _stricmp_l(str str ptr)
+diff --git a/dlls/msvcrt/errno.c b/dlls/msvcrt/errno.c
+index e011eff..05775f9 100644
+--- a/dlls/msvcrt/errno.c
++++ b/dlls/msvcrt/errno.c
+@@ -330,6 +330,31 @@ char* CDECL _strerror(const char* str)
+     return data->strerror_buffer;
+ }
+ 
++/**********************************************************************
++ *		_strerror_s	(MSVCR80.@)
++ */
++int CDECL _strerror_s(char *buffer, size_t nc, const char *str)
++{
++    int err;
++
++    if (!MSVCRT_CHECK_PMT(buffer != NULL)) return EINVAL;
++    if (!MSVCRT_CHECK_PMT(nc > 0)) return EINVAL;
++
++    err = *_errno();
++    if (err < 0 || err > MSVCRT__sys_nerr) err = MSVCRT__sys_nerr;
++
++    /* A message that does not fit is truncated, as strerror_s() does. */
++    buffer[0] = '\0';
++    if (str && *str)
++    {
++        strncat_s(buffer, nc, str, _TRUNCATE);
++        strncat_s(buffer, nc, ": ", _TRUNCATE);
++    }
++    strncat_s(buffer, nc, MSVCRT__sys_errlist[err], _TRUNCATE);
++    strncat_s(buffer, nc, "\n", _TRUNCATE);
++    return 0;
++}
++
+ /*********************************************************************
+  *		perror (MSVCRT.@)
+  */
+diff --git a/dlls/ucrtbase/ucrtbase.spec b/dlls/ucrtbase/ucrtbase.spec
+index 25dd65c..a424f27 100644
+--- a/dlls/ucrtbase/ucrtbase.spec
++++ b/dlls/ucrtbase/ucrtbase.spec
+@@ -1362,7 +1362,7 @@
+ @ cdecl _o__strdate_s(ptr long) _strdate_s
+ @ cdecl _o__strdup(str) _strdup
+ @ cdecl _o__strerror(long) _strerror
+-@ stub _o__strerror_s
++@ cdecl _o__strerror_s(ptr long str) _strerror_s
+ @ cdecl _o__strftime_l(ptr long str ptr ptr) _strftime_l
+ @ cdecl _o__stricmp(str str) _stricmp
+ @ cdecl _o__stricmp_l(str str ptr) _stricmp_l
+@@ -1929,7 +1929,7 @@
+ @ cdecl _strdate_s(ptr long)
+ @ cdecl _strdup(str)
+ @ cdecl _strerror(long)
+-@ stub _strerror_s
++@ cdecl _strerror_s(ptr long str)
+ @ cdecl _strftime_l(ptr long str ptr ptr)
+ @ cdecl _stricmp(str str)
+ @ cdecl _stricmp_l(str str ptr)
+diff --git a/include/msvcrt/string.h b/include/msvcrt/string.h
+index 2427939..5f0cd1b 100644
+--- a/include/msvcrt/string.h
++++ b/include/msvcrt/string.h
+@@ -25,6 +25,7 @@ _ACRTIMP int   __cdecl _strcmpi(const char*,const char*);
+ _ACRTIMP int   __cdecl _strcoll_l(const char*, const char*, _locale_t);
+ _ACRTIMP char* __cdecl _strdup(const char*) __WINE_DEALLOC(free) __WINE_MALLOC;
+ _ACRTIMP char* __cdecl _strerror(const char*);
++_ACRTIMP errno_t __cdecl _strerror_s(char*,size_t,const char*);
+ _ACRTIMP errno_t __cdecl strerror_s(char*,size_t,int);
+ _ACRTIMP int   __cdecl _stricmp(const char*,const char*);
+ _ACRTIMP int   __cdecl _stricoll(const char*,const char*);

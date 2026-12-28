@@ -1,0 +1,29 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] FEXCore: Emulate the x86 memory order by default again.
+
+x86 keeps the order of a program's stores and of its loads. Arm does not,
+so FEX translates them to ordered instructions (TSOEnabled). FEX has this
+on by default. The fork turned the default off in its config and set
+FEX_TSOENABLED from its own Wine's ntdll instead, which this base does not
+have. All i386 and x64 code therefore ran without it: a thread that sees a
+flag another one set could still read the data as it was before.
+
+Restore the default of FEX. FEX_TSOENABLED=0 still turns it off.
+VectorTSOEnabled and MemcpySetTSOEnabled stay off, as in FEX: vector and
+REP MOVS/STOS accesses are not ordered by this.
+
+FEX is MIT licensed (file kept as it is otherwise); this change is
+provided under the same licence.
+
+---
+--- a/FEXCore/Source/Interface/Config/Config.json.in
++++ b/FEXCore/Source/Interface/Config/Config.json.in
+@@ -602,7 +602,7 @@
+       },
+       "TSOEnabled": {
+         "Type": "bool",
+-        "Default": "false",
++        "Default": "true",
+         "AffectsCodeGen": "true",
+         "Desc": [
+           "Controls TSO IR ops.",

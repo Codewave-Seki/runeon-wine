@@ -4,13 +4,13 @@ set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/.." && pwd)"
-base_manifest="$repo_root/base/crossover-26.3-wine-11.0.json"
 patchset_definition="${RUNEON_WINE_PATCHSET_DEFINITION:-}"
 # Selection order: an explicit definition; the root series of a patch-set
-# bundle, which carries exactly one definition; otherwise the newest patch set
-# in the repository.
+# bundle, which carries exactly one definition; otherwise the newest CrossOver
+# 26.3 patch set in the repository. Patch sets on other bases (cx27p-*) are
+# never a default: they are always selected explicitly.
 if [[ -z "$patchset_definition" && ! -f "$repo_root/series" ]]; then
-  patchset_definition="$(cd "$repo_root" && ls -d patchsets/*/ 2>/dev/null | sort -V | tail -n 1)"
+  patchset_definition="$(cd "$repo_root" && ls -d patchsets/cx26.3-*/ 2>/dev/null | sort -V | tail -n 1)"
   patchset_definition="${patchset_definition%/}"
 fi
 if [[ -n "$patchset_definition" ]]; then
@@ -56,13 +56,21 @@ sha256_file() {
 }
 
 load_base_manifest() {
-  require_file "$base_manifest"
   require_file "$patch_manifest"
   require_file "$series_file"
 
-  base_id="$(json_value "$base_manifest" '.baseId')"
+  # The selected patch set names its base; there is no default base.
+  base_id="$(json_value "$patch_manifest" '.baseId')"
+  case "$base_id" in
+    */*|.*|'') die "unsafe base ID in $patch_manifest: $base_id" ;;
+  esac
+  base_manifest="$repo_root/base/$base_id.json"
+  require_file "$base_manifest"
+  [[ "$(json_value "$base_manifest" '.baseId')" == "$base_id" ]] \
+    || die "base definition does not describe $base_id: $base_manifest"
   patch_set_id="$(json_value "$patch_manifest" '.patchSetId')"
-  base_source_url="$(json_value "$base_manifest" '.sourceUrl')"
+  # Empty for a base without a public download (see fetch-source.sh).
+  base_source_url="$(jq -r '.sourceUrl // empty' "$base_manifest")"
   base_archive_name="$(json_value "$base_manifest" '.sourceArchiveName')"
   base_archive_sha256="$(json_value "$base_manifest" '.sourceArchiveSha256')"
   base_source_root="$(json_value "$base_manifest" '.sourceRoot')"
@@ -83,6 +91,10 @@ fetch_component_archive() {
   local url name expected archive actual
 
   require_file "$definition"
+  if jq -e 'has("sourceRepository")' "$definition" >/dev/null; then
+    fetch_git_source_archive "$definition" "$work_root"
+    return
+  fi
   url="$(json_value "$definition" '.sourceUrl')"
   name="$(json_value "$definition" '.sourceArchiveName')"
   expected="$(json_value "$definition" '.sourceArchiveSha256')"
@@ -100,6 +112,63 @@ fetch_component_archive() {
   actual="$(sha256_file "$archive")"
   [[ "$actual" == "$expected" ]] \
     || die "component archive SHA-256 mismatch for $name: expected $expected, got $actual"
+  printf '%s\n' "$archive"
+}
+
+# Builds, if needed, the source archive a Git-pinned definition under base/
+# describes, verifies it and prints its path. The archive holds the pinned
+# commit and its recursive submodules, without the omitted submodules and
+# without Git metadata, packed by create_reproducible_tar_gz under the
+# definition's own bundleTimestamp, so the same commit always yields the same
+# SHA-256. The pinned commit's gitlinks fix every submodule commit, and the
+# SHA-256 covers the packed content.
+fetch_git_source_archive() {
+  local definition="$1"
+  local work_root="$2"
+  local repository commit name expected root bundle_timestamp archive actual scratch
+  local omitted omitted_config=()
+
+  require_file "$definition"
+  require_command git
+  repository="$(json_value "$definition" '.sourceRepository')"
+  commit="$(json_value "$definition" '.sourceCommit')"
+  name="$(json_value "$definition" '.sourceArchiveName')"
+  expected="$(json_value "$definition" '.sourceArchiveSha256')"
+  root="$(json_value "$definition" '.sourceRoot')"
+  bundle_timestamp="$(json_value "$definition" '.bundleTimestamp')"
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "source commit must be a full SHA-1: $commit"
+  case "$name/$root" in
+    */*/*|.*|*/.*|/*|*/) die "unsafe source archive name or root: $name, $root" ;;
+  esac
+  while IFS= read -r omitted; do
+    omitted_config+=(-c "submodule.$omitted.update=none")
+  done < <(jq -r '.omittedSubmodules[]?' "$definition")
+  archive="$work_root/downloads/$name"
+  mkdir -p "$work_root/downloads"
+  if [[ ! -f "$archive" ]]; then
+    scratch="$(mktemp -d "$work_root/downloads/.git-source.XXXXXX")"
+    printf 'fetching %s at %s\n' "$repository" "$commit" >&2
+    (
+      trap 'rm -rf "$scratch"' EXIT
+      umask 022
+      git init -q "$scratch/$root" || die "git init failed"
+      cd "$scratch/$root"
+      git fetch -q --depth 1 "$repository" "$commit" || die "could not fetch $commit"
+      git -c advice.detachedHead=false checkout -q FETCH_HEAD
+      [[ "$(git rev-parse HEAD)" == "$commit" ]] || die "fetched commit differs from $commit"
+      git ${omitted_config[@]+"${omitted_config[@]}"} submodule -q update --init --recursive --depth 1 \
+        || die "could not fetch the submodules of $commit"
+      find . -name .git -prune -exec rm -rf {} +
+      create_reproducible_tar_gz "$scratch/$root" "$scratch/$name"
+      actual="$(sha256_file "$scratch/$name")"
+      [[ "$actual" == "$expected" ]] \
+        || die "source archive SHA-256 mismatch for $name: expected $expected, got $actual"
+      mv "$scratch/$name" "$archive"
+    )
+  fi
+  actual="$(sha256_file "$archive")"
+  [[ "$actual" == "$expected" ]] \
+    || die "source archive SHA-256 mismatch for $name: expected $expected, got $actual"
   printf '%s\n' "$archive"
 }
 
@@ -133,7 +202,9 @@ create_reproducible_tar_gz() {
   )
 
   if tar --version 2>/dev/null | grep -qi 'bsdtar'; then
-    tar --no-recursion --uid 0 --gid 0 --uname root --gname root \
+    # Extended attributes, such as macOS provenance, differ between machines.
+    COPYFILE_DISABLE=1 tar --no-recursion --uid 0 --gid 0 --uname root --gname root \
+      --no-xattrs --no-mac-metadata --no-acls --no-fflags \
       -cf - -C "$bundle_parent" -T "$file_list" | gzip -n >"$archive"
   else
     tar --no-recursion --owner=0 --group=0 --numeric-owner \
@@ -176,5 +247,4 @@ assert_wine_source_root() {
   grep -Fxq "$base_wine_version_line" "$source_root/VERSION" \
     || die "Wine source version mismatch at $source_root/VERSION"
   require_file "$source_root/dlls/kernelbase/process.c"
-  require_file "$source_root/dlls/cfgmgr32/main.c"
 }

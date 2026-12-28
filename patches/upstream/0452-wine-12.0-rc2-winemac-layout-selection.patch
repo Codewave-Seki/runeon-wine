@@ -1,0 +1,23 @@
+From: Marc-Aurel Zent <mzent@codeweavers.com>
+Subject: [PATCH] winemac: Fix layout selection in macdrv_ActivateKeyboardLayout.
+
+Based on a patch by ryoske@live.com.
+
+Backport of WineHQ commit d5fc2b8f6306fa5f82a9c4a1f1c77255e3defd3a
+(wine-12.0-rc2), unchanged. No later commit up to 8233e7e4bd changes it.
+
+A misplaced parenthesis made every layout of the list match.
+
+diff --git a/dlls/winemac.drv/keyboard.c b/dlls/winemac.drv/keyboard.c
+index 981288d..8326313 100644
+--- a/dlls/winemac.drv/keyboard.c
++++ b/dlls/winemac.drv/keyboard.c
+@@ -1292,7 +1292,7 @@ BOOL macdrv_ActivateKeyboardLayout(HKL hkl, UINT flags)
+ 
+     LIST_FOR_EACH_ENTRY(layout, &layout_list, struct layout, entry)
+     {
+-        if (HIWORD(hkl) == layout->layout_id ? layout->layout_id : layout->lang)
++        if (HIWORD(hkl) == (layout->layout_id ? layout->layout_id : layout->lang))
+         {
+             if (macdrv_select_input_source(layout->input_source))
+             {

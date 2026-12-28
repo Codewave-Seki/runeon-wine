@@ -1,0 +1,61 @@
+From: Avery Felts <averyfelts@aol.com>
+Subject: [PATCH] winemac.drv: Match mouse button ups with downs per button.
+
+A button up is passed on only if its down was. The downs were recorded
+per event type, and every button past the right one comes as an "other"
+mouse event. Holding X1 and clicking the middle button let the middle
+button's up clear the record, so the X1 up was dropped. Record the downs
+per button number.
+
+Buttons 5 and up were sent as XBUTTON input with an invalid button, which
+DirectInput stored past the end of its button array. Windows has no such
+buttons without a vendor driver. Drop them.
+
+Source: MetalSharp/MetalSharp-Wine commits
+a5e058e738d3e6ffc752cff3a6fc0e0a483edafb and
+c4fa57708a6827ace29c699c048702e8c8e93dd8. LGPL-2.1-or-later, as Wine.
+Two commits in one patch, code unchanged.
+
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+index 989ae95..52e7702 100644
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -1855,6 +1855,12 @@ - (void) handleMouseButton:(NSEvent*)theEvent
+                             type == NSEventTypeRightMouseDown ||
+                             type == NSEventTypeOtherMouseDown);
+             CGPoint pt = CGEventGetLocation([theEvent CGEvent]);
++            /* Downs are matched with ups per button: every button past the
++               right one is an "other" mouse event, so matching by event type
++               let a middle button's up eat an X button's. */
++            NSInteger buttonNumber = [theEvent buttonNumber];
++            NSUInteger buttonMask = (buttonNumber >= 0 && buttonNumber < sizeof(NSUInteger) * 8) ?
++                                    (NSUInteger)1 << buttonNumber : 0;
+ 
+             if (self.clippingCursor)
+                 [clipCursorHandler clipCursorLocation:&pt];
+@@ -1896,16 +1902,20 @@ - (void) handleMouseButton:(NSEvent*)theEvent
+                     }
+                 }
+                 if (process)
+-                    unmatchedMouseDowns |= NSEventMaskFromType(type);
++                    unmatchedMouseDowns |= buttonMask;
+             }
+             else
+             {
+-                NSEventType downType = type - 1;
+-                NSUInteger downMask = NSEventMaskFromType(downType);
+-                process = (unmatchedMouseDowns & downMask) != 0;
+-                unmatchedMouseDowns &= ~downMask;
++                process = (unmatchedMouseDowns & buttonMask) != 0;
++                unmatchedMouseDowns &= ~buttonMask;
+             }
+ 
++            /* Windows has no mouse buttons past X2 without a vendor driver.
++               Sent on, they would become XBUTTON messages with an invalid
++               button and DirectInput state past its button array. */
++            if (buttonNumber > 4)
++                process = FALSE;
++
+             if (process)
+             {
+                 // In relative mouse mode the click happens at Wine's cursor position.

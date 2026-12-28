@@ -2463,3 +2463,436 @@ Patch set `cx26.3-wine11.0-runeon.54` is `.53` plus `patches/runeon/0231`, in `w
 - Wine's `mfplat`, `mfreadwrite`, `wmvcore` and `mfmediaengine` tests, i386 and x86_64, on a fresh prefix per runtime: the same counts and no failures on both. One `flaky_wine` work-queue refcount check in `mfplat` was reported flaky once on `.54`.
 - Wine's `quartz` `avisplit`, `mpegsplit` and `waveparser` tests (the DirectShow parsers built on wg_parser), i386 and x86_64: the same counts and no failures on both.
 - Not done: the original cutscene and a complete i386/x86_64 WoW64 build of the patch set.
+
+<a id="backports-12.0-rc3-cx27p"></a>
+
+## Wine 12.0-rc1 to rc3 ntdll fixes for the CrossOver Preview base
+
+Five WineHQ commits first released in wine-12.0-rc1 and wine-12.0-rc3 were reviewed for `cx27p-wine11.23-runeon.0`. Upstream was checked up to wine-12.0-rc3 (`c8cb72863a`): no later commit names any of them. All five apply to the base plus the earlier entries without fuzz; the base contains the code each one changes, unmodified by CrossOver, and no earlier patch of the series changes the same function.
+
+### Decisions
+
+| Commit | Release | Decision |
+|---|---|---|
+| `42f7a51255` Don't zero high FP registers when the server context doesn't include them | wine-12.0-rc3 | Taken as `0325`. Fixes `5484caec5e`, which the base has. arm64 contexts only. Reproduced: every write-back of an x64 context cleared v16-v31. |
+| `5981c27087` Stop at the target `__except` record when unwinding in `__C_specific_handler` | wine-12.0-rc3 | Taken as `0326`. Windows behaviour, x86_64 and arm64. Reproduced with the scope table of upstream's test. |
+| `45d4eab691` Fix boundary conditions in `is_inside_thread_stack()` | wine-12.0-rc3 | Taken as `0327`, reviewed individually as address-space code. Fixes `de89ce1bfe`, which the base has. x86_64 and arm64. Reproduced: a guard page right above a stack raised no exception. |
+| `7a89cb87c7` Avoid overflow in `timeout_to_abstime` | wine-12.0-rc3 | Taken as `0412` in place of `0209`, reviewed individually as wineserver code. Reproduced: a relative due time of `-MAXLONGLONG` expired at once. One line is added, because `set_timer()` converts the due time by itself and upstream left that as it was: the timer no longer expired early, but its remaining time was wrong. |
+| `066cdbda71` Factor out `set_frame_pc` | wine-12.0-rc1 | Not taken. It also clears a stale `RESTORE_FLAGS_EMULATION` when the kernel side redirects a thread to a native dispatcher after storing an x64 context. The base has the stale flag, but it only selects the slow return path, and `usr2_handler()` there looks at the program counter again before it enters the emulator, so the thread still goes to the right place. No wrong behaviour was found, and the rest of the commit is a refactor. |
+
+### Validation
+
+- `066cdbda71` was checked on the unpatched arm64 build with an x86_64 program: `NtContinue()` of an x64 context with a user APC queued, `NtRaiseException()` with an x64 context, and an x64 instruction pointer set in a suspended new thread and in the first thread of a suspended new process. All four behaved correctly without it.
+- The results for the four commits taken are in their patch headers. `0326` and `0327` were run on arm64 and x86_64 builds with and without the patches.
+- Upstream's test hunks are left out: they only drop `todo_wine` marks, and the builds are configured with `--disable-tests`.
+- Not covered: Wine's own `ntdll` tests, and any application that hits these defects.
+
+<a id="backports-12.0-rc2-cx27p"></a>
+
+## Wine 12.0-rc1 and rc2 fixes for the CrossOver Preview base
+
+Ten WineHQ commits first released in wine-12.0-rc1 and wine-12.0-rc2, taken for `cx27p-wine11.23-runeon.0`. The base is Wine 11.23 and has none of them.
+
+### Decisions
+
+| Commits | Decision |
+|---|---|
+| The eight commits of `0226` (setupapi, xmllite, wined3d, d3dx9, d3d11) | Taken as `0388`, for the reasons of the [12.0-rc2 sweep](#backports-12.0-rc2-sweep). Upstream's code at upstream's places; the two adaptations of `0226` are not needed on this base. |
+| `97ef6847c6` Send mouse input directly, `cb34d5d2d9` Add GCMouse raw input support | Taken as `0381`, a macOS fix: `WM_INPUT` carried the accelerated deltas of Cocoa events. Only the makefile's context is adapted. |
+
+`0381` does not replace `0156`. It changes the raw motion of `WM_INPUT` only: `SetCursorPos()` still warps the Mac pointer on the main thread for every call, and `WM_MOUSEMOVE` still carries pointer acceleration, which is what games that re-centre the cursor suffer from. `0382` keeps that part of `0156` and takes its motion from `0381`. `0381` also drops the raw motion of a device GCMouse does not report while any mouse is connected, and gives trackpads motion without acceleration; `0382` corrects both by using GCMouse only while a mouse other than a trackpad reports.
+
+### Validation
+
+- Both patches compile without new warnings on arm64 and x86_64 builds.
+- Not covered: Wine's own tests of the modules of `0388`, and GCMouse with a real mouse. The system posts no GCMouse reports for synthetic events.
+
+<a id="fixes-2026-12-cx27p"></a>
+
+## Upstream and downstream fixes of December 2026 for the CrossOver Preview base
+
+WineHQ after wine-11.23 up to master at `8233e7e4bd` (after wine-12.0-rc3), MetalSharp/MetalSharp-Wine, gauthierpiarrette/highball-engine and MathiasKowoll/MacGameFix were searched for defects that `cx27p-wine11.23-runeon.0` still has. A fix was taken only after a program of our own showed the defect on this base. All of them apply without fuzz, and no later upstream commit names one of the eight taken.
+
+### Decisions
+
+| Source | Decision |
+|---|---|
+| WineHQ `480b235e6c` Check for valid relocation directory to relocate a binary | Taken as `0421`. The wineserver protocol does not change. |
+| WineHQ `db8ab14355` Restore default infinite response timeout | Taken as `0423`, adapted. Upstream waits without limit unless the program sets a response timeout. The base also ignores the receive timeout of `WinHttpSetTimeouts()` during that wait, so a program that relies on it would hang; the receive timeout applies instead. |
+| WineHQ `182f51d957`, `aad77110c0`, `7c1a2f86e0`, `929cac9527` in wined3d | Taken as `0426`. The first two were reproduced; the two acquire reads follow from the source and matter on ARM64 only. |
+| WineHQ `6ae20dbd76` Handle DBCS trail bytes correctly in CharPrevExA | Taken as `0427`. Not in a release yet. |
+| WineHQ `91c8ca4b61` Stop at the target `__except` record in msvcrt | Taken as `0428`, the counterpart of `0326`. |
+| MetalSharp `20a19fc7d2`, `35a61446b0`, `cc3b6701bc`, `1d7d69e7ef`, `e38e10ff27`, `00b04e4f20` | Taken unchanged as `0420`, `0425`, `0429`, `0430`, `0432` and `0434`. |
+| MetalSharp `9ebcbeb317` FileAllocationInformation | Mechanism only, as `0431`: the server of this base handles the related classes, so the new one goes there. It also rounds up to a cluster before truncating, as NTFS does; the source truncates to the exact size. |
+| highball-engine `9e01771fdb` A WebSocket owns its connection | Taken as `0424`, LGPL-2.1-only by its author, with checks for a second upgrade and for an option query without a connection. |
+| MacGameFix patches 0035 and 0041 | Taken as `0433`. `FindPackagesByPackageFamily()` is rewritten to answer from the packages this base registers instead of always finding none. |
+| Own | `0422`, the UTC offset of Singapore and Malaysia. Upstream master still has the defect. |
+
+### Validation
+
+- Each patch header or manifest entry gives the result before and after. The programs ran as x64 and i686 on arm64 and x86_64 builds and as ARM64 on arm64, there both started from the host and as a child of another Windows program, which decides the size of the host's pages.
+- Wine's own winhttp tests and the files of the kernelbase, kernel32, ntdll, msvcrt, ucrtbase, msvcr120, ws2_32 and gdi32 tests that use the changed code (29 in all), as x86_64 and i386 programs on both builds, before and after: no new failure. Tests whose result varies from run to run, on the old builds too, were compared or repeated by failing line: out-of-band data in `afd.c` and `sock.c`, `test_shutdown()`, `test_connect_udp()`, and address space totals in `info.c`. Every test of `sock.c` ran in a process of its own, because four of them hang on macOS with and without the patches. Another one, `test_WSASendMsg()`, hung only before `0432`, and `test_completion_port()` failed only before it.
+- Not covered: applications that hit these defects; the memory order of `0426` on a running system; a full disk with `0431`; the scaler of `0420` through a Windows program.
+- Seen on the way and not changed: `UpdateSubresource()` on part of a staging texture has no effect in wined3d, before and after `0426`. An i686 process on arm64 often does not end when one of its threads ends at the same moment, with and without these patches.
+
+<a id="fixes-2026-12-b-cx27p"></a>
+
+## Fixes from athei/wine and Recall for the CrossOver Preview base
+
+athei/wine (branch `arm64-patched` at `e863504fbd`, a macOS port on wine-12.0-rc3) and AsherJN/recall (`04f82cf`, whose Wine 12 port is the same work with changes of its own) were searched for defects that `cx27p-wine11.23-runeon.0` still has. A fix was taken only after a program of our own showed the defect on this base. None of the sources changed the same code again up to these commits.
+
+### Decisions
+
+| Source | Decision |
+|---|---|
+| athei/wine `7f3c148691` Keep writes to copy-on-write pages of read-only views private on macOS | Taken as `0440`, adapted: the pages are not writable before their new protection is recorded. |
+| athei/wine `55f9495b37`, `39d4be1d51`, `46c1683d1b`, `0e1c8511a4`, `d501ed928f`, `3d918cfa7c` | Taken unchanged as `0441`, `0442`, `0443`, `0447`, `0448` and `0449`. |
+| athei/wine `138047e20f` Fix a window handle race, glyph metrics and painting problems | The part about the user lock as `0445`, with two additions: regions are updated by one thread at a time, and winemac.drv checks that the window still has its Cocoa window. The handle race as `0479`; it needs an object other than a window that takes over the handle. The rest changes how text and windows are drawn. |
+| athei/wine `1460327191` Connect in non-blocking mode in WinINet | Taken as `0446`, adapted: a timeout of 0 stays without a limit, for every address of the host. |
+| Recall, `patches/wine12-recall.patch`: the font handle change | Taken as `0444`, with a shorter comment. |
+| athei/wine `707110256a` Support QUEUE_USER_APC_CALLBACK_DATA_CONTEXT on ARM64 | Taken unchanged as `0480`. The special form is still only delivered in an alertable wait, on both hosts. In a 32-bit program the 64-bit pointer to the data is cut to 32 bits, now on arm64 as on x86_64 before; the APC got no usable data there before either: `0480` does not lift this limit of 32-bit programs. |
+| athei/wine `b7002d9ccc` Skip the thread attach of a 64-bit thread in a wow64 process | Taken unchanged as `0481`. Checked with an x64 program on the x86_64 build and an ARM64 program on arm64; an x64 program that starts such a thread on arm64 was not checked. |
+| WineHQ `ca34ce600d` Revert "Use NtUserDrawMenuBarTemp to recompute menu bar height" (wine-12.0-rc3) | Taken unchanged as `0482`. `0449` keeps `NtUserDrawMenuBarTemp()` where it is, as upstream does. A menu bar without any item is now 0 pixels high instead of 19, as in upstream. |
+| athei/wine `2fcc0f9ae5` | Not taken. An `OVERLAPPED` at an odd address faults in ARM64 programs only. This was seen on this base, and no program that needs it is known. |
+| athei/wine `14ad3d7120`, `f32001ae1f`, `e12def48ca`, `f851c3db45`, `e863504fbd` | Not taken: the defect did not show on this base. |
+| Code signature checks, wined3d, display mode and cursor changes, thread and wait performance of athei/wine; the media, headphone and Battle.net changes of Recall | Not taken: large, stricter than the base, or in need of an application that shows the effect. |
+
+### Validation
+
+- The programs ran as x64 and i686 on arm64 and x86_64 builds and as ARM64 on arm64, there both started from the host and as a child of another Windows program, before and after; the result of each is in the manifest entry.
+- Cost of `0440`: making 16 pages copy-on-write for the first time takes about 1 µs more, and one page that is changed, written and changed back 4 to 7 µs more. Pages that are copy-on-write already cost the same.
+- Seen on the way and not changed: `NtWriteVirtualMemory()` into a read-only view, without a protection change before it, still writes to the file when the file is open for writing. In an ARM64 program, running a page while another thread changes its protection can raise an access violation, with and without `0440`.
+- Not covered: applications that hit these defects.
+
+<a id="terminate-caller-2026-12-cx27p"></a>
+
+## wineserver crash when a request ends its own caller
+
+Found with `wineboot -k` on `cx27p-wine11.23-runeon.0` and fixed as `0483`; not a backport.
+
+- **Module and change**: `server`, `req_terminate_process()` in `server/process.c`. The caller is checked before it is read. It stops there: no protocol, structure or termination rule changes.
+- **Defect**: present in the pinned base without any patch. WineHQ master at `079aa87996` has the same code.
+- **Same mistake elsewhere**: every other caller of `terminate_process()`, `terminate_job()`, `kill_process()` and `kill_thread()` was read; none uses `current` afterwards without a check.
+- **Validation**: see the manifest entry. `wineboot -k` returns 0 also when wineserver crashed, so its exit status shows nothing.
+
+<a id="input-2026-12-cx27p"></a>
+
+## Input, window and gamepad fixes of December 2026 for the CrossOver Preview base
+
+The Mac driver, imm32, win32u's cursor clipping, winebus.sys, xinput and Windows.Gaming.Input of `cx27p-wine11.23-runeon.0` were compared with WineHQ up to master at `8233e7e4bd` (after wine-12.0-rc3), MetalSharp/MetalSharp-Wine, athei/wine, MathiasKowoll/MacGameFix and AsherJN/recall. A fix was taken if a program of our own showed the defect on this base or, for three patches only, if the defect is in the source of this base ("Taken without reproduction" below).
+
+### Decisions
+
+| Source | Decision |
+|---|---|
+| WineHQ `92fa9c735c` Return FALSE in ImeProcessKey for closed IME contexts | Taken as `0451`. Alone it would end composing in programs that create their own input context, so `0450` opens those first. |
+| WineHQ `d5fc2b8f63` layout selection, `8233e7e4bd` cursor names | Taken as `0452` and `0453`. The second only concerns the `Cursors` key; the other Mac Driver options are read elsewhere. |
+| MetalSharp `fdbf814e13` Command stays down | Taken as `0457`, extended to keys other than modifiers when the application becomes active. It covers what Recall's key release patches do, so those are not taken as well. |
+| MetalSharp `a5e058e738` with `c4fa57708a`, `4583303d94`, `278fff40e1`, `a09ae405fc`, `2fc555b4e8`, `647d63949b` | Taken as `0458`, `0460`, `0464` to `0467`; unchanged but for `0460` and `0467`. On the main thread, `0460` sets the mode at once: its own wait has no such shortcut, which `0459` gave `OnMainThread()`. In `0467` reading the vibration takes the new lock as well. |
+| MetalSharp `01af17e19f`, `3ef19664de`; athei/wine `88d0d6830e` | Taken unchanged as `0459`, `0462` and `0463`, without reproduction; see below. |
+| athei/wine `96bf4590e8` | Taken unchanged as `0461`. `0460` and `0461` are needed together. |
+| Own | `0450`; `0454`, keys an input method takes without effect; `0455`, `WM_CANCELMODE` without a change; `0456`, changes of the input source while a program runs. |
+| MetalSharp `c1e20bd530` | Not applicable: this base does not set the presentation options. |
+| MetalSharp `f8cbbb7b09` windows above a full screen window, `9a1cc5bae6` bring Wine to the front | Not taken. Both change which window is in front for every program and need evidence from real use. |
+| MetalSharp `04997ebede` display metrics in every process, `3aa37cf6dd` inverting cursors | Not taken. The first needs Retina mode and a mode change by another process; the second changes how cursors look. |
+| Default display modes, notch area, refresh rate, scroll momentum, system shortcuts | Not taken. Policies that change the default for every program. |
+| DualSense and DualShock 4 features, tablets, 3D mice, force feedback wheels | Not taken. New features, not fixes. |
+
+<a id="input-2026-12-cx27p-by-source"></a>
+
+### Taken without reproduction
+
+A fix from another fork is reproduced on this base before it is taken. These three patches are exceptions: the fault their authors describe was not reproduced here. The exception covers them alone and is not a precedent.
+
+| Patch | Defect in the source of this base | Why it is taken | To be checked |
+|---|---|---|---|
+| `0459` | `-[WineContentView viewWillDraw]` runs on the main thread and calls `macdrv_update_opengl_context()`, which calls `OnMainThread()` without asking which thread it is on. That queues a request only the main thread serves and waits for it. | On the main thread the wait could only end in a hang, so the shortcut replaces no working behaviour, and no other thread takes it. | OpenGL and Direct3D 9 programs that open, resize and move windows while they draw. |
+| `0462` | `iohid_bus_wait()` held `iohid_cs` during a run loop call that returns after a HID event or 10 seconds; `iohid_device_stop()`, called on another thread when a device is removed, takes the same lock. | The lock only protects the device list and is now held wherever the list is used. A real pad is needed to show the fault. | A pad that SDL does not drive: removed while idle and in use, and connected again. |
+| `0463` | The device pointer from the matching callback was stored without a reference. `iohid_device_stop()` uses it after the removal callback, when the IOHID manager has released it. | One retain when the pointer is stored and one release when Wine's device is destroyed. A real pad is needed to show the fault. | As for `0462`, several times in a row. |
+
+### Notes
+
+- `0460`: the driver sets a mode only for `NtUserChangeDisplaySettings()`, and nothing in Wine calls that on the main thread of macOS. That thread is a system thread without a TEB: it owns no window and runs no Windows code, and the call faults in win32u when a test makes it there. The mode is restored after a program ends by a thread of explorer. The check for the main thread is therefore a safeguard, not the fix of a fault that was seen.
+- `0464`: every access to the vibration state of XInput already holds `xinput_cs`; nothing had to be added.
+- `0466` is an answer for compatibility, not the charge of the pad: every connected pad is wired and full, also a wireless one. `XINPUT_BATTERY_INFORMATION` also has `BATTERY_TYPE_UNKNOWN`. Which of the two suits programs better is to be compared with a real wireless pad.
+
+### Validation
+
+- Each patch header or manifest entry gives the result before and after. The programs ran as x86_64 and i686 on arm64 and x86_64 builds. A helper library in the test's own processes played the part of macOS: key and button events, the selected input source, a virtual SDL pad.
+- Every patch builds on its own on top of those before it.
+- The windows of `0383` were looked at on the screen for the first time: the transparent part, the control window and the state after the frame is reset are as intended on both builds.
+- `0454` with an input method played by the helper library: keys that start, continue, commit or cancel a composition reach the program no more often than without the patch.
+- Not covered: composing text and switching the input source by hand, Command-Tab with real focus, a real mouse, a real pad and its removal.
+
+<a id="fex-memory-order-2026-12-cx27p"></a>
+
+## x86 memory order in FEX
+
+x86 keeps the order of a program's stores and of its loads; Arm does not. The fork, then pinned at `b5585a7959`, had turned FEX's emulation of that order off in its configuration and sets `FEX_TSOENABLED` in the `ntdll` of its own Wine instead. This base has no such code, so every i386 and x64 program ran without the order. FEX up to `430bc73b52` and the fork up to `469b43766c` were read for changes to it.
+
+### Decisions
+
+| Source | Decision |
+|---|---|
+| Own | Taken as FEX `0004`: `TSOEnabled` is on by default again, as in FEX itself. |
+| MetalSharp `26fe32820d` hardware TSO per thread | Taken as FEX `0005` (now part of the pinned source, see [below](#fex-upgrade-2026-12-cx27p)), placed before the code of `0003`. If a thread cannot enable it once the process has settled on hardware, the process now ends with `NtTerminateProcess()`: with the original assertion an i386 process went on without the thread, and an x64 one with a vectored exception handler hung. A failed call is reported on stderr, and `FEX_DISABLE_HW_TSO` is read once per process. |
+| MetalSharp `11557e5416` code cache configuration, `c5182a17ff` redundant barriers | Not taken here. The code cache is off by default, and the second is an optimisation of the software emulation. Both came with the [later upgrade](#fex-upgrade-2026-12-cx27p). |
+| MetalSharp `afa5a21673` 64-bit FIST | Not taken here: it has nothing to do with memory order. It came with the [later upgrade](#fex-upgrade-2026-12-cx27p); the build described here has the fault. i386 programs use reduced x87 precision by default, and there `FISTP` to 64 bits stored the integer indefinite value for a small number, every time, when a vector load before it in the same block had left a NaN or a value beyond 64 bits, such as four floats of 500, in the register; `FISTTP` of a number too large stored the largest integer. Full precision and Rosetta give the right results. |
+
+### Behaviour
+
+- `0004` alone restores FEX's default emulation for ordinary loads and stores. Vector accesses, and a flag written by a string instruction, stay unordered, as with FEX's defaults.
+- With `0005` macOS orders all of these. `thread_set_x86_64_compat()` failed in a process without the entitlement `com.apple.developer.cross-architecture-support`; Wine itself does not start without it either, so the fallback was tested with calls made to fail.
+- FEX tries twice while a process starts, before it translates code: when it creates its context and when it sets up its handler for unaligned accesses. It uses software only if both fail. From then on the mode is fixed; with hardware, a thread whose call fails ends the process, the first thread included.
+- The call also lets the host set x86's PF and AF in NZCV. FEX does not use them on macOS.
+
+### Validation
+
+Native arm64 build on an M3 Max, x64 and i386 programs. "Software" is `FEX_DISABLE_HW_TSO=1`.
+
+- Two threads that pass data with a flag, 5 seconds for each kind of store: without the order 35 to 2075 violations everywhere, in two series. Software: none with ordinary stores or a string operation before an ordinary flag, 726 to 3764 with vector stores, 10 and 16 with a flag written by a string instruction (x64). Hardware: none. The same probe finds none under Rosetta.
+- With the calls of the later threads skipped but reported as successful, the violations return.
+- Only the first call made to fail: the second succeeds and the process runs with hardware, without violations. The first two made to fail: it runs with software, with none for ordinary stores and 623 (x64) and 3026 (i386) for vector stores, as with `FEX_DISABLE_HW_TSO=1`.
+- One later call made to fail, also in 80 runs with threads that start all the time: every process ended at once and none was left. The exit code seen on the host was 187, the low byte of the `STATUS_NOT_SUPPORTED` in the source.
+- Without the order, an i386 Direct3D 9 loop on wined3d crashed or hung in half of the runs, some with an invalid command in wined3d's queue; with either way of ordering in none.
+- Flags and floating point results of random operations are the same with and without hardware TSO.
+- Time against software, less is faster: a queue between two threads -71 to -76%, an i386 sort -11%, an unrolled vector loop over 256 KB +18% on x64 and none on i386, another one +1 to +3% on x64 and +9 to +13% on i386, a benchmark of `REP MOVS` +12% on x64 and +25% on i386. The x64 loop is as slow with no ordering at all, which suggests the layout of the code rather than the ordering; that is not proven. Frame times: a Direct3D 9 loop +4% on x64 and +1% on i386, an x64 Direct3D 11 loop equal.
+- Throughput against software: copies of 256 KB and more 11 to 15% lower, fills of that size 27 to 33% lower. For small `REP MOVS` and `REP STOS` on i386 it is several times higher, but there software is as slow as no ordering, so this is not a gain from ordering.
+- Of the four settings tested (off, software, software with vector and `REP` ordering, hardware), hardware passes every order test and avoids the cost of the third, where a `REP MOVS` copy takes about 16 times as long.
+- Not covered: games, other Apple silicon generations, macOS other than 27.0.1.
+
+<a id="fex-upgrade-2026-12-cx27p"></a>
+
+## FEX fork upgraded to 469b43766c
+
+The pinned commit of the MetalSharp-Wine fork moves from `b5585a7959` to `469b43766c`, the head of its `source/fex` branch on 2026-12-26. The submodules are the same.
+
+### What the upgrade brings
+
+| Source | Review |
+|---|---|
+| MetalSharp `26fe32820d` hardware TSO per thread | Was FEX `0005`. That patch now holds only the difference: a thread that cannot enable hardware ordering ends the process reliably, a failed call is reported on stderr, and `FEX_DISABLE_HW_TSO` is read once per process. |
+| MetalSharp `11557e5416` code cache and exit | The code cache stays off by default. The change at process exit conflicts with `0003` and is replaced, see below. |
+| MetalSharp `afa5a21673` 64-bit FIST | Fixes the fault described [above](#fex-memory-order-2026-12-cx27p) for i386 programs. |
+| MetalSharp `c5182a17ff` redundant barriers | The part that always runs removes a second `LFENCE`, `SFENCE` or `MFENCE` within a block when no memory access that it orders lies between the two. It assumes a weakly ordered host, so it holds with hardware ordering and with the software emulation. The part for vector accesses only runs with `FEX_VECTORTSOENABLED=1` in software. No defect was found by reading; no change. |
+
+### Process exit
+
+At exit the fork takes `CodeInvalidationMutex` and closes the code map. `0003` does not take the mutex:
+
+- The code map exists only with the code cache on. With it off, the fork's lock protects nothing, and it waits for ever if a thread that was ended with `TerminateThread()` had left the mutex locked.
+- The lock does not cure the hang `0003` is for: the other threads go on after it and are ended with other locks held.
+- `0003` first stops every other thread outside FEX. Nothing uses the code map then, so it is closed without the mutex.
+
+### L2 code lookup cache
+
+Stays off, as in FEX and in the fork; L1 stays dynamic. The fork's Wine turns L2 on from its `ntdll` and fixes the size of L1 (`FEX_DYNAMICL1CACHE=0`). Both ways were tried with 30000 functions called in random order:
+
+| Setting | ns for a call, first seconds | After about 5 seconds | Footprint, 16 threads |
+|---|---|---|---|
+| L2 off, L1 dynamic (kept) | 80 to 97 | 31 to 33 | 51 to 53 MB |
+| L2 on, L1 dynamic | 40 | 39 to 41 | 513 to 518 MB |
+| L2 on, L1 fixed | 32 | 32 to 33 | 762 to 771 MB |
+
+- L2 on only helps in the first seconds. The dispatcher answers most misses of L1 from L2 itself, the count that makes L1 grow does not see them, and L1 stays small.
+- L2 has room for about 2047 pages of code in each thread and is emptied as a whole when it is full. With 160000 functions the first 5 to 6 seconds were 5 to 8 times slower with it.
+- It takes about 30 MB for each thread that runs this much code.
+
+### A lock of i386 ntdll at exit
+
+An i386 process with many threads that end at the same moment as the process could hang. The threads wait for the loader lock through `RtlWaitOnAddress()`, which holds a spin lock of `futex_queues` in the i386 `ntdll` for a few instructions. A thread ended there leaves it locked, and the last thread spins on it. FEX `0003` cannot see this lock: it belongs to translated code, not to FEX. In the hung processes one thread was left and the lock of a queue was held.
+
+The fault is older than the upgrade: the build before it hangs with the same lock held (6 of 1200 runs). The upgrade makes it more frequent in the test written for it, with 32 threads and eight processes at a time: 51 hangs in 5880 runs against 11 in 5880, over five series, three of them mixed with runs of other thread counts. The rates differ much between the series. The old source built again on the same day had 3 in 2000, so it is the source and not the build. Taking out `c5182a17ff` or `11557e5416`, or turning L2 off, did not lower the rate; `afa5a21673` alone and combinations were not tried. What changes the timing is not known.
+
+Wine patch `0486` clears the queues in `RtlExitUserProcess()` once the other threads are gone. It relies on FEX `0003`: `wow64` calls `BTCpuProcessTerm( 0, FALSE )` before the system call, and that waits until every other thread has stopped. On x86_64 `NtTerminateProcess( 0 )` only sends a signal to the threads, so the patch does nothing there.
+
+FEX `0003` does not check whether it could suspend each thread. A process that cannot get another handle, at about 16.7 million or without memory, could end with a thread still running, and the queues cleared under it. That is accepted: such a process is ending anyway.
+
+- 32 threads: no hang in 2000 runs, against 41 in 2000 without it; 128 threads: none in 1000.
+- At `DLL_PROCESS_DETACH` of a process with 8 waiting threads the queues are empty for an i386 program on arm64, and still hold the 8 entries for an x64 program on arm64 and for an i386 program on the x86_64 build. The exit code is right in all of them.
+
+### Validation
+
+Native arm64 build on an M3 Max, x64 and i386 programs.
+
+- Acceptance groups for basic behaviour, the emulator, memory order and process exit: the same results as before the upgrade, case by case, without a failure.
+- 64-bit `FISTP` and `FISTTP`: no wrong value in the cases that failed before. 6000 values around the 16, 32 and 64-bit limits in four rounding modes: no wrong value; i386 had 1043 before. In 33 cases near the 16-bit limits only the invalid-operation flag differs from the expected one, on x64 also before the upgrade.
+- Hardware ordering made to fail in the first call, the first two and a later one: hardware, software, and the process ends at once with a message, as before.
+- Exit under load, 640 runs of eight kinds and 240 with garbage collection, repeated exits and threads that start all the time: no hang, no wrong exit code.
+- Alternating with the build before: sorting, lists, vector loops, copies, fills and the median frame times of Direct3D 9 and 11 loops are within 5%, in the range of the noise. A queue between two i386 threads took 14% less time in 5 runs whose ranges overlap.
+- Not covered: games, other Apple silicon generations, macOS other than 27.0.1, the code cache turned on.
+
+<a id="source-reader-2026-12-cx27p"></a>
+
+## Media Foundation source reader for the CrossOver Preview base
+
+### Shared video textures (`0484`)
+
+- **Defect**: present in the pinned base without any patch, and in WineHQ master at the time of the review. Unity 6 sets `MF_SA_D3D11_SHARED_WITHOUT_MUTEX` on the output stream attributes of the video processor it gets from the reader, for most adapters not on the reader. The processor shares its textures, but the reader copies them into textures of its own allocator, which looked at the reader only.
+- **Where the request is lost**: with it on the reader, the base already gives textures with `D3D11_RESOURCE_MISC_SHARED` and valid handles; with it on the transform, textures without the flag and 60 of 60 handles missing. That is the only difference.
+- **Proton `164af86dd7`** (also in Proton 11, and carried by highball-engine) removes the reader's allocator and hands out the transform's samples. Not taken. Built here for comparison, it gives a program with a Direct3D 9 device manager that reads NV12 system memory instead of surfaces, and Direct3D 11 textures bound only as `D3D11_BIND_VIDEO_ENCODER` instead of as shader resource and render target when the program set no bind flags. The first version also drops the `MFUnlockWorkQueue()` that belongs to `MFLockSharedWorkQueue()`; that call is unchanged here.
+- **Cost of keeping the copy**: a frame of the probe takes as long as on the unpatched base (arm64: 5.3 against 5.0 ms at 1920x1080, 19.0 against 18.3 ms at 3840x2160). Without the copy it takes 2.2 and 7.8 ms.
+- **The program flushes**: a texture shared without a mutex shows its new contents on another device only after the first device was flushed. That is up to the program, as on Windows; Unity does it.
+- **Not a defect of the reader**: the Direct3D 11 implementation used for the tests keeps the memory of every shared texture after its release, also without Media Foundation and after the process has ended. A program that creates a new reader for each video therefore grows with and without `0484`, with it by about 8 instead of 6 MB for each 640x360 clip. One reader that plays the clip again and again has a fixed set of textures and does not add to that.
+- **Failed initialization**: the allocator is set up a second time when the transform is asked for sharing. If that fails, the read returns the error and the next one tries again. With one failure injected into a test build, one read fails and all 60 frames follow, shared; without the retry every later read returned `MF_E_NOT_INITIALIZED`. On the x86_64 build both versions ran into the time limit at first; run again, both gave the same result as on arm64, but the logs of that run were not kept. A failure to create the attributes of the allocator counts as a failed initialization too; that branch was only read.
+- **Validation**: see the manifest entry. NV12 with a Direct3D 11 device manager is refused with `E_INVALIDARG` before and after.
+- **Not covered**: programs that show the defect.
+
+### Requests at the end of a stream (`0485`)
+
+- **Defect**: present in the pinned base without any patch, and in WineHQ master at the time of the review.
+- **Proton** answers all waiting requests with `MF_SOURCE_READERF_ENDOFSTREAM` after one attempt to drain, also when that attempt failed. Not taken: a program that keeps its samples until the allocator is empty would be told that the video has ended. `0485` returns the error instead, and the program reads the rest after it has released samples.
+- **Counted responses**: a response that was queued for a waiting request belongs to that request. An asynchronous read that comes in between waits for one of its own.
+- **Validation**: 72 cases on each version, 36 for each build. Before, 68 failed; after, 12 do, none for an unanswered request or a missing frame. 8 of them are the order of the last two frames of the 3-frame clip, which the decoder also swaps on the unpatched base, and 4 the colours of system memory RGB, which is stored bottom-up and which the probe reads top-down. A program that keeps up to 12 samples gets `MF_E_SAMPLEALLOCATOR_EMPTY` and, after it has released them, all 60 frames before the end. The samples return to the allocator from another thread, so a synchronous reader has to wait a few milliseconds before it reads again, as on the unpatched base.
+- **Memory** over 55 plays with one reader: the process stays level (arm64, 63 to 63 MB) unless each frame is also opened on a second Direct3D 11 device. With that it grows slowly, from 66 to 83 MB on the arm64 build and from 120 to 136 MB on the x86_64 build.
+- **Drain reads**: an asynchronous read with `MF_SOURCE_READER_CONTROLF_DRAIN` no longer takes the response of an earlier request either. With one normal and 99 such reads at a time, the second round lost an answer in 20 of 20 cases without this. With it no case lost one. 19 of 20 passed, and 18 of 20 in a later run; the others had repeated or missing frames, both known limits below. Such a read that finds only responses of earlier requests is told at once that there is nothing to take, so its callback can come before theirs, as it already could before a requested sample arrives.
+- **Injected failures**, in a test build only. A drain command that fails gives the read an error instead of the end, and is sent again by the next read. When no response can be allocated at the end, the request stays unanswered, but the reader no longer loops with its lock held: a flush returns and the clip plays again.
+- **Known limit**: if the command that delivers a response cannot be created or queued, that request gets no callback and the next read takes the response. The base does the same; it only happens when memory runs out.
+- **Known limit**: every asynchronous read that runs before the source has reported its start starts it again from 0, so with several requests at once on a new reader the beginning of the clip can come twice: the first frame in 4 of 10 runs on the base, up to 11 frames in 2 of 20 runs with an earlier version of this patch. Not changed.
+- **Known limit**: now and then one frame of the 3-frame clip is missing at the end, without an error. The unpatched base does it too, once in about 585 plays with a new synchronous reader each time. With this patch it happened in 3 of 1500 plays of one asynchronous reader with one request at a time. With 100 requests at a time it was 19 of about 4500, one of them short of two frames, before the last change to this patch and 16 of about 4500 after it. The cause is not known. No frame of the 60-frame clip was seen missing, but it was not repeated as often.
+- **Known limit**: callbacks of an asynchronous reader run on a multithreaded queue, before and after. With several requests at a time a sample can arrive after the answer that reports the end; none is lost. With one request at a time that cannot happen.
+- **Known limit**: a program that reads from `MF_SOURCE_READER_ANY_STREAM` may miss the last frames that the transforms still hold. The base does the same. Found by reading, not reproduced and not changed.
+- **Same area, not changed**: a transform that fails while it processes a sample leaves an asynchronous request unanswered, as a FIXME in the source says.
+- **Not covered**: programs that show the defect.
+
+<a id="build-2026-12-27-cx27p"></a>
+
+## Test of one build with 0483 to 0486
+
+Complete arm64 and x86_64 builds of the patch set with 148 patches, from the commit before this section, with FEX `469b43766c` and its patches `0001` to `0005`. The Direct3D 11 implementation for the video and texture tests was DXMT `0.81-runeon.11`. M3 Max, macOS 27.0.1. The arm64 build that needs a launch grant was only checked for refusing to start without one; its `ntdll`, `kernel32` and `mfreadwrite` modules differ from those of the tested build in the PE time stamp alone.
+
+- **Acceptance groups**: no failure on either build that stayed when the case ran alone. One routing case fails while other wineservers run, and passed alone. In the build with launch grants, a client that connects during a refusal can end with status 0 although nothing was started: 1 of 12 runs, and 2 of 12 with an earlier build.
+- **Exit on arm64**: i386 programs with 32 threads 2000 runs, x64 programs with 32 and 128 threads 2000 runs, 42 other ways to end 840 runs: no hang, no wrong exit code. At `DLL_PROCESS_DETACH` the queues are empty for an i386 program on arm64, and hold their 8 entries for an x64 program there and for i386 and x64 programs on the x86_64 build, so `0486` does nothing in those.
+- **FEX**: hardware ordering is on, L2 is off and L1 grows (from 101 to 30 ns a call for x64, 95 to 31 ns for i386). The results of the x87 checks are the same as before.
+- **`wineboot -k`** (`0483`): 3 of 3 runs on each build end by themselves with the registry saved.
+- **Video**: 89 runs for each build, x64 and i386 programs. Apart from the drain cases below no request stayed unanswered and no texture asked to be shared lacked its handle. 66 passed on arm64 and 64 on x86_64. Of the others, 12 on each build are NV12 textures that are refused and system memory RGB read top-down by the probe, as on the unpatched base; 4 on each are the order of the last frames of the 3-frame clip.
+- The six drain cases on each build failed because they asked for 100 samples at a time and opened each as a shared texture: the allocator has 8 samples and answers `MF_E_SAMPLEALLOCATOR_EMPTY`. The same happens with sharing asked for on the reader, which `0484` does not change; with 8 requests, or without sharing, all pass.
+- One case on arm64 and three on x86_64 are single failures of the kinds already known: one repeated frame at the start with several requests, and old content in a shared texture read on a second device. The latter also happens with the `mfreadwrite` of an earlier build without `0484` and `0485`, in 2 of 3 runs of 2000 frames, and in none of 3 without sharing.
+- **Memory**: over 55 plays of a 640x360 clip a process grows from 63 to 68 MB on arm64 and from 70 to 76 MB on x86_64 with one reader, and from 50 to 56 and 55 to 68 MB with a new reader each time. The number of IOSurfaces does not grow.
+- The first plays in a freshly copied Wine tree can take a minute or more on both builds. Nothing of that is in the reader; the time falls together with macOS checking new files, which was not proven to be the cause.
+- **Not covered**: games, Steam, macOS other than 27.0.1.
+
+<a id="crossarchitecture-directory-list"></a>
+
+## CrossArchitecture for x64 programs by directory (`0487`)
+
+An ARM64EC process takes its x64 emulator from `HKLM\Software\Microsoft\Wow64\amd64`, one value for the whole prefix. `0487` lets a launcher list the directories whose x64 programs run on Apple's CrossArchitecture instead. The base can already use CrossArchitecture; the patch only makes the choice per directory.
+
+- **List**: one `REG_MULTI_SZ` value, `HKCU\Software\Runeon\EmulatorRoutes\CrossArchitecture`, with entries of the form `X:\dir`. The case of ASCII letters is ignored, and `C:\Game` does not match `C:\Game2`. Without the value nothing changes.
+- **Time**: read by each process when it loads its emulator. A change applies to the next process; one that runs keeps the emulator it has.
+- **Files**: `lib/wine/aarch64-windows/libcrossarchitecture.dll` and `lib/wine/aarch64-unix/libcrossarchitecture.so`, or links to them, put there by a launcher from the user's own copy of Apple's toolkit. Nothing of it is in this repository or its releases.
+- **Missing files**: the module and its Unix library are loaded before the emulator starts. If that fails, an error is logged and the emulator of the prefix is used. After the start there is no way back, and a failure ends the process.
+- **Limits**: `ntdll` is ABI-sensitive. The change is in arm64ec code of `loader.c` only; no structure, export, unix-call or wineserver protocol change. The x86_64 build does not contain it, and i386 programs keep their own value.
+- **Middleware and games**: no name is matched, only the directory of the image.
+
+Tested on the arm64 build with FEX as the emulator of the prefix, one `ntdll.dll` with this patch in an otherwise unchanged build, CrossArchitecture from Game Porting Toolkit 4 beta 4, M3 Max, macOS 27. Which emulator a process had was taken from the modules it loaded:
+
+- An x64 program on each emulator at the same time, in one prefix with one wineserver.
+- An i386 launcher that starts an x64 program inside and outside the list, and an x64 program that starts an i386 one: the i386 programs always use FEX's wow64 module, the x64 ones follow their own directory.
+- A program outside the list, and one in a directory whose name only starts like a listed one, use FEX, also as the child or the parent of a program on CrossArchitecture.
+- The list changed twice with the wineserver and a program of the listed directory running: each next process followed it, the running one was not disturbed.
+- The Unix library, the PE module, or all files removed: FEX, with the error in the log.
+- Direct3D 11 offscreen rendering with D3DMetal and with DXMT, and Direct3D 12 with D3DMetal, each on both emulators.
+- A remote thread and code written by another process, for all four pairs of emulators: a remote thread runs, and code that had not run before is taken. Code that had already run is replaced on FEX but keeps running in its old form on CrossArchitecture, whoever writes it. That is a limit of CrossArchitecture that is also there without this patch.
+- 300 calls of `TerminateThread()`, twice, and 10000 suspensions of a busy thread, on both emulators at once: no hang and no failed call.
+- **Not covered**: Steam, games, and a missing framework with its Unix library present.
+
+<a id="highball-2026-12-cx27p"></a>
+
+## Fixes of highball-engine, end of December 2026 (`0488`, `0489`)
+
+Five patches of gauthierpiarrette/highball-engine at `e41ead0b3f` (LGPL-2.1-or-later) were compared with this base and patch set.
+
+| Patch there | Decision | Reason |
+|---|---|---|
+| `patches-arm64/0069` (`5556a3db93`) resume in macOS code | Taken as `0488`, rewritten | Reproduced here with FEX. |
+| `patches-arm64/0071` (`8020328aba`) wait for all with an abandoned mutex | Taken as `0489`, code unchanged | Reproduced here on both builds. |
+| `patches/0044` (`f33db25fdb`) AES-ECB decryption divides by zero | Not taken | The defect is in the use of GnuTLS by `bcrypt`. This base uses SymCrypt there and has no such code. FIPS-197 C.1 and C.3 in both directions and the first RFC 3394 key unwrap are right for x64 and x86 on both builds. |
+| `patches-arm64/0067` assertion in the TCP table | Not needed | `0210` reads the state of each socket once, so the two passes that could differ are gone. |
+| `patches-arm64/0070` msync registrations left behind | Not needed | `0376` and `0377` contain both changes, the unregistering in the server and the one in the client. |
+
+### Suspended in macOS code (`0488`)
+
+- **Defect**: D3DMetal's ARM64EC code calls Metal directly. A thread suspended there has an address the map of ARM64EC code does not know, and on resume it was taken for x64 code. FEX ran it as such: a page fault, a stack overflow, or a thread that ended without an error. CrossArchitecture recognizes an address of macOS and goes on there, so the defect needs FEX.
+- **Which addresses**: the source patch asks whether the emulator's `InSimulation` flag is clear. That is not enough here. CrossArchitecture has its own signal handler and passes on a signal in translated code with the flag clear and the x64 address as the program counter; almost all of 10000 suspensions of a busy x64 thread arrive that way. `0488` asks whether the page of the address has a protection byte, which x64 code has and macOS code has not. It reads the byte without `virtual_mutex`: the suspended thread can hold a lock of macOS, such as malloc()'s, that the owner of the mutex waits for.
+- **Other cases**, counted with a build that logs them: with FEX a thread in translated code has the flag set and answers at the doorbell, before this code. Its translated code is ARM64EC code to the map in any case. A thread in the Unix side of a Wine library is in a system call and does not get here either.
+- **Registers**: the source patch puts back the registers an x64 context has no room for. `0488` does not touch the signal context, so there is nothing to put back.
+- **Earlier patches**: `0323` keeps five of those registers when another thread writes a context, and is still needed for x64 and ARM64EC code. `0315` and `0337` are about the cooperative suspend and its signal in wineserver, `0335` and `0336` about exceptions and changed code. None of them touches this path.
+- **Known limit**: ARM64EC code that macOS code called back, a block for example, still takes the old path. If its context is written back, registers of the macOS code below it can be lost, as before.
+- **x86_64 build**: compiles none of it.
+
+| Check on arm64, 3000 suspensions | FEX before | FEX after | CrossArchitecture before and after |
+|---|---|---|---|
+| Loop in a macOS library | crash | right | right |
+| Sleep in a system call of macOS | crash, then no end | right | right |
+| Loop, context written back unchanged | crash | right, registers kept | right, registers kept |
+| New Rip while in the library (once) | goes there | goes there | goes there |
+| Direct3D 12 with D3DMetal, 20 renderings | none in 5 of 5 runs | all in 6 of 6 runs | all |
+| The thread holds the locks of malloc() while another one loads DLLs (200) | not run | goes on, 2 of 2 runs | goes on |
+
+### Wait for all with an abandoned mutex (`0489`)
+
+- **Defect**: the first step of the wait only took a mutex with the owner 0 as free. An abandoned one has the owner ~0, on which `msync_wait_single()` neither sleeps nor looks at the timeout.
+- **Check**: `tests/msync-wait-probe.c abandon 500` with the mutex first, last, together with a free mutex and together with an event that is not signalled, each also alertable. Before, the first wait does not return, for x64 and x86 on both builds. After, the first three end within 1 ms with `WAIT_ABANDONED_0` and the last after 500 ms with `WAIT_TIMEOUT`. Without msync the unpatched builds give the same results.
+- `0376` and `0377` changed the registration with the server and the wake-up, not this loop.
+
+Built and run: only the Unix library of `ntdll` of both builds, in copies of complete builds of the patch set up to `0486`. M3 Max, macOS 27, D3DMetal and CrossArchitecture from Game Porting Toolkit 4 beta 4. **Not covered**: a complete build, games and Steam.
+
+<a id="routed-graphics-modules"></a>
+
+## Native graphics modules next to a program (`0490`)
+
+- **Defect**: WineHQ `a31ec8da95` (11.6) and `8cf7a53ee7` load a DLL next to the program before the builtin unless its version resource names Microsoft. A program that ships DXVK or ReShade as `dxgi.dll` and `d3d11.dll` then runs on that copy, whatever its route in `0341` says. Reproduced on both builds with DXVK 2.7.1 and the routes DXMT, D3DMetal, wine and none: creating a Direct3D 11 device fails with `0x80004005`. The Wine 11.0 base loads the builtin in all four cases.
+- **Upstream**: WineHQ master at `4b6832c741` still has the rule; `31bee1c27d` only corrects the bound of its loop, with the same result for the present table. MetalSharp, dappermint/winecx and athei carry it with no exception for these modules, and highball-engine, MacGameFix and Recall changed nothing in `loadorder.c` in their latest commits. There is no fix to take.
+- **Which programs**: every program once the launcher has set a backend directory, not only one inside a route. A program in no route gets the default backend, which a native copy replaces just the same. Without a backend directory the upstream rule stays.
+- **Which modules**: those in the backend directories (`d3d10`, `d3d10core`, `d3d11`, `d3d12`, `d3d12core`, `dxgi`, `nvapi64`, `nvngx`, `winemetal`), and `d3d10_1`, which calls them. Also `d3d8`, `d3d9`, `ddraw` and `opengl32`: no backend directory has them, so every route means the builtin, which DXVK, ReShade or dgVoodoo would replace the same way. Wine 11.0 loads all of them builtin first. `version`, `winmm`, `dinput8`, `xinput` and everything else keep the upstream rule, among them `d3d8thk`, `d3dim`, `d3dim700` and `wined3d`: no program is known to ship another implementation of the first three, and a `wined3d` built from Wine names Microsoft, so it already loads builtin first.
+- **WineMetalGL**: its `opengl32` forwarder is a native file in the system directory, where the rule never applied, and loads only for programs whose `AppDefaults` say `opengl32=native`. That order is read first, so it is not affected.
+- **What still loads the native file**: `WINEDLLOVERRIDES`, `AppDefaults` and `DllOverrides`, by path or by name, which are read first; the NGX core of the two MetalFX routes, which is such an order; a module without a builtin, such as `nvapi64` on the wine route.
+
+`tests/graphics-route-check.py` runs the patched `get_load_order()` for all of these. `ntdll.so` of both builds compiles and links. **Not covered yet**: a program on a build with the patch, real ReShade, and games.
+
+<a id="metal-shader-cache-expand-arm64"></a>
+
+## Metal shader cache expansion on arm64 (`0491`)
+
+- **Defect**: the one of [`0165`](#metal-shader-cache-expand), here `0407`. On arm64 an x64 program draws through the native Metal of its process. One with more than 1 GiB of compiled pipelines had a `functions.data` of 1101606912 bytes and compiled the rest again on every start.
+- **Upstream**: WineHQ, CodeWeavers, MetalSharp and highball-engine have no equivalent.
+- **Change**: same opt-in value, marker and limit as `0407`, and the same rule that nothing changes unless the sequence occurs exactly once. The arm64 code of the `MTLCompilerFSCache` constructor differs, so the function has a sequence of its own (19 instructions, addresses and branch targets masked); it is not shared with `signal_x86_64.c` for some 15 common lines.
+- **Order**: the value is read in `signal_init_process()`, before the first PE code; dyld calls the callback when Metal is loaded, before its initializers, or at once if it is loaded already.
+- **Pages**: a Windows process has 4 KB pages on arm64 (`0334`), the shared cache 16 KB ones; the range is aligned to 16 KB.
+
+| Check, macOS 27.0.1 | Result |
+|---|---|
+| Patched function in a program with 16 KB pages, linker-signed (`tests/metal-shader-cache-expand-check.py`) | One match, active; a second call finds nothing |
+| The same with 4 KB pages, hardened runtime, the loader's identity and entitlements | Active, a compute pipeline compiles |
+| `ntdll.so` for arm64 | Compiles and links |
+
+**Not covered yet**: a program in Wine, and a cache that grows over 1 GiB and is read back. A new macOS can change this code; the marker then says `signature_not_found` and the limit stays.
+
+<a id="d3dx-prefer-native"></a>
+
+## Installed Microsoft D3DX and D3DCompiler DLLs (`0492`)
+
+- **Defect**: Wine 11.10 removed the prefer-native flag of `d3dcompiler` (`d56bae2280`), `d3dx9` (`306c3af83f`), `d3dx10` (`7ed81d1a14`) and `d3dx11` (`2368dfa82f`). The commits give no reason; in [merge request 10967](https://gitlab.winehq.org/wine/wine/-/merge_requests/10967#note_144499) the author names a general preference for builtins as the aim, and games that crash or render wrongly since are reported there. The default load order then takes the builtin even when the DirectX redistributable has put the Microsoft DLL into `system32`.
+- **Reproduced** on the arm64 build with FEX and with CrossArchitecture: a game with the Microsoft `d3dx11_43.dll` installed ended at `unimplemented function d3dx11_43.dll.D3DX11CreateThreadPump`. The x86_64 build of the same base has the same flags; it was not run.
+- **Upstream**: `D3DX11CreateThreadPump` is still a stub in WineHQ master, as are many D3DX9 mesh functions.
+- **Left as upstream has them**: the other DLLs of that series (May to July 2026). For them upstream states that a native copy cannot work or that no redistributable exists; `wmp`, `wmvcore`, `qdvd` and `ksuser` have no stated reason and no known case here.
+
+**Not covered yet**: a build with the patch, and games that ship `d3dcompiler_47.dll` next to the program, which load that copy again as on Wine 11.9 and earlier.
+
+<a id="moltenvk-hdr10-reference-white"></a>
+
+## MoltenVK reference white for HDR10 (`0493`)
+
+- **Need**: macOS shows 100 nits of an HDR10 layer without HDR metadata as SDR white. Detroit: Become Human draws its white at 300 nits and sends no metadata, so its picture is overexposed. MoltenVK builds that read `MVK_HDR10_WHITE_LEVEL` show the given luminance as SDR white instead; it is off without the variable. The right value depends on the program, so a launcher turns it on only for one that was checked.
+- **Origin**: a downstream change, not a WineHQ commit. It changes the Unix side of `ntdll`, which is ABI-sensitive. It is carried individually and is no precedent.
+- **Opt-in**: `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon`, DWORD `MoltenVKHDR10ReferenceWhite` = 1, or an entry of the image path table (`0340`). Any other value or a failed lookup leaves it off. The value is always 203, the reference white of ITU-R BT.2408.
+- **Design**: that of [`0223`](#moltenvk-vertex-attributes-from-buffer), here `0348`: set before any Windows code runs, a value of the caller is kept, and `RUNEON_MVK_HDR10_SET` keeps it from the children. Both now use one helper; `0348` behaves as before.
+- **Limits**: only with a MoltenVK build that reads the variable, and for every HDR10 swapchain without metadata of the process.
+
+| Check | Result |
+|---|---|
+| The patched functions with a stub policy reader: both policies on and off, a child with and without its own policy, a caller value | Variables set, kept and dropped as described |
+| `unix/env.c` and `unix/loader.c` for arm64 and x86_64 | Compile; the marker is in the object file |
+
+**Not covered yet**: a build with the patch, and a program on it.

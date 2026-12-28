@@ -1,0 +1,113 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Report a fixed NVIDIA adapter to D3DMetal, opt-in (0169 port).
+
+D3DMetal reports an adapter vendor of its own choosing unless
+D3DM_VENDOR_ID, D3DM_DEVICE_ID and D3DM_DEVICE_DESCRIPTION are set in the
+Unix environment, which SetEnvironmentVariable() does not reach. Some
+programs take a vendor-specific path on the default and fail there.
+
+With the opt-in policy D3DMetalReportNVIDIA, read with 0340's
+runeon_app_policy(), the process sets them to 0x10de, 0x2786 and "NVIDIA
+GeForce RTX 4070" before any Windows code runs and logs one
+RUNEON_D3DMETAL_ADAPTER line. If the caller has set any of the three, the
+policy sets none, so an identity is never mixed. The values are fixed in
+Wine; a launcher can only turn the policy on for a program.
+
+A child process inherits the Unix environment. RUNEON_D3DM_SET records that
+the policy set the variables, and every process drops them at start, so the
+policy of one program does not reach its children. Reporting NVIDIA can
+open paths in a program, such as DLSS or Reflex, that may then fail
+differently.
+
+Port of 0169-ntdll-d3dmetal-adapter-identity to the CrossOver Preview
+20261211 base. The function is unchanged; it moves from
+signal_init_process() in unix/signal_x86_64.c to unix/env.c, called from
+start_main_thread(), so that both architectures have it under the same
+condition: only a program with the policy gets the variables. The arm64
+part of D3DMetal contains the three names; that it uses them has to be
+measured.
+
+Original: 0169, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/ntdll/unix/env.c b/dlls/ntdll/unix/env.c
+index cda0a7b..0ff40d8 100644
+--- a/dlls/ntdll/unix/env.c
++++ b/dlls/ntdll/unix/env.c
+@@ -62,6 +62,7 @@
+ #include "error.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(environ);
++WINE_DECLARE_DEBUG_CHANNEL(seh);
+ 
+ DWORD pid = 0;
+ PEB *peb = NULL;
+@@ -2057,6 +2058,45 @@ static RTL_USER_PROCESS_PARAMETERS *build_initial_params(void)
+ }
+ 
+ 
++/* D3DMetal adapter identity (D3DMetalReportNVIDIA): D3DMetal takes
++ * D3DM_VENDOR_ID, D3DM_DEVICE_ID and D3DM_DEVICE_DESCRIPTION from the process
++ * environment on the Unix side, and otherwise reports a vendor of its own
++ * choosing; a program may then take a vendor-specific path that fails on
++ * D3DMetal. Report a fixed NVIDIA adapter instead, unless the caller has set any
++ * of the three, so an identity is never mixed. Child processes inherit the Unix
++ * environment, so RUNEON_D3DM_SET records that the policy set them, and each
++ * process drops them first: the policy of one program does not reach its
++ * children. */
++void d3dmetal_adapter_policy(void)
++{
++    static const WCHAR d3dmetal_report_nvidiaW[] =
++        {'D','3','D','M','e','t','a','l','R','e','p','o','r','t','N','V','I','D','I','A',0};
++    static const char * const vars[][2] =
++    {
++        { "D3DM_VENDOR_ID", "0x10de" },
++        { "D3DM_DEVICE_ID", "0x2786" },
++        { "D3DM_DEVICE_DESCRIPTION", "NVIDIA GeForce RTX 4070" },
++    };
++    unsigned int i;
++
++    if (getenv( "RUNEON_D3DM_SET" ))
++    {
++        for (i = 0; i < ARRAY_SIZE(vars); i++) unsetenv( vars[i][0] );
++        unsetenv( "RUNEON_D3DM_SET" );
++    }
++    if (!runeon_app_policy( d3dmetal_report_nvidiaW )) return;
++
++    for (i = 0; i < ARRAY_SIZE(vars); i++) if (getenv( vars[i][0] )) break;
++    if (i == ARRAY_SIZE(vars))
++    {
++        for (i = 0; i < ARRAY_SIZE(vars); i++) setenv( vars[i][0], vars[i][1], 1 );
++        setenv( "RUNEON_D3DM_SET", "1", 1 );
++    }
++    FIXME_(seh)( "RUNEON_D3DMETAL_ADAPTER vendor=%s device=%s\n",
++                 debugstr_a( getenv( "D3DM_VENDOR_ID" )), debugstr_a( getenv( "D3DM_DEVICE_ID" )) );
++}
++
++
+ /*************************************************************************
+  *		init_startup_info
+  */
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index f732510..6aa22c9 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -2156,6 +2156,7 @@ static void start_main_thread(void)
+     *(ULONG_PTR *)&peb->CloudFileFlags = get_image_address();
+     set_load_order_app_name( main_wargv[0] );
+     init_graphics_route( &peb->ProcessParameters->ImagePathName );
++    d3dmetal_adapter_policy();  /* before any module can load D3DMetal, which reads the variables */
+     init_thread_stack( data->teb, 0, 0, 0 );
+     NtCreateKeyedEvent( &keyed_event, GENERIC_READ | GENERIC_WRITE, NULL, 0 );
+     load_ntdll();
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index 7710efa..03c6be3 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -239,6 +239,7 @@ extern BOOL simulate_writecopy;
+ 
+ extern void init_environment(void);
+ extern void init_startup_info(void);
++extern void d3dmetal_adapter_policy(void);
+ extern void *create_startup_info( const UNICODE_STRING *nt_image, ULONG process_flags,
+                                   const RTL_USER_PROCESS_PARAMETERS *params,
+                                   const struct pe_image_info *pe_info, DWORD *info_size );

@@ -1,0 +1,165 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Choose CrossArchitecture for x64 programs by directory.
+
+An ARM64EC process loads its x64 emulator from one value for the whole
+prefix, HKLM\Software\Microsoft\Wow64\amd64. Some programs run better on
+Apple's CrossArchitecture than on FEX and others only on FEX, and Steam needs
+FEX while its games may want either.
+
+Let a launcher list the directories whose x64 programs use CrossArchitecture,
+in one REG_MULTI_SZ value, HKCU\Software\Runeon\EmulatorRoutes\CrossArchitecture.
+Entries are "X:\dir". The list is read as each process chooses its emulator, so
+a change applies to the next process, and one that runs keeps its own. Without
+the value, for an image outside every directory and for an entry that is not
+well formed, nothing changes.
+
+The base can already run CrossArchitecture from a user's copy of Apple's
+toolkit. It is loaded from the builtin directories, so nothing has to be put in
+the prefix. Its Unix library is loaded before it starts: if a part is missing,
+an error is logged and the emulator of the prefix is used. Once it has started
+there is no way back, and a failure ends the process.
+
+Only arm64ec code changes. i386 programs use the wow64 value as before. No
+structure, export, unix-call or wineserver protocol change.
+
+diff --git a/dlls/ntdll/loader.c b/dlls/ntdll/loader.c
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -4502,7 +4502,119 @@
+ }
+ 
+ #ifdef __arm64ec__
++
++/* Names the format of the emulator route table. A launcher checks the built module
++ * for this string before it publishes a table; change it with the format. */
++#define EMULATOR_ROUTES_PROTOCOL "runeon-emulator-routes-protocol-1"
++/* A table is at most a few hundred programs; a larger value is not ours. */
++#define EMULATOR_ROUTES_MAX_SIZE (1024 * 1024)
++
++/***********************************************************************
++ *           is_crossarchitecture_route
++ *
++ * Runeon: whether the image is inside a directory the launcher lists for Apple's
++ * CrossArchitecture. The list is one REG_MULTI_SZ value,
++ * HKCU\Software\Runeon\EmulatorRoutes\CrossArchitecture, so a process reads either
++ * the old or the new one. Entries are "X:\dir", with backslashes and without a
++ * trailing one; others are skipped. The case of ASCII letters is ignored.
++ */
++static BOOL is_crossarchitecture_route(void)
++{
++    const UNICODE_STRING *image = &NtCurrentTeb()->Peb->ProcessParameters->ImagePathName;
++    UNICODE_STRING nameW = RTL_CONSTANT_STRING( L"Software\\Runeon\\EmulatorRoutes" );
++    UNICODE_STRING valueW = RTL_CONSTANT_STRING( L"CrossArchitecture" );
++    KEY_VALUE_PARTIAL_INFORMATION *info = NULL;
++    ULONG len, count, size = 0;
++    OBJECT_ATTRIBUTES attr;
++    HANDLE root, key;
++    NTSTATUS status;
++    const WCHAR *dir;
++    BOOL ret = FALSE;
+ 
++    if (RtlOpenCurrentUser( KEY_READ, &root )) return FALSE;
++    InitializeObjectAttributes( &attr, &nameW, OBJ_CASE_INSENSITIVE, root, NULL );
++    status = NtOpenKey( &key, KEY_READ, &attr );
++    NtClose( root );
++    if (status) return FALSE;
++
++    /* first the size, then the data, again if the value grew in between */
++    while ((status = NtQueryValueKey( key, &valueW, KeyValuePartialInformation, info, size, &size )))
++    {
++        RtlFreeHeap( GetProcessHeap(), 0, info );
++        info = NULL;
++        if (status != STATUS_BUFFER_TOO_SMALL && status != STATUS_BUFFER_OVERFLOW) break;
++        if (size > EMULATOR_ROUTES_MAX_SIZE) break;
++        if (!(info = RtlAllocateHeap( GetProcessHeap(), 0, size ))) break;
++    }
++    NtClose( key );
++
++    if (!status && info->Type == REG_MULTI_SZ && info->DataLength >= sizeof(WCHAR) &&
++        !(info->DataLength % sizeof(WCHAR)))
++    {
++        dir = (const WCHAR *)info->Data;
++        count = info->DataLength / sizeof(WCHAR);
++        /* without the final null this is not a list */
++        if (!dir[count - 1])
++        {
++            for ( ; !ret && count && *dir; dir += len + 1, count -= len + 1)
++            {
++                len = wcslen( dir );
++                /* directory boundary: C:\Game must not match C:\Game2 */
++                ret = len > 3 && dir[1] == ':' && dir[2] == '\\' && dir[len - 1] != '\\' && !wcschr( dir, '/' ) &&
++                      image->Length / sizeof(WCHAR) > len && image->Buffer[len] == '\\' &&
++                      !_wcsnicmp( image->Buffer, dir, len );
++            }
++        }
++    }
++    else if (status != STATUS_OBJECT_NAME_NOT_FOUND) WARN( "ignoring emulator route table, status %lx\n", status );
++    RtlFreeHeap( GetProcessHeap(), 0, info );
++    TRACE( EMULATOR_ROUTES_PROTOCOL ": %d for %s\n", ret, debugstr_us(image) );
++    return ret;
++}
++
++/***********************************************************************
++ *           load_crossarchitecture
++ *
++ * Runeon: load CrossArchitecture from the builtin directories, where a launcher
++ * puts the files of the user's own copy; none has to be in the prefix. Its Unix
++ * library is loaded here as well, so that a missing file is found before the
++ * emulator starts.
++ */
++static NTSTATUS load_crossarchitecture( WINE_MODREF **wm )
++{
++    static const WCHAR path[] = L"\\aarch64-windows\\libcrossarchitecture.dll";
++    SECTION_IMAGE_INFORMATION image_info;
++    NTSTATUS status = STATUS_DLL_NOT_FOUND;
++    unixlib_handle_t unixlib;
++    UNICODE_STRING nt_name;
++    struct file_id id;
++    HANDLE mapping = 0;
++    WCHAR var[32];
++    ULONG i;
++
++    *wm = NULL;
++    /* not find_builtin_without_file(): it looks in the directory of x86_64 modules here */
++    for (i = 0; status == STATUS_DLL_NOT_FOUND; i++)
++    {
++        swprintf( var, ARRAY_SIZE(var), L"WINEDLLDIR%u", i );
++        if (get_env_var( var, ARRAY_SIZE(path), &nt_name )) return status;
++        RtlAppendUnicodeToString( &nt_name, path );
++        status = open_dll_file( &nt_name, wm, &mapping, &image_info, &id );
++        RtlFreeUnicodeString( &nt_name );
++    }
++    if (status) return status;
++    build_sysdir_nt_name( wcsrchr( path, '\\' ) + 1, &nt_name );
++    status = load_native_dll( NULL, &nt_name, mapping, &image_info, &id, 0, FALSE, FALSE, wm );
++    NtClose( mapping );
++    RtlFreeUnicodeString( &nt_name );
++    if (status) return status;
++
++    if ((status = NtQueryVirtualMemory( GetCurrentProcess(), (*wm)->ldr.DllBase, MemoryWineLoadUnixLib,
++                                        &unixlib, sizeof(unixlib), NULL )))
++        LdrUnloadDll( (*wm)->ldr.DllBase );
++    return status;
++}
++
+ static void load_arm64ec_module(void)
+ {
+     ULONG buffer[16];
+@@ -4527,6 +4639,17 @@
+             memcpy( module + dirlen, info->Data, min( info->DataLength, size ));
+         }
+         NtClose( key );
++    }
++
++    if (is_crossarchitecture_route())
++    {
++        if (!(status = load_crossarchitecture( &wm )))
++        {
++            if (!(status = arm64ec_process_init( wm->ldr.DllBase ))) return;
++            ERR( "could not start CrossArchitecture, status %lx\n", status );
++            NtTerminateProcess( GetCurrentProcess(), status );
++        }
++        ERR( "could not load CrossArchitecture, status %lx, using %s\n", status, debugstr_w(module) );
+     }
+ 
+     if ((status = load_dll( NULL, module, 0, &wm, FALSE )) ||

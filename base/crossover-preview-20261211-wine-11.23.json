@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "baseId": "crossover-preview-20261211-wine-11.23",
+  "crossoverVersion": "27.0.0.41428",
+  "sourceNote": "Wine source tree of CrossOver Preview 20261211. CodeWeavers offers Preview sources only to signed-in users, so there is no public download URL: scripts/fetch-source.sh expects the archive in the work root's downloads directory and accepts it only at this SHA-256.",
+  "sourceArchiveName": "wine-source-crossover-preview-20261211.tar.xz",
+  "sourceArchiveSha256": "19d0b30d10adb560dc51ef66a08d79e9dc932ea11a7e7e4824fbb3e744404b8b",
+  "sourceRoot": "wine-source-crossover-preview-20261211",
+  "wineVersionLine": "Wine version 11.23",
+  "upstreamBaseTag": "wine-11.23",
+  "upstreamAuditThrough": "wine-11.23",
+  "upstreamRepository": "https://github.com/wine-mirror/wine.git",
+  "bundleTimestamp": "202612110000"
+}

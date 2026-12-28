@@ -1,0 +1,46 @@
+From: Avery Felts <averyfelts@aol.com>
+Subject: [PATCH] ntdll: Queue a completion packet for a file lock granted at once.
+
+LockFileEx() on a file with a completion port queues a packet when the
+lock is granted, also when that happens at once. NtLockFile() only set
+the event, so a program that waits in GetQueuedCompletionStatus() for the
+lock waited forever.
+
+No packet is queued for a failed lock, for LockFile(), which passes no
+context, for an event that opts out through its low bit, or for a file
+set to skip the port on success.
+
+Source: MetalSharp/MetalSharp-Wine commit
+1d7d69e7ef4564fb58e93c2d4db336727ff7205b. LGPL-2.1-or-later, as Wine.
+Code unchanged.
+
+diff --git a/dlls/ntdll/unix/file.c b/dlls/ntdll/unix/file.c
+index d1ffcbf..a96392f 100644
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -6896,7 +6896,6 @@ NTSTATUS WINAPI NtLockFile( HANDLE file, HANDLE event, PIO_APC_ROUTINE apc, void
+                             IO_STATUS_BLOCK *io_status, LARGE_INTEGER *offset,
+                             LARGE_INTEGER *count, ULONG *key, BOOLEAN dont_wait, BOOLEAN exclusive )
+ {
+-    static int warn;
+     unsigned int ret;
+     HANDLE handle;
+     BOOLEAN async;
+@@ -6906,7 +6905,6 @@ NTSTATUS WINAPI NtLockFile( HANDLE file, HANDLE event, PIO_APC_ROUTINE apc, void
+         FIXME("Unimplemented yet parameter\n");
+         return STATUS_NOT_IMPLEMENTED;
+     }
+-    if (apc_user && !warn++) FIXME("I/O completion on lock not implemented yet\n");
+ 
+     for (;;)
+     {
+@@ -6925,6 +6923,9 @@ NTSTATUS WINAPI NtLockFile( HANDLE file, HANDLE event, PIO_APC_ROUTINE apc, void
+         if (ret != STATUS_PENDING)
+         {
+             if (!ret && event) NtSetEvent( event, NULL );
++            /* a lock taken at once completes through the file's completion port too (LockFileEx with an
++             * overlapped whose event doesn't opt out), unless the port skips completions on success */
++            if (!ret && apc_user) add_completion( file, (ULONG_PTR)apc_user, STATUS_SUCCESS, 0, FALSE );
+             return ret;
+         }
+         if (async)

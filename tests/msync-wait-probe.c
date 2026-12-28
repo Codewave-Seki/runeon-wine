@@ -15,13 +15,18 @@
  * wineserver printed the warning for every later registration (243757 lines
  * in one run); with it, once. Nodes a dead process leaves stay leaked; 0174
  * only drains indexes whose last reference goes, which this does not show.
+ * abandon <ms>: waits for all of a set with an abandoned mutex, with that
+ * timeout, on x64 and x86. It ends at once with WAIT_ABANDONED_0 and the caller
+ * owns the mutex; if another object is not signalled it times out. Before 0489
+ * the wait used a whole core and never returned: then the mode says so and
+ * exits with 1. The same waits run once more alertable.
  * Run every mode under one wineserver with WINEMSYNC=1 from its first command.
  *   x86_64-w64-mingw32-gcc -O2 -Wall -Werror -o msync-wait-probe64.exe msync-wait-probe.c
  *   i686-w64-mingw32-gcc -O2 -Wall -Werror -o msync-wait-probe32.exe msync-wait-probe.c
  * A lost wake-up shows only as a hang: run it under an external timeout.
  * It does not separate the effect of each patch, and does not cover
- * single-object waits on semaphores or manual events, ReleaseMutex, mutex
- * abandonment or wait-all. */
+ * single-object waits on semaphores or manual events, or a mutex abandoned
+ * during a wait for all. */
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -182,19 +187,71 @@ static int run_exit(int rounds)
     return 0;
 }
 
+static DWORD WINAPI abandon_mutex(void *mutex)
+{
+    WaitForSingleObject(mutex, INFINITE);
+    return 0;  /* without ReleaseMutex() */
+}
+
+struct abandon_wait { HANDLE objs[2]; DWORD timeout, ret; BOOL alertable, owned; HANDLE mutex; };
+
+static DWORD WINAPI abandon_waiter(void *arg)
+{
+    struct abandon_wait *wait = arg;
+    wait->ret = WaitForMultipleObjectsEx(2, wait->objs, TRUE, wait->timeout, wait->alertable);
+    wait->owned = ReleaseMutex(wait->mutex) && !ReleaseMutex(wait->mutex);
+    return 0;
+}
+
+static int run_abandon(int timeout)
+{
+    static const char *const names[] = { "mutex first", "mutex last", "two mutexes", "other object not signalled" };
+    int i, failed = 0;
+    for (i = 0; i < 8; i++)
+    {
+        BOOL expect_timeout = (i % 4 == 3), alertable = (i >= 4), ok;
+        struct abandon_wait wait = { .timeout = timeout, .alertable = alertable };
+        HANDLE thread, mutex = CreateMutexW(NULL, FALSE, NULL);
+        HANDLE other = i % 4 == 2 ? CreateMutexW(NULL, FALSE, NULL) : CreateEventW(NULL, TRUE, !expect_timeout, NULL);
+        DWORD start;
+        thread = CreateThread(NULL, 0, abandon_mutex, mutex, 0, NULL);
+        WaitForSingleObject(thread, INFINITE);
+        CloseHandle(thread);
+        wait.mutex = mutex;
+        wait.objs[i % 4 == 1] = mutex;
+        wait.objs[i % 4 != 1] = other;
+        start = GetTickCount();
+        thread = CreateThread(NULL, 0, abandon_waiter, &wait, 0, NULL);
+        if (WaitForSingleObject(thread, timeout + 3000))
+        {
+            printf("FAIL %s%s: the wait does not return\n", names[i % 4], alertable ? ", alertable" : "");
+            ExitProcess(1);
+        }
+        ok = expect_timeout ? wait.ret == WAIT_TIMEOUT && !wait.owned : wait.ret == WAIT_ABANDONED_0 && wait.owned;
+        printf("%s %s%s: %#lx after %lu ms\n", ok ? "ok" : "FAIL", names[i % 4], alertable ? ", alertable" : "",
+               wait.ret, GetTickCount() - start);
+        if (!ok) failed = 1;
+        CloseHandle(thread);
+        CloseHandle(mutex);
+        CloseHandle(other);
+    }
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     int n;
     setvbuf(stdout, NULL, _IONBF, 0);
     if (argc != 3 || (n = atoi(argv[2])) <= 0)
     {
-        fprintf(stderr, "usage: msync-probe leak|ring|multi|exit <count>\n");
+        fprintf(stderr, "usage: msync-probe leak|ring|multi|exit|abandon <count>\n");
         return 2;
     }
     if (!strcmp(argv[1], "leak")) return run_leak(n);
     if (!strcmp(argv[1], "ring")) return run_ring(n);
     if (!strcmp(argv[1], "multi")) return run_multi(n);
     if (!strcmp(argv[1], "exit")) return run_exit(n);
+    if (!strcmp(argv[1], "abandon")) return run_abandon(n);
     if (!strcmp(argv[1], "exit-child")) return run_exit_child();
     fprintf(stderr, "unknown mode %s\n", argv[1]);
     return 2;

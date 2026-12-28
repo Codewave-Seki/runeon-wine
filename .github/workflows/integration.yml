@@ -25,6 +25,8 @@ permissions:
 jobs:
   apply-series:
     runs-on: ubuntu-latest
+    # The scripts' default selection: the newest cx26.3-* patch set. The
+    # cx27p-* patch sets have no public source download and are checked locally.
     steps:
       - uses: actions/checkout@v4
       - name: Cache the verified CrossOver source archive
@@ -35,6 +37,6 @@ jobs:
       - name: Fetch the fixed source baseline
         id: source
         run: echo "root=$(scripts/fetch-source.sh)" >> "$GITHUB_OUTPUT"
-      - name: Apply and verify the newest patch set
+      - name: Apply and verify the default patch set
         run: scripts/integration-check.sh "${{ steps.source.outputs.root }}"
 

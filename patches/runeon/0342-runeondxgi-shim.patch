@@ -1,0 +1,570 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] runeondxgi: Add an optional DXGI shim (0105, 0215, 0221, 0228).
+
+runeondxgi.dll is a DXGI module that a launcher may put in front of another
+provider, which it loads as rxdg.dll. It changes two results and forwards
+everything else:
+
+ - IDXGIAdapter::CheckInterfaceSupport() of a provider that succeeds with a
+   driver version of -1 returns the version that win32u registers for the
+   reported vendor, if exactly one display device has the adapter's LUID.
+   RUNEON_DXGI_DRIVER_VERSION_CORRECTION=0 leaves the method alone.
+ - With the opt-in policy DXGIWideDisplayModes the mode lists of a display
+   without any 16:9 mode get 16:9 modes that fit it; some programs offer
+   only those and fail without one. The image path table decides first, else
+   HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon, DWORD 1.
+
+Without a launcher that installs it the module is not loaded. The strings
+RUNEON_DXGI_DRIVER_VERSION_V1, runeon-dxgi-wide-display-modes-1 and
+runeon-app-policy-paths-1 stay in the built module.
+
+Port to the CrossOver Preview 20261211 base; the driver code is that of the
+originals together. The version table still equals
+driver_vendor_to_version() in win32u. The module has no
+architecture-specific code. On arm64 it is built as ARM64X like every other
+module, so that an x64 program loads its ARM64EC half.
+
+Originals: 0105, 0215, 0228 and the runeondxgi part of 0221, Runeon
+contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/configure b/configure
+index 49a1052..42c7e9d 100755
+--- a/configure
++++ b/configure
+@@ -22763,6 +22763,7 @@ wine_fn_config_makefile dlls/rtscom enable_rtscom
+ wine_fn_config_makefile dlls/rtutils enable_rtutils
+ wine_fn_config_makefile dlls/rtworkq enable_rtworkq
+ wine_fn_config_makefile dlls/rtworkq/tests enable_tests
++wine_fn_config_makefile dlls/runeondxgi enable_runeondxgi
+ wine_fn_config_makefile dlls/samlib enable_samlib
+ wine_fn_config_makefile dlls/sane.ds enable_sane_ds
+ wine_fn_config_makefile dlls/sapi enable_sapi
+diff --git a/configure.ac b/configure.ac
+index 6cee39e..7c0e46b 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -3108,6 +3108,7 @@ WINE_CONFIG_MAKEFILE(dlls/rtscom)
+ WINE_CONFIG_MAKEFILE(dlls/rtutils)
+ WINE_CONFIG_MAKEFILE(dlls/rtworkq)
+ WINE_CONFIG_MAKEFILE(dlls/rtworkq/tests)
++WINE_CONFIG_MAKEFILE(dlls/runeondxgi)
+ WINE_CONFIG_MAKEFILE(dlls/samlib)
+ WINE_CONFIG_MAKEFILE(dlls/sane.ds)
+ WINE_CONFIG_MAKEFILE(dlls/sapi)
+diff --git a/dlls/runeondxgi/Makefile.in b/dlls/runeondxgi/Makefile.in
+new file mode 100644
+index 0000000..c5cdd37
+--- /dev/null
++++ b/dlls/runeondxgi/Makefile.in
+@@ -0,0 +1,3 @@
++MODULE = runeondxgi.dll
++IMPORTS = advapi32 setupapi uuid
++SOURCES = driver.c
+diff --git a/dlls/runeondxgi/driver.c b/dlls/runeondxgi/driver.c
+new file mode 100644
+index 0000000..cc88469
+--- /dev/null
++++ b/dlls/runeondxgi/driver.c
+@@ -0,0 +1,489 @@
++/*
++ * DXGI driver version compatibility layer.
++ * Copyright 2026 Runeon contributors
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ *
++ * Uses public COM and SetupAPI contracts. The provider and device identities
++ * remain unchanged; only its successful -1 version result is repaired.
++ */
++#define COBJMACROS
++#include <windows.h>
++#include <initguid.h>
++#include <dxgi1_6.h>
++#include <setupapi.h>
++#include <devguid.h>
++#include <devpropdef.h>
++#include <stddef.h>
++#include <stdlib.h>
++#include <wchar.h>
++#include <winternl.h>
++#include "wine/runeon_app_policy.h"
++
++/* Kept in the built module, so a launcher can tell this build reads the image path table. */
++static const char paths_marker[] __attribute__((used)) = RUNEON_APP_POLICY_PATHS_PROTOCOL;
++
++/* Wine's GPU LUID device property; see dlls/win32u/sysparams.c. */
++static const DEVPROPKEY gpu_luid_key = {{0x60b193cb,0x5276,0x4d0f,{0x96,0xfc,0xf1,0x73,0xab,0xad,0x3e,0xc6}},2};
++static const char version_marker[] = "RUNEON_DXGI_DRIVER_VERSION_V1";
++
++/* Match dlls/win32u/sysparams.c::driver_vendor_to_version in the pinned Wine base.
++ * Use the DXGI-visible vendor; unknown vendors have no correction. */
++static LONGLONG vendor_version(UINT vendor)
++{
++    switch (vendor)
++    {
++    case 0x8086: return (35LL << 48) | (101LL << 16) | 6314;   /* Intel: 35.0.101.6314 */
++    case 0x1002: return (35LL << 48) | (21025LL << 16) | 1024; /* AMD: 35.0.21025.1024 */
++    case 0x10de: return (35LL << 48) | (15LL << 16) | 6094;    /* NVIDIA: 35.0.15.6094 */
++    default: return -1;
++    }
++}
++
++static BOOL query_device_version(LUID luid, UINT vendor, LARGE_INTEGER *version)
++{
++    HDEVINFO devices;
++    SP_DEVINFO_DATA device;
++    LARGE_INTEGER candidate;
++    DWORD index, matches = 0;
++    BOOL valid;
++
++    candidate.QuadPart = vendor_version(vendor);
++    if (candidate.QuadPart == -1) return FALSE;
++    devices = SetupDiGetClassDevsW(&GUID_DEVCLASS_DISPLAY, NULL, NULL, DIGCF_PRESENT);
++    if (devices == INVALID_HANDLE_VALUE) return FALSE;
++    device.cbSize = sizeof(device);
++    for (index = 0; SetupDiEnumDeviceInfo(devices, index, &device); ++index)
++    {
++        LUID current;
++        DEVPROPTYPE type;
++        DWORD size;
++        if (!SetupDiGetDevicePropertyW(devices, &device, &gpu_luid_key, &type,
++                (BYTE *)&current, sizeof(current), &size, 0)
++                || type != DEVPROP_TYPE_UINT64 || size != sizeof(current)
++                || current.HighPart != luid.HighPart || current.LowPart != luid.LowPart) continue;
++        ++matches;
++    }
++    valid = matches == 1 && GetLastError() == ERROR_NO_MORE_ITEMS;
++    SetupDiDestroyDeviceInfoList(devices);
++    if (valid) *version = candidate;
++    return valid;
++}
++
++struct version_entry { LUID luid; UINT vendor; LARGE_INTEGER version; BOOL valid; };
++/* ponytail: process-lifetime cache for 32 LUIDs; further devices use the uncached query. */
++static struct version_entry versions[32];
++static unsigned int version_count;
++static SRWLOCK version_lock = SRWLOCK_INIT;
++
++static BOOL device_version(LUID luid, UINT vendor, LARGE_INTEGER *version)
++{
++    unsigned int i;
++    BOOL valid;
++    LARGE_INTEGER value = {{0}};
++    AcquireSRWLockExclusive(&version_lock);
++    for (i = 0; i < version_count; ++i)
++        if (versions[i].luid.HighPart == luid.HighPart && versions[i].luid.LowPart == luid.LowPart
++                && versions[i].vendor == vendor)
++        {
++            valid = versions[i].valid;
++            value = versions[i].version;
++            goto done;
++        }
++    valid = query_device_version(luid, vendor, &value);
++    if (version_count < sizeof(versions) / sizeof(versions[0]))
++    {
++        versions[version_count].luid = luid;
++        versions[version_count].vendor = vendor;
++        versions[version_count].version = value;
++        versions[version_count++].valid = valid;
++    }
++done:
++    ReleaseSRWLockExclusive(&version_lock);
++    if (valid) *version = value;
++    return valid;
++}
++
++typedef HRESULT (WINAPI *check_version_fn)(IDXGIAdapter *, REFIID, LARGE_INTEGER *);
++struct adapter_table { const IDXGIAdapterVtbl *table; check_version_fn original; };
++/* ponytail: bounded provider tables, leave further tables untouched; grow only if needed. */
++static struct adapter_table tables[32];
++static unsigned int table_count;
++static SRWLOCK table_lock = SRWLOCK_INIT;
++
++static HRESULT WINAPI check_version(IDXGIAdapter *adapter, REFIID iid, LARGE_INTEGER *version)
++{
++    check_version_fn original = NULL;
++    unsigned int i;
++    HRESULT hr;
++    DWORD error;
++    DXGI_ADAPTER_DESC desc;
++    LARGE_INTEGER replacement;
++    AcquireSRWLockShared(&table_lock);
++    for (i = 0; i < table_count; ++i)
++        if (tables[i].table == adapter->lpVtbl) { original = tables[i].original; break; }
++    ReleaseSRWLockShared(&table_lock);
++    if (!original) return E_UNEXPECTED; /* Only registered tables can point here. */
++    hr = original(adapter, iid, version);
++    error = GetLastError();
++    if (SUCCEEDED(hr) && version && version->QuadPart == -1
++            && SUCCEEDED(IDXGIAdapter_GetDesc(adapter, &desc))
++            && device_version(desc.AdapterLuid, desc.VendorId, &replacement))
++        *version = replacement;
++    SetLastError(error);
++    return hr;
++}
++
++static void patch_adapter(IDXGIAdapter *adapter)
++{
++    void **slot = (void **)((char *)adapter->lpVtbl + offsetof(IDXGIAdapterVtbl, CheckInterfaceSupport));
++    HMODULE pinned;
++    DWORD protection, writable, ignored;
++    MEMORY_BASIC_INFORMATION memory;
++    unsigned int i;
++    AcquireSRWLockExclusive(&table_lock);
++    for (i = 0; i < table_count; ++i) if (tables[i].table == adapter->lpVtbl) goto done;
++    if (table_count == sizeof(tables) / sizeof(tables[0]) || *slot == (void *)check_version) goto done;
++    /* The shared provider table outlives any one factory or caller's DLL handle. */
++    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
++            (const WCHAR *)check_version, &pinned)) goto done;
++    if (!VirtualQuery(slot, &memory, sizeof(memory)) || memory.Protect & (PAGE_GUARD | PAGE_NOACCESS)) goto done;
++    writable = memory.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)
++            ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE;
++    writable |= memory.Protect & (PAGE_NOCACHE | PAGE_WRITECOMBINE);
++    if (!VirtualProtect(slot, sizeof(*slot), writable, &protection)) goto done;
++    tables[table_count].table = adapter->lpVtbl;
++    tables[table_count].original = (check_version_fn)*slot;
++    if (InterlockedCompareExchangePointer(slot, (void *)check_version,
++            (void *)tables[table_count].original) == (void *)tables[table_count].original) ++table_count;
++    VirtualProtect(slot, sizeof(*slot), protection, &ignored);
++done:
++    ReleaseSRWLockExclusive(&table_lock);
++}
++
++/* Optional DXGIWideDisplayModes: some programs offer only 16:9 resolutions and
++ * fail on a display whose mode list has none, as on many Mac panels. Read once
++ * from HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon, DWORD 1; anything
++ * else, or a failed lookup, leaves the mode lists untouched. An entry for this
++ * image in the image path table decides instead (wine/runeon_app_policy.h). */
++static INIT_ONCE wide_modes_once = INIT_ONCE_STATIC_INIT;
++static BOOL wide_modes;
++
++static BOOL CALLBACK read_wide_modes(INIT_ONCE *once, void *parameter, void **context)
++{
++    WCHAR path[MAX_PATH], key[MAX_PATH + 40], *name;
++    DWORD value = 0, size = sizeof(value), length;
++    int entry;
++    (void)once; (void)parameter; (void)context;
++    if ((entry = runeon_app_policy_path(L"DXGIWideDisplayModes")) >= 0)
++    {
++        wide_modes = entry;
++        goto done;
++    }
++    length = GetModuleFileNameW(NULL, path, ARRAYSIZE(path));
++    if (!length || length >= ARRAYSIZE(path)) return TRUE;
++    name = wcsrchr(path, '\\');
++    name = name ? name + 1 : path;
++    lstrcpyW(key, L"Software\\Wine\\AppDefaults\\");
++    lstrcatW(key, name);
++    lstrcatW(key, L"\\Runeon");
++    wide_modes = !RegGetValueW(HKEY_CURRENT_USER, key, L"DXGIWideDisplayModes", RRF_RT_REG_DWORD,
++            NULL, &value, &size) && value == 1;
++done:
++    /* The string stays in the built module, so a launcher can tell this build
++     * supports the policy. */
++    if (wide_modes) OutputDebugStringA("runeon-dxgi-wide-display-modes-1");
++    return TRUE;
++}
++
++struct hooked_slot { const void *table; void *original; };
++/* ponytail: bounded output tables, as for adapters. */
++static struct hooked_slot mode_lists[32], mode_lists1[32];
++static unsigned int mode_list_count, mode_list1_count;
++
++/* GetDisplayModeList and GetDisplayModeList1 differ only in the element type;
++ * DXGI_MODE_DESC1 starts with the fields of DXGI_MODE_DESC. */
++typedef HRESULT (WINAPI *mode_list_fn)(void *, DXGI_FORMAT, UINT, UINT *, void *);
++
++static mode_list_fn original_mode_list(const struct hooked_slot *slots, const unsigned int *count, const void *table)
++{
++    mode_list_fn original = NULL;
++    unsigned int i;
++    AcquireSRWLockShared(&table_lock);
++    for (i = 0; i < *count; ++i)
++        if (slots[i].table == table) { original = (mode_list_fn)slots[i].original; break; }
++    ReleaseSRWLockShared(&table_lock);
++    return original;
++}
++
++static BOOL is_wide(UINT width, UINT height)
++{
++    /* 16:9 within (1.76, 1.79); 1366x768 is 1.7786 */
++    return 100ull * width > 176ull * height && 100ull * width < 179ull * height;
++}
++
++/* A rate with a zero denominator counts as zero. */
++static BOOL is_faster(const DXGI_RATIONAL *a, const DXGI_RATIONAL *b)
++{
++    if (!a->Denominator || !b->Denominator) return a->Denominator && a->Numerator;
++    return (UINT64)a->Numerator * b->Denominator > (UINT64)b->Numerator * a->Denominator;
++}
++
++static HRESULT wide_mode_list(IDXGIOutput *output, mode_list_fn original, DXGI_FORMAT format,
++        UINT flags, UINT *mode_count, void *modes, size_t size)
++{
++    static const SIZE sizes[] = {{1280, 720}, {1366, 768}, {1600, 900}, {1920, 1080}};
++    const DXGI_MODE_DESC *largest = NULL;
++    DXGI_OUTPUT_DESC desc;
++    UINT count = 0, i, added = 0;
++    BYTE *list = NULL;
++    DWORD error = 0;
++    HRESULT hr;
++
++    /* Read the whole list privately; the caller's count and buffer are only
++     * written once the result is known. */
++    if (mode_count && SUCCEEDED(original(output, format, flags, &count, NULL)) && count
++            && (list = calloc(count + ARRAYSIZE(sizes), size))
++            && SUCCEEDED(original(output, format, flags, &count, list)))
++    {
++        error = GetLastError();
++        for (i = 0; i < count; ++i)
++        {
++            const DXGI_MODE_DESC *mode = (const DXGI_MODE_DESC *)(list + i * size);
++            if (is_wide(mode->Width, mode->Height)) break;
++            if (!largest || (UINT64)mode->Width * mode->Height > (UINT64)largest->Width * largest->Height
++                    || (mode->Width == largest->Width && mode->Height == largest->Height
++                    && is_faster(&mode->RefreshRate, &largest->RefreshRate)))
++                largest = mode;
++        }
++        if (i == count && largest && SUCCEEDED(IDXGIOutput_GetDesc(output, &desc)))
++        {
++            DXGI_MODE_DESC1 copy;
++            LONG max_width = min((LONG)largest->Width, desc.DesktopCoordinates.right - desc.DesktopCoordinates.left);
++            LONG max_height = min((LONG)largest->Height, desc.DesktopCoordinates.bottom - desc.DesktopCoordinates.top);
++            UINT at;
++
++            memcpy(&copy, largest, size);
++            for (i = 0; i < ARRAYSIZE(sizes); ++i)
++            {
++                if (sizes[i].cx > max_width || sizes[i].cy > max_height) continue;
++                /* before the first larger mode; the provider's order is kept */
++                for (at = 0; at < count + added; ++at)
++                {
++                    const DXGI_MODE_DESC *mode = (const DXGI_MODE_DESC *)(list + at * size);
++                    if (mode->Width > (UINT)sizes[i].cx
++                            || (mode->Width == (UINT)sizes[i].cx && mode->Height > (UINT)sizes[i].cy)) break;
++                }
++                memmove(list + (at + 1) * size, list + at * size, (count + added - at) * size);
++                copy.Width = sizes[i].cx;
++                copy.Height = sizes[i].cy;
++                memcpy(list + at * size, &copy, size);
++                ++added;
++            }
++        }
++    }
++    if (!added)
++    {
++        free(list);
++        return original(output, format, flags, mode_count, modes);
++    }
++    count += added;
++    if (!modes) hr = S_OK;
++    else if (*mode_count < count) hr = DXGI_ERROR_MORE_DATA;
++    else
++    {
++        memcpy(modes, list, count * size);
++        hr = S_OK;
++    }
++    if (hr == S_OK) *mode_count = count;
++    free(list);
++    SetLastError(error);
++    return hr;
++}
++
++static HRESULT WINAPI get_display_mode_list(IDXGIOutput *output, DXGI_FORMAT format, UINT flags,
++        UINT *mode_count, DXGI_MODE_DESC *modes)
++{
++    mode_list_fn original = original_mode_list(mode_lists, &mode_list_count, output->lpVtbl);
++    if (!original) return E_UNEXPECTED; /* Only registered tables can point here. */
++    return wide_mode_list(output, original, format, flags, mode_count, modes, sizeof(*modes));
++}
++
++static HRESULT WINAPI get_display_mode_list1(IDXGIOutput1 *output, DXGI_FORMAT format, UINT flags,
++        UINT *mode_count, DXGI_MODE_DESC1 *modes)
++{
++    mode_list_fn original = original_mode_list(mode_lists1, &mode_list1_count, output->lpVtbl);
++    if (!original) return E_UNEXPECTED;
++    return wide_mode_list((IDXGIOutput *)output, original, format, flags, mode_count, modes, sizeof(*modes));
++}
++
++/* Same as patch_adapter(), for one slot of an output table. */
++static void patch_slot(struct hooked_slot *slots, unsigned int *count, const void *table, size_t offset, void *hook)
++{
++    void **slot = (void **)((char *)table + offset);
++    HMODULE pinned;
++    DWORD protection, writable, ignored;
++    MEMORY_BASIC_INFORMATION memory;
++    unsigned int i;
++    AcquireSRWLockExclusive(&table_lock);
++    for (i = 0; i < *count; ++i) if (slots[i].table == table) goto done;
++    if (*count == ARRAYSIZE(mode_lists) || *slot == hook) goto done;
++    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
++            (const WCHAR *)hook, &pinned)) goto done;
++    if (!VirtualQuery(slot, &memory, sizeof(memory)) || memory.Protect & (PAGE_GUARD | PAGE_NOACCESS)) goto done;
++    writable = memory.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)
++            ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE;
++    writable |= memory.Protect & (PAGE_NOCACHE | PAGE_WRITECOMBINE);
++    if (!VirtualProtect(slot, sizeof(*slot), writable, &protection)) goto done;
++    slots[*count].table = table;
++    slots[*count].original = *slot;
++    if (InterlockedCompareExchangePointer(slot, hook, slots[*count].original) == slots[*count].original) ++*count;
++    VirtualProtect(slot, sizeof(*slot), protection, &ignored);
++done:
++    ReleaseSRWLockExclusive(&table_lock);
++}
++
++/* Outputs of one provider share their table, so outputs reached later, from
++ * EnumOutputs() or a swap chain's GetContainingOutput(), go through it too. */
++static void patch_outputs(IDXGIAdapter *adapter)
++{
++    IDXGIOutput *output;
++    IDXGIOutput1 *output1;
++    UINT index;
++    for (index = 0; SUCCEEDED(IDXGIAdapter_EnumOutputs(adapter, index, &output)); ++index)
++    {
++        patch_slot(mode_lists, &mode_list_count, output->lpVtbl,
++                offsetof(IDXGIOutputVtbl, GetDisplayModeList), (void *)get_display_mode_list);
++        if (SUCCEEDED(IDXGIOutput_QueryInterface(output, &IID_IDXGIOutput1, (void **)&output1)))
++        {
++            patch_slot(mode_lists1, &mode_list1_count, output1->lpVtbl,
++                    offsetof(IDXGIOutput1Vtbl, GetDisplayModeList1), (void *)get_display_mode_list1);
++            IDXGIOutput1_Release(output1);
++        }
++        IDXGIOutput_Release(output);
++    }
++}
++
++/* The module can stay installed as dxgi for other policies while the version
++ * correction is turned off; RUNEON_DXGI_DRIVER_VERSION_CORRECTION=0, exactly,
++ * then leaves CheckInterfaceSupport untouched. Absent or any other value keeps
++ * the correction. */
++static BOOL version_correction_off(void)
++{
++    char value[2];
++    return GetEnvironmentVariableA("RUNEON_DXGI_DRIVER_VERSION_CORRECTION", value, sizeof(value)) == 1
++            && value[0] == '0';
++}
++
++static void prepare_factory(IUnknown *object)
++{
++    static const IID *const interfaces[] = {&IID_IDXGIAdapter, &IID_IDXGIAdapter1,
++        &IID_IDXGIAdapter2, &IID_IDXGIAdapter3, &IID_IDXGIAdapter4};
++    IDXGIFactory *factory;
++    IDXGIAdapter *adapter;
++    UINT index, i;
++    BOOL correct_versions;
++    if (!object || FAILED(IUnknown_QueryInterface(object, &IID_IDXGIFactory, (void **)&factory))) return;
++    InitOnceExecuteOnce(&wide_modes_once, read_wide_modes, NULL, NULL);
++    correct_versions = !version_correction_off();
++    for (index = 0; SUCCEEDED(IDXGIFactory_EnumAdapters(factory, index, &adapter)); ++index)
++    {
++        for (i = 0; correct_versions && i < sizeof(interfaces) / sizeof(interfaces[0]); ++i)
++        {
++            IDXGIAdapter *view;
++            if (SUCCEEDED(IDXGIAdapter_QueryInterface(adapter, interfaces[i], (void **)&view)))
++            {
++                patch_adapter(view);
++                IDXGIAdapter_Release(view);
++            }
++        }
++        if (wide_modes) patch_outputs(adapter);
++        IDXGIAdapter_Release(adapter);
++    }
++    IDXGIFactory_Release(factory);
++}
++
++static INIT_ONCE provider_once = INIT_ONCE_STATIC_INIT;
++static HMODULE provider;
++
++static BOOL CALLBACK load_provider(INIT_ONCE *once, void *parameter, void **context)
++{
++    HMODULE self;
++    WCHAR path[32768], *name;
++    DWORD length;
++    (void)once; (void)parameter; (void)context;
++    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
++            (const WCHAR *)load_provider, &self)) return TRUE;
++    length = GetModuleFileNameW(self, path, sizeof(path) / sizeof(path[0]));
++    if (!length || length >= sizeof(path) / sizeof(path[0])) return TRUE;
++    name = wcsrchr(path, '\\');
++    if (!name || (size_t)(name - path) + 10 >= sizeof(path) / sizeof(path[0])) return TRUE;
++    lstrcpyW(name + 1, L"rxdg.dll");
++    provider = LoadLibraryExW(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
++    if (!provider) provider = LoadLibraryW(L"rxdg.dll");
++    if (provider) OutputDebugStringA(version_marker);
++    else OutputDebugStringA("RUNEON_DXGI: rxdg.dll could not be loaded from the wrapper directory or builtin search; repair the prefix component pair.");
++    return TRUE;
++}
++
++BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
++{
++    (void)reserved;
++    if (reason == DLL_PROCESS_ATTACH)
++    {
++        DisableThreadLibraryCalls(instance);
++        /* Wine-only compatibility constraint: delaying provider load until a factory
++         * call caused an Apple 4.0b2 D3D11 device-first access fault.
++         * Attachment-time load passed factory/device-first checks on M3 Max.
++         * LoadLibrary under the loader lock is not safe in general: a provider
++         * that starts and waits for a loader-dependent thread can deadlock.
++         * Keep default-off; validate concurrent device creation in target games
++         * before enabling. Do not introduce thread waits in this entry point. */
++        InitOnceExecuteOnce(&provider_once, load_provider, NULL, NULL);
++    }
++    return TRUE;
++}
++
++static FARPROC provider_function(const char *name)
++{
++    InitOnceExecuteOnce(&provider_once, load_provider, NULL, NULL);
++    return provider ? GetProcAddress(provider, name) : NULL;
++}
++
++HRESULT WINAPI CreateDXGIFactory(REFIID iid, void **factory)
++{
++    HRESULT (WINAPI *create)(REFIID, void **) = (void *)provider_function("CreateDXGIFactory");
++    HRESULT hr;
++    DWORD error;
++    if (!create) return DXGI_ERROR_UNSUPPORTED;
++    hr = create(iid, factory);
++    error = GetLastError();
++    if (SUCCEEDED(hr) && factory) prepare_factory(*factory);
++    SetLastError(error);
++    return hr;
++}
++
++HRESULT WINAPI CreateDXGIFactory1(REFIID iid, void **factory)
++{
++    HRESULT (WINAPI *create)(REFIID, void **) = (void *)provider_function("CreateDXGIFactory1");
++    HRESULT hr;
++    DWORD error;
++    if (!create) return DXGI_ERROR_UNSUPPORTED;
++    hr = create(iid, factory);
++    error = GetLastError();
++    if (SUCCEEDED(hr) && factory) prepare_factory(*factory);
++    SetLastError(error);
++    return hr;
++}
++
++HRESULT WINAPI CreateDXGIFactory2(UINT flags, REFIID iid, void **factory)
++{
++    HRESULT (WINAPI *create)(UINT, REFIID, void **) = (void *)provider_function("CreateDXGIFactory2");
++    HRESULT hr;
++    DWORD error;
++    if (!create) return DXGI_ERROR_UNSUPPORTED;
++    hr = create(flags, iid, factory);
++    error = GetLastError();
++    if (SUCCEEDED(hr) && factory) prepare_factory(*factory);
++    SetLastError(error);
++    return hr;
++}
+diff --git a/dlls/runeondxgi/runeondxgi.spec b/dlls/runeondxgi/runeondxgi.spec
+new file mode 100644
+index 0000000..249cb53
+--- /dev/null
++++ b/dlls/runeondxgi/runeondxgi.spec
+@@ -0,0 +1,7 @@
++1 stdcall CreateDXGIFactory(ptr ptr)
++2 stdcall CreateDXGIFactory1(ptr ptr)
++3 stdcall CreateDXGIFactory2(long ptr ptr)
++4 stdcall DXGID3D10CreateDevice(ptr ptr ptr long ptr long ptr) rxdg.DXGID3D10CreateDevice
++5 stdcall DXGID3D10RegisterLayers(ptr long) rxdg.DXGID3D10RegisterLayers
++6 stdcall DXGIGetDebugInterface1(long ptr ptr) rxdg.DXGIGetDebugInterface1
++7 stdcall DXGIDeclareAdapterRemovalSupport() rxdg.DXGIDeclareAdapterRemovalSupport

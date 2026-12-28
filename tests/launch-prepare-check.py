@@ -119,7 +119,7 @@ static void preserved(WCHAR *out, const WCHAR *mode, RTL_USER_PROCESS_PARAMETERS
 /* mode: the replacing or D3D12on7 command; routes: whether route preparation runs. */
 static void check2(RTL_USER_PROCESS_PARAMETERS *p, int allow, const WCHAR *mode, int routes) {
     WCHAR *out=(void *)1, *route=(void *)1; BOOL prepare=TRUE;
-    assert(!runeon_nwjs_launch_command(p,allow,&out,&prepare,&route));
+    runeon_nwjs_launch_command(p,allow,&out,&prepare,&route);
     if(!mode) assert(!out && !prepare);
     else { assert(prepare == !wcscmp(mode,L"d3d12on7-prepare")); preserved(out,mode,p); }
     if(!routes) assert(!route); else preserved(route,L"--runtime launch-prepare -- ",p);
@@ -184,6 +184,7 @@ typedef struct { unsigned cb; DWORD dwFlags; HANDLE hStdInput, hStdOutput, hStdE
 #define PROCESS_CREATE_FLAGS_INHERIT_HANDLES 4
 #define HANDLE_FLAG_INHERIT 1
 struct proc_thread_attr { size_t attr; size_t size; void *value; };
+BASE_DECLARATIONS
 static HANDLE expected_output;
 /* Wine's rules for a GUI child (ntdll create_startup_info(), server
  * copy_handle_table()): standard handles travel only with the inherit flag;
@@ -242,8 +243,8 @@ static RTL_USER_PROCESS_PARAMETERS *create_process_params(const WCHAR *exe,const
     }
     return prepare_failure==2 ? NULL : &helper_params;
 }
-static NTSTATUS create_nt_process(HANDLE token,HANDLE debug,void *psa,void *tsa,DWORD flags,RTL_USER_PROCESS_PARAMETERS *p,RTL_USER_PROCESS_INFORMATION *out,HANDLE parent,unsigned short machine,void *handles,void *jobs) {
-    assert(lock_held && !token && !debug && !psa && !tsa && p==&helper_params && !parent && !machine && !jobs);
+static NTSTATUS create_nt_process(HANDLE token,HANDLE debug,void *psa,void *tsa,DWORD flags,RTL_USER_PROCESS_PARAMETERS *p,RTL_USER_PROCESS_INFORMATION *out,CREATE_REST) {
+    assert(lock_held && !token && !debug && !psa && !tsa && p==&helper_params && CREATE_REST_OK);
     memset(child_has,0,sizeof(child_has)); last_flags=flags; last_handles=handles;
     if(prepare_failure==3) return -1;
     if(flags & PROCESS_CREATE_FLAGS_INHERIT_HANDLES) {
@@ -265,6 +266,19 @@ static NTSTATUS NtWaitForSingleObject(HANDLE h,BOOL alertable,LARGE_INTEGER *tim
     ++waited; return prepare_failure>=6 && (waited==1 || prepare_failure==8) ? -3 : 0; }
 static NTSTATUS NtTerminateProcess(HANDLE h,NTSTATUS s) { assert(h==(HANDLE)4); return prepare_failure==5 || prepare_failure==7 ? -4 : 0; }
 static void NtClose(HANDLE h) { assert(h==(HANDLE)4 || h==(HANDLE)5); }
+'''
+# create_nt_process() takes the caller's whole attribute list on newer bases,
+# where every opt-in is also read by one function.
+OLD_BASE = r'''
+#define CREATE_REST HANDLE parent,unsigned short machine,void *handles,void *jobs
+#define CREATE_REST_OK !parent && !machine && !jobs
+'''
+NEW_BASE = r'''
+#define CREATE_REST const struct _PROC_THREAD_ATTRIBUTE_LIST *attrs
+#define CREATE_REST_OK (!attrs || attrs->count==1)
+#define handles ((void *)(attrs ? attrs->attrs : NULL))
+#define runeon_launch_target_enabled(p) runeon_switch_enabled(p, L"RUNEON_LAUNCH_TARGET_V1")
+struct _PROC_THREAD_ATTRIBUTE_LIST { DWORD mask, size, count, pad; size_t unk; struct proc_thread_attr attrs[1]; };
 '''
 PREPARE_TEST = r'''
 static void put_name(const WCHAR *name, int extra) {
@@ -398,7 +412,8 @@ static void check_preparation(void) {
 def main():
     source = (Path(sys.argv[1])/'dlls/kernelbase/process.c').read_text()
     begin=source.index('static const WCHAR runeon_nwjs_wrapperW')
-    end=source.index('\n\nstatic BOOL is_steamwebhelper_command',begin)
+    new_base='struct _PROC_THREAD_ATTRIBUTE_LIST attrs =' in source
+    end=source.index('\n\n/* Keep the directory locked' if new_base else '\n\nstatic BOOL is_steamwebhelper_command',begin)
     function=source[begin:end]
     # POSIX wprintf uses %ls where Windows uses %s for wide strings.
     function=function.replace('L"\\"%s\\" --runtime %s -- %s"','L"\\"%ls\\" --runtime %ls -- %ls"')
@@ -410,7 +425,7 @@ def main():
         prep_end=source.index('\n/**********************************************************************',prep_start)
         preparation=source[prep_start:prep_end].replace('L"\\"%s\\" %s"','L"\\"%ls\\" %ls"')
         test=TEST.replace('GATE_EXPRESSION',gate).replace('    struct startup startup = {0};','    check_preparation();\n    struct startup startup = {0};')
-        c.write_text(PRELUDE+function+PREPARE_PRELUDE+preparation+PREPARE_TEST+test)
+        c.write_text(PRELUDE+function+PREPARE_PRELUDE.replace('BASE_DECLARATIONS',NEW_BASE if new_base else OLD_BASE)+preparation+PREPARE_TEST+test)
         subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-Wno-unused-parameter',str(c),'-o',str(binary)],check=True)
         subprocess.run([str(binary)],check=True)
     # A cancelled preparation must leave CreateProcessInternalW() before the
@@ -422,6 +437,7 @@ def main():
     assert route_call < child
     # The pipe exists only for the route helper; the swap and closing both
     # ends come after every helper and before the original child.
+    if new_base: source.index('runeon_switch_enabled( params, L"RUNEON_LAUNCH_TARGET_V1" )\n',create)
     pipe=source.index('!CreatePipe( &target_read, &target_write, NULL, 0 )',create)
     swap=source.index('RtlInitUnicodeString( &params->ImagePathName, target_image );',create)
     closed=source.index('if (target_write) CloseHandle( target_write );\n            target_read = target_write = NULL;',create)

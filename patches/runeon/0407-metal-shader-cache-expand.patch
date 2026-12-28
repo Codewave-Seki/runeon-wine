@@ -1,0 +1,138 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Raise Metal's shader cache size limit, opt-in.
+
+Port of 0165 to the CrossOver Preview 20261211 base.
+
+Metal keeps compiled GPU code in a disk cache and limits it to 1 GiB. Once
+it is full, a program with more pipelines than fit compiles the remainder
+again on every start.
+
+With HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon, DWORD
+MetalShaderCacheExpand = 1, raise the limit to 3 GiB in this process's
+copy of Metal's code. The 45 bytes to change have to occur exactly once;
+otherwise nothing is changed. One line per process has the marker
+RUNEON_METAL_SHADER_CACHE and active, signature_not_found or
+protect_failed. Without the value nothing changes.
+
+This depends on undocumented x86_64 code of Metal, so it works under
+Rosetta only.
+
+Changed from 0165: the policy is read through the common reader.
+
+Original: 0165, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
+index 6302149..a92da06 100644
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -27,6 +27,7 @@
+ #include "config.h"
+ 
+ #include <assert.h>
++#include <dlfcn.h>
+ #include <pthread.h>
+ #include <signal.h>
+ #include <stdlib.h>
+@@ -90,6 +91,8 @@ WINE_DECLARE_DEBUG_CHANNEL(seh);
+ static BOOL is_rosetta2;
+ 
+ #include <mach/mach_vm.h>
++#include <mach-o/dyld.h>
++#include <mach-o/getsect.h>
+ /* CPUID leaf 7 bits added to Rosetta's answer in this process (Rosetta CPU fidelity) */
+ static unsigned int rosetta_cpuid7_ebx, rosetta_cpuid7_ecx;
+ 
+@@ -1031,6 +1034,75 @@ static void rosetta_exec_bp_hide_pushf( ULONG_PTR rip, ULONG_PTR rsp )
+     flags &= ~1;  /* TF is bit 8 of the pushed flags */
+     virtual_uninterrupted_write_memory( (void *)(rsp + 1), &flags, 1 );
+ }
++/* Metal shader cache expansion (MetalShaderCacheExpand): Metal keeps the GPU
++ * binaries it compiles in a per-process disk cache whose size it clamps to
++ * 1 GiB; MTL_SHADER_CACHE_SIZE can only lower it. Once the cache is full, new
++ * binaries are not kept, so a program with more pipelines than that compiles
++ * the rest again on every start. When Metal is loaded, raise the clamp in this
++ * process's copy of Metal's code; the file on disk is not touched. This relies
++ * on undocumented code in MTLCompilerFSCache's constructor: unless the whole
++ * sequence below occurs exactly once, nothing is changed. Without the patch,
++ * Metal trims a larger cache back to 1 GiB on its next start. */
++static void metal_shader_cache_expand( const struct mach_header *mh, intptr_t slide )
++{
++    /* movl $0x40000000,%esi; call MTLGetEnvDefault ("MTL_SHADER_CACHE_SIZE")
++     * movl %eax,0x14(%rbx); movl %eax,%esi
++     * leaq "FS_CACHE_SIZE"(%rip),%rdi; call MTLGetEnvDefault
++     * movl %eax,0x14(%rbx); cmpl $0x40000001,%eax; jb 1f
++     * movl $0x40000000,0x14(%rbx); jmp ...
++     * Bytes marked '?' are call and lea displacements. */
++    static const BYTE code[] =
++    {
++        0xbe, 0x00, 0x00, 0x00, 0x40, 0xe8, 0, 0, 0, 0,
++        0x89, 0x43, 0x14, 0x89, 0xc6, 0x48, 0x8d, 0x3d, 0, 0, 0, 0, 0xe8, 0, 0, 0, 0,
++        0x89, 0x43, 0x14, 0x3d, 0x01, 0x00, 0x00, 0x40, 0x72, 0x09,
++        0xc7, 0x43, 0x14, 0x00, 0x00, 0x00, 0x40, 0xeb
++    };
++    static const char mask[] = "xxxxxx????xxxxxxxx????x????xxxxxxxxxxxxxxxxxx";
++    static const UINT32 cap = 0xc0000000, cmp = 0xc0000001;  /* 3 GiB; the field is 32 bits */
++    unsigned long size, i, j;
++    BYTE *text, *hit = NULL;
++    vm_address_t start;
++    unsigned int hits = 0;
++    Dl_info info;
++
++    C_ASSERT( sizeof(code) == sizeof(mask) - 1 );
++
++    /* dyld calls this once per image; Metal lives in the shared cache and is never reloaded */
++    if (!dladdr( mh, &info ) || !info.dli_fname ||
++        strcmp( info.dli_fname, "/System/Library/Frameworks/Metal.framework/Versions/A/Metal" ))
++        return;
++
++    if (!(text = getsectiondata( (const struct mach_header_64 *)mh, "__TEXT", "__text", &size ))) size = 0;
++    for (i = 0; i + sizeof(code) <= size; i++)
++    {
++        for (j = 0; j < sizeof(code); j++)
++            if (mask[j] == 'x' && text[i + j] != code[j]) break;
++        if (j == sizeof(code) && !hits++) hit = text + i;
++    }
++    if (hits != 1)
++    {
++        ERR_(seh)( "RUNEON_METAL_SHADER_CACHE signature_not_found matches=%u\n", hits );
++        return;
++    }
++
++    start = (vm_address_t)hit & ~(vm_address_t)(page_size - 1);
++    if (vm_protect( mach_task_self(), start, hit + sizeof(code) - (BYTE *)start, FALSE,
++                    VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY ))
++    {
++        ERR_(seh)( "RUNEON_METAL_SHADER_CACHE protect_failed\n" );
++        return;
++    }
++    memcpy( hit + 1, &cap, sizeof(cap) );
++    memcpy( hit + 31, &cmp, sizeof(cmp) );
++    memcpy( hit + 40, &cap, sizeof(cap) );
++    if (vm_protect( mach_task_self(), start, hit + sizeof(code) - (BYTE *)start, FALSE,
++                    VM_PROT_READ | VM_PROT_EXECUTE ))
++        ERR_(seh)( "RUNEON_METAL_SHADER_CACHE protect_failed restore\n" );
++    else
++        ERR_(seh)( "RUNEON_METAL_SHADER_CACHE active cap=%#x\n", cap );
++}
++
+ #endif
+ 
+ /***********************************************************************
+@@ -3453,6 +3525,8 @@ void signal_init_process( TEB *teb )
+ 
+     /* before any application code runs */
+     {
++        static const WCHAR metal_shader_cache_expandW[] =
++            {'M','e','t','a','l','S','h','a','d','e','r','C','a','c','h','e','E','x','p','a','n','d',0};
+         static const WCHAR rosetta_cpu_fidelityW[] = {'R','o','s','e','t','t','a','C','p','u','F','i','d','e','l','i','t','y',0};
+ 
+         if (is_rosetta2 && runeon_app_policy( rosetta_cpu_fidelityW ))
+@@ -3461,6 +3535,8 @@ void signal_init_process( TEB *teb )
+             rosetta_cpu_fidelity = TRUE;
+             init_rosetta_cpuid7();
+         }
++        if (is_rosetta2 && runeon_app_policy( metal_shader_cache_expandW ))
++            _dyld_register_func_for_add_image( metal_shader_cache_expand );
+     }
+ #endif
+ 

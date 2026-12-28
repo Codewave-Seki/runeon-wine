@@ -1,0 +1,138 @@
+From: Avery Felts <averyfelts@aol.com>
+Subject: [PATCH] ntdll: Start an x64 thread entered on a hybrid module's native export on its x64 export.
+
+A thread of an x64 process started on the native ARM64 code of an
+ARM64X module ran that code as x64 code. Such an entry comes from a
+module's export table read from its file, which is the native one; the
+loaded module gives x64 callers the ARM64EC exports. An injector that
+looks up kernel32's LoadLibraryW that way and passes it to
+CreateRemoteThread() crashed the target.
+
+When a new thread's entry is not ARM64EC code but lies in a hybrid
+module, map the module's file as an ARM64 image, find the native
+export at that address, and start the thread on the export of the same
+name that x64 code gets. Any other entry, and any failure on the way,
+starts the thread where it was.
+
+From MetalSharp-Wine commit ee590cf78110e956fa32e94c5245186822b4432b
+(Avery Felts, LGPL-2.1-or-later). Differences: the module is looked up
+with the loader lock held, as LdrFindEntryForAddress() requires, since
+other threads can load and unload modules meanwhile (found by review; no
+failure was seen); the call's argument has another name on this base;
+the comment is reworded. The
+commit reports a launcher's overlay crashing a game at its start this
+way, and winedbg's DbgUiRemoteBreakin thread; neither was run here.
+
+Tested on a native arm64 build with a standalone x86_64 check that
+reads kernel32's LoadLibraryW from the file's export table and starts
+a thread on it to load a DLL. Without this patch the process dies with
+an access violation at the entry address plus 2, which no ARM64
+instruction can have: the emulator decoded ARM64 code as x64. With it
+the DLL is loaded. What Windows does with such an entry was not
+checked. ARM64EC only (signal_arm64ec.c); no structure, export,
+unix-call or wineserver protocol change, and no process is matched.
+
+---
+--- a/dlls/ntdll/signal_arm64ec.c
++++ b/dlls/ntdll/signal_arm64ec.c
+@@ -2247,6 +2247,92 @@
+ }
+ 
+ 
++/***********************************************************************
++ *           fixup_native_thread_entry
++ *
++ * A thread of an x64 process started on the native (ARM64) code of a hybrid ARM64X module would run that
++ * ARM64 code as x64 code. Such an entry comes from a module's export table read from its file rather than
++ * from the loaded module, whose ARM64X relocations give x64 callers the ARM64EC exports: an overlay that
++ * injects with CreateRemoteThread( kernel32's LoadLibraryW ) can look it up that way. Start such a thread
++ * on the module's export of the same name that x64 code calls instead.
++ */
++static ULONG_PTR fixup_native_thread_entry( ULONG_PTR entry )
++{
++    MEM_EXTENDED_PARAMETER param = { .Type = MemExtendedParameterImageMachine, .ULong = IMAGE_FILE_MACHINE_ARM64 };
++    const IMAGE_LOAD_CONFIG_DIRECTORY64 *cfg;
++    const IMAGE_EXPORT_DIRECTORY *exports;
++    const DWORD *functions, *names;
++    const WORD *ordinals;
++    LDR_DATA_TABLE_ENTRY *mod;
++    OBJECT_ATTRIBUTES attr;
++    UNICODE_STRING nt_name;
++    IO_STATUS_BLOCK io;
++    HANDLE file, section;
++    NTSTATUS status;
++    ULONG_PTR magic;
++    void *view = NULL, *ec_entry;
++    SIZE_T view_size = 0;
++    ULONG size, rva, i;
++    ANSI_STRING name;
++
++    if (!entry || RtlIsEcCode( entry )) return entry;
++    LdrLockLoaderLock( 0, NULL, &magic );
++    status = LdrFindEntryForAddress( (void *)entry, &mod );
++    LdrUnlockLoaderLock( 0, magic );
++    if (status) return entry;
++    if (!(cfg = RtlImageDirectoryEntryToData( mod->DllBase, TRUE, IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG, &size )) ||
++        size < offsetof( IMAGE_LOAD_CONFIG_DIRECTORY64, CHPEMetadataPointer ) + sizeof(cfg->CHPEMetadataPointer) ||
++        !cfg->CHPEMetadataPointer)
++        return entry;  /* not a hybrid module: x64 code */
++
++    if (RtlDosPathNameToNtPathName_U_WithStatus( mod->FullDllName.Buffer, &nt_name, NULL, NULL )) return entry;
++    InitializeObjectAttributes( &attr, &nt_name, OBJ_CASE_INSENSITIVE, 0, NULL );
++    if (NtOpenFile( &file, GENERIC_READ | SYNCHRONIZE, &attr, &io, FILE_SHARE_READ | FILE_SHARE_DELETE,
++                    FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE ))
++    {
++        RtlFreeUnicodeString( &nt_name );
++        return entry;
++    }
++    RtlFreeUnicodeString( &nt_name );
++    if (NtCreateSection( &section, SECTION_MAP_READ | SECTION_QUERY, NULL, NULL, PAGE_READONLY, SEC_IMAGE, file ))
++    {
++        NtClose( file );
++        return entry;
++    }
++    NtClose( file );
++    /* the module as an ARM64 program sees it: its native export table */
++    if (NtMapViewOfSectionEx( section, GetCurrentProcess(), &view, NULL, &view_size, 0, PAGE_READONLY, &param, 1 ) < 0)
++    {
++        NtClose( section );
++        return entry;
++    }
++    NtClose( section );
++
++    rva = entry - (ULONG_PTR)mod->DllBase;
++    if ((exports = RtlImageDirectoryEntryToData( view, TRUE, IMAGE_DIRECTORY_ENTRY_EXPORT, &size )))
++    {
++        functions = (const DWORD *)((char *)view + exports->AddressOfFunctions);
++        names = (const DWORD *)((char *)view + exports->AddressOfNames);
++        ordinals = (const WORD *)((char *)view + exports->AddressOfNameOrdinals);
++        for (i = 0; i < exports->NumberOfNames; i++)
++        {
++            if (ordinals[i] >= exports->NumberOfFunctions || functions[ordinals[i]] != rva) continue;
++            RtlInitAnsiString( &name, (const char *)view + names[i] );
++            /* the export x64 code calls, as GetProcAddress gives it */
++            if (!LdrGetProcedureAddress( mod->DllBase, &name, 0, &ec_entry ) && (ULONG_PTR)ec_entry != entry)
++            {
++                WARN( "thread entry %p is the native %s!%s, starting it on its x64 export %p\n", (void *)entry,
++                      debugstr_w(mod->BaseDllName.Buffer), name.Buffer, ec_entry );
++                entry = (ULONG_PTR)ec_entry;
++            }
++            break;
++        }
++    }
++    NtUnmapViewOfSection( GetCurrentProcess(), view );
++    return entry;
++}
++
++
+ /******************************************************************
+  *		LdrInitializeThunk (NTDLL.@)
+  */
+@@ -2265,6 +2351,7 @@
+ 
+     init_xcontext( &context, (ARM64_NT_CONTEXT *)arm_context );
+     loader_init( &context.c.AMD64_Context, (void **)&context.c.X0 );
++    context.c.X0 = fixup_native_thread_entry( context.c.X0 );
+     TRACE_(relay)( "\1Starting thread proc %p (arg=%p)\n", (void *)context.c.X0, (void *)context.c.X1 );
+     NtContinue( &context.c.AMD64_Context, TRUE );
+ }

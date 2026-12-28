@@ -1,0 +1,56 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] win32u: Report legacy and core OpenGL contexts, opt-in (0114 port).
+
+A legacy context is OpenGL 2.1 on macOS, which programs that need a newer
+compatibility profile cannot use. When the launcher offers an alternative,
+which it says with RUNEON_GFX_DIR_MESAGL, log once per process that the
+program got a legacy context, and once that it got a core context, as
+loaders that start with a legacy context then do. With both the launcher
+can attribute a failed start. Without the variable nothing is logged. The
+variable is only tested for being set.
+
+The lines are those of 0114 and stay on the wgl channel:
+  fixme:wgl:...runeon-gl-legacy-context: legacy context limited to OpenGL 2.1
+  fixme:wgl:...runeon-gl-core-context: core context 4.1
+
+Port of 0114-winemac-legacy-context-report to the CrossOver Preview
+20261211 base. 0114 logged in winemac's context functions. On this base
+win32u creates a core context of its own through the same driver function
+in every process that uses OpenGL, which would be reported as the
+program's. The report is therefore in win32u_context_create(), which sees
+only what the program asked for, after the context was created: a refused
+version is not reported.
+
+Original: 0114, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/win32u/opengl.c b/dlls/win32u/opengl.c
+index 1068286..9fed6a5 100644
+--- a/dlls/win32u/opengl.c
++++ b/dlls/win32u/opengl.c
+@@ -3269,6 +3269,26 @@ static struct opengl_context *win32u_context_create( HDC hdc, struct opengl_cont
+     context->root_context = root;
+     context->attrs = attrs;
+ 
++    /* Runeon: a legacy context is OpenGL 2.1 on macOS, which applications that
++     * need a newer compatibility profile cannot use. When the launcher offers an
++     * alternative, say once per process that the application got one, and once
++     * that it got a core context, as loaders that bootstrap with a legacy context
++     * then do, so a failed start can be attributed. */
++    if (getenv( "RUNEON_GFX_DIR_MESAGL" ))
++    {
++        static BOOL legacy_reported, core_reported;
++        if (attrs.profile & WGL_CONTEXT_CORE_PROFILE_BIT_ARB)
++        {
++            if (!core_reported) FIXME( "runeon-gl-core-context: core context %d.%d\n", attrs.major, attrs.minor );
++            core_reported = TRUE;
++        }
++        else
++        {
++            if (!legacy_reported) FIXME( "runeon-gl-legacy-context: legacy context limited to OpenGL 2.1\n" );
++            legacy_reported = TRUE;
++        }
++    }
++
+     TRACE( "created context %p with attrs %s\n", context, debugstr_opengl_context_attrs( &attrs ) );
+     return context;
+ }

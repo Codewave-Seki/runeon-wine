@@ -1,0 +1,63 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] dsound: Use SSE for scalar floating point math on i386.
+
+Port of 0120 to the CrossOver Preview 20261211 base.
+
+GCC does scalar floating point math on the x87 unit for i386, even with
+the -msse2 this base compiles with. Rosetta translates x87 code far more
+slowly than SSE, so resampling a 44.1 kHz buffer for a 48 kHz device
+takes a large share of the mixer period, and two such buffers at once
+overrun it: the output stutters.
+
+Ask GCC for SSE math in this module. The results are the single precision
+values the 64-bit build computes. Clang, which compiles the arm64 build,
+uses SSE already.
+
+Changed from 0120: a pragma in the module's header instead of compiler
+options in its makefile, because both compilers build this module here.
+
+Original: 0120, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/dsound/dsound_private.h b/dlls/dsound/dsound_private.h
+index fc894b0..7330839 100644
+--- a/dlls/dsound/dsound_private.h
++++ b/dlls/dsound/dsound_private.h
+@@ -24,6 +24,13 @@
+ #define DS_TIME_DEL 10  /* Delay of multimedia timer callback, and duration of HEL fragment */
+ 
+ #include "wingdi.h"
++
++/* GCC still does scalar floating point math on the x87 FPU for i386, even
++ * with -msse2. Rosetta translates x87 code far more slowly than SSE, slow
++ * enough for the resampler to overrun the mixer period. Clang uses SSE. */
++#if defined(__i386__) && defined(__GNUC__) && !defined(__clang__)
++#pragma GCC target("fpmath=sse")
++#endif
+ #include "mmdeviceapi.h"
+ #include "audioclient.h"
+ #include "mediaobj.h"
+diff --git a/dlls/dsound/mixer.c b/dlls/dsound/mixer.c
+index 5913e92..f441e8b 100644
+--- a/dlls/dsound/mixer.c
++++ b/dlls/dsound/mixer.c
+@@ -25,9 +25,6 @@
+ #include <assert.h>
+ #include <stdarg.h>
+ #include <math.h>	/* Insomnia - pow() function */
+-#ifdef __SSE__
+-#include <xmmintrin.h>
+-#endif
+ 
+ #define COBJMACROS
+ 
+@@ -42,6 +39,10 @@
+ #include "ksmedia.h"
+ #include "dsound_private.h"
+ #include "fir.h"
++/* after dsound_private.h, whose target pragma the inline functions have to share */
++#ifdef __SSE__
++#include <xmmintrin.h>
++#endif
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(dsound);
+ 

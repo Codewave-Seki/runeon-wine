@@ -1,0 +1,89 @@
+From: Alexander Theißen <alex@theissen.io>
+Subject: [PATCH] ntdll: Keep writes to copy-on-write pages of read-only views private on macOS.
+
+A view mapped without write access is a shared host mapping on macOS, and
+setting PAGE_WRITECOPY or PAGE_EXECUTE_WRITECOPY on it only changed the
+protection. A program that then wrote to the page wrote to the file on disk
+and to every other view of the section. WriteProcessMemory() sets
+PAGE_EXECUTE_WRITECOPY itself on an executable view, so patching code in a
+file mapped with read and execute access changed the file. With a file
+opened for reading only, both calls failed instead.
+
+Such pages are now made private with mach_vm_protect( VM_PROT_COPY ) when
+they become copy-on-write. Pages that are copy-on-write already are left
+alone, because repeating the call loses writes made by other threads.
+
+Views mapped with write access, and views of executable images, are not
+changed; images were private before.
+
+Source: athei/wine commit
+7f3c14869139b19362d217afa67e21c208d8bcb0. LGPL-2.1-or-later, as Wine.
+Adapted: the call asks for read access only, so a page is not writable before
+its new protection is recorded. A comment in server/mapping.c about a function
+this base does not have, and the test, are left out.
+
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index 04c3216..ddc658e 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -1979,6 +1979,46 @@ static BOOL set_vprot( struct file_view *view, void *base, size_t size, BYTE vpr
+ }
+ 
+ 
++#ifdef __APPLE__
++/***********************************************************************
++ *           make_pages_private
++ *
++ * Replace the shared pages in a range of a view without write access with a private copy-on-write
++ * mapping of the same pages. virtual_mutex must be held by caller.
++ */
++static BOOL make_pages_private( void *base, size_t size )
++{
++    char *start, *addr = ROUND_ADDR( base, host_page_mask );
++    char *end = addr + ROUND_SIZE( base, size, host_page_mask );
++    kern_return_t kr;
++
++    while (addr < end)
++    {
++        /* VM_PROT_COPY loses writes that other threads make to the page during the call. A page that is
++         * copy-on-write already is private and may be written, any other page of such a view is not
++         * writable. */
++        for (start = addr; addr < end; addr += host_page_size)
++            if (get_host_page_vprot( addr ) & VPROT_WRITECOPY) break;
++
++        if (start == addr)
++        {
++            addr += host_page_size;
++            continue;
++        }
++        /* a native arm64 process may not ask for execute access here, set_vprot() gives it back */
++        if ((kr = mach_vm_protect( mach_task_self(), (mach_vm_address_t)start, addr - start, FALSE,
++                                   VM_PROT_READ | VM_PROT_COPY )))
++        {
++            ERR( "failed to make %p-%p private, error %d\n", start, addr, kr );
++            mprotect_range( base, size, 0, 0 );
++            return FALSE;
++        }
++    }
++    return TRUE;
++}
++#endif
++
++
+ /***********************************************************************
+  *           set_protection
+  *
+@@ -2001,6 +2041,13 @@ static NTSTATUS set_protection( struct file_view *view, void *base, SIZE_T size,
+     }
+ 
+     if (!alloc_pages_vprot( base, size )) return STATUS_NO_MEMORY;
++#ifdef __APPLE__
++    /* map_file_into_view() may have mapped a view without write access shared, and a write to its
++     * copy-on-write pages would then reach the file and the other views */
++    if ((vprot & VPROT_WRITECOPY) && !(view->protect & (VPROT_WRITE | VPROT_WRITECOPY)) &&
++        !make_pages_private( base, size ))
++        return STATUS_ACCESS_DENIED;
++#endif
+     if (!set_vprot( view, base, size, vprot | VPROT_COMMITTED )) return STATUS_ACCESS_DENIED;
+     return STATUS_SUCCESS;
+ }

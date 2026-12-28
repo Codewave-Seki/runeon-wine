@@ -1,0 +1,100 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Keep a routed graphics backend before a native copy.
+
+Since a31ec8da95 (Wine 11.6) and 8cf7a53ee7 the load order depends on the version
+resource: a DLL next to the program that is not from Microsoft, or has no
+version, is loaded before the builtin. For a program that ships DXVK or
+ReShade as dxgi.dll or d3d11.dll, that replaces the backend the launcher
+chose with the route of 0341, whichever it is. With DXVK 2.7.1 on macOS the
+program then gets no Direct3D 11 device.
+
+Do not apply that preference to the modules the route provides, once the
+launcher has set a backend directory. They get the default order again,
+builtin first, as on Wine 11.0. The same goes for d3d8, d3d9, ddraw and
+opengl32: no backend directory has them, so every route means Wine's own, and
+DXVK, ReShade or dgVoodoo next to the program replaces it in the same way.
+
+This includes a program in no route, which gets the default backend, and the
+wine route. An explicit load order (WINEDLLOVERRIDES, AppDefaults,
+DllOverrides, by path or by name) is read before this and still prefers the
+native file, and a module without a builtin still falls back to it. A native
+opengl32 in the system directory, chosen by AppDefaults, loads as before.
+
+The builtin d3d8 is i386 only, so a 64-bit program can still get a native one.
+The orders the two MetalFX routes set for nvngx and nvapi64 are explicit ones
+and stay as they are.
+
+Without a backend directory nothing changes. No other module is affected:
+version, winmm, dinput8 or xinput next to a program load as upstream.
+
+--- a/dlls/ntdll/unix/loadorder.c	2026-12-27 16:27:37
++++ b/dlls/ntdll/unix/loadorder.c	2026-12-27 16:27:37
+@@ -568,6 +568,9 @@
+ /* Likewise for the d3dmetal-steam route. */
+ #define GRAPHICS_ROUTES_D3DMETAL_STEAM "runeon-graphics-routes-d3dmetal-steam-1"
+ 
++/* Set once the launcher routes graphics backends, whichever this process gets. */
++static BOOL graphics_routed;
++
+ /* D3DMetal reads these with getenv() on the Unix side when it initialises; its
+  * PE modules do not read them, so the Windows environment does not matter. */
+ static const char * const metalfx_vars[] = { "D3DM_ENABLE_METALFX", "D3DM_SUPPORT_DXR", "D3DM_NVNGX_PATH" };
+@@ -762,6 +765,7 @@
+     if (!getenv( "RUNEON_GFX_DIR_D3DMETAL" ) && !getenv( "RUNEON_GFX_DIR_DXMT" ) &&
+         !getenv( "RUNEON_GFX_DIR_D3DMETAL_STEAM" ) && !getenv( "RUNEON_GFX_DIR_METALFX" ) &&
+         !getenv( "RUNEON_DXMT_NGX_PATH" )) return;
++    graphics_routed = TRUE;
+ 
+     if (!open_hkcu_key( "Software\\Runeon\\GraphicsRoutes", &key ))
+     {
+@@ -872,6 +876,42 @@
+ 
+ 
+ /***************************************************************************
++ *	is_routed_graphics_module
++ *
++ * Runeon: whether the launcher decides which implementation of this graphics
++ * module the program gets: the modules in the backend directories, d3d10_1,
++ * which goes with them, and d3d8, d3d9, ddraw and opengl32, which no directory
++ * has, so it is Wine's own. A copy next to the program, DXVK's or ReShade's for
++ * example, would replace that, so only an explicit load order prefers it.
++ */
++static BOOL is_routed_graphics_module( const WCHAR *name )
++{
++    static const WCHAR modules[][10] =
++    {
++        {'d','3','d','1','0',0},
++        {'d','3','d','1','0','_','1',0},
++        {'d','3','d','1','0','c','o','r','e',0},
++        {'d','3','d','1','1',0},
++        {'d','3','d','1','2',0},
++        {'d','3','d','1','2','c','o','r','e',0},
++        {'d','3','d','8',0},
++        {'d','3','d','9',0},
++        {'d','d','r','a','w',0},
++        {'d','x','g','i',0},
++        {'n','v','a','p','i','6','4',0},
++        {'n','v','n','g','x',0},
++        {'o','p','e','n','g','l','3','2',0},
++        {'w','i','n','e','m','e','t','a','l',0},
++    };
++    unsigned int i;
++
++    if (!graphics_routed) return FALSE;
++    for (i = 0; i < ARRAY_SIZE(modules); i++) if (!wcsicmp( name, modules[i] )) return TRUE;
++    return FALSE;
++}
++
++
++/***************************************************************************
+  *	get_load_order   (internal)
+  *
+  * Return the loadorder of a module.
+@@ -923,6 +963,7 @@
+             goto done;
+         }
+         ret = version_heuristics( nt_name, pe_mapping );
++        if (ret == LO_NATIVE_BUILTIN && is_routed_graphics_module( basename )) ret = LO_INVALID;
+         if (ret != LO_INVALID) goto done;
+     }
+ 

@@ -1,0 +1,74 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Clear the futex queues when an i386 process ends on ARM64.
+
+RtlWaitOnAddress() and RtlWakeAddress*() hold the spin lock of a queue for a
+few instructions. Threads that end together wait for the loader lock that way.
+When the process ends in that moment, a thread that holds the lock of a queue
+is killed and nobody releases it: the last thread spins on it for ever, in
+its DLLs' exit code, and the process stays.
+
+Clear the queues once the other threads are gone, before the DLLs are
+detached. The entries go too: they are on the stacks of threads that no
+longer exist.
+
+This is only right when no other thread can run any more. The emulator gives
+that on ARM64: wow64 calls BTCpuProcessTerm( 0, FALSE ) before the system call,
+and FEX patch 0003 waits there until every other thread has stopped. On x86_64
+NtTerminateProcess( 0 ) only sends the threads a signal and returns, so a
+thread could still use a queue; nothing changes there. i386 code checks the
+architecture of the machine for that. When the system call fails the other
+threads are still there, and the queues are left alone.
+
+diff --git a/dlls/ntdll/loader.c b/dlls/ntdll/loader.c
+index 03cb2ac..02d080e 100644
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -4158,7 +4158,14 @@ void WINAPI RtlExitUserProcess( DWORD status )
+ {
+     RtlEnterCriticalSection( &loader_section );
+     RtlAcquirePebLock();
++#ifdef __i386__
++    /* On ARM64 the other threads have stopped by now. One may have held the lock of a queue. */
++    if (!NtTerminateProcess( 0, status ) &&
++        user_shared_data->NativeProcessorArchitecture == PROCESSOR_ARCHITECTURE_ARM64)
++        reset_futex_queues();
++#else
+     NtTerminateProcess( 0, status );
++#endif
+     LdrShutdownProcess();
+     for (;;) NtTerminateProcess( GetCurrentProcess(), status );
+ }
+diff --git a/dlls/ntdll/ntdll_misc.h b/dlls/ntdll/ntdll_misc.h
+index 2bf3cfa..41b99f1 100644
+--- a/dlls/ntdll/ntdll_misc.h
++++ b/dlls/ntdll/ntdll_misc.h
+@@ -121,6 +121,10 @@ static inline void ascii_to_unicode( WCHAR *dst, const char *src, size_t len )
+ extern TEB_FLS_DATA *fls_alloc_data(void);
+ extern void heap_thread_detach(void);
+ 
++#ifdef __i386__
++extern void reset_futex_queues(void);
++#endif
++
+ /* register context */
+ 
+ #ifdef __i386__
+diff --git a/dlls/ntdll/sync.c b/dlls/ntdll/sync.c
+index f4090d5..6514629 100644
+--- a/dlls/ntdll/sync.c
++++ b/dlls/ntdll/sync.c
+@@ -852,6 +852,14 @@ static void spin_unlock( LONG *lock )
+     InterlockedExchange( lock, 0 );
+ }
+ 
++#ifdef __i386__
++/* Only for the last thread of a process: the entries are on the stacks of the threads that waited. */
++void reset_futex_queues(void)
++{
++    memset( futex_queues, 0, sizeof(futex_queues) );
++}
++#endif
++
+ static BOOL compare_addr( const void *addr, const void *cmp, SIZE_T size )
+ {
+     switch (size)

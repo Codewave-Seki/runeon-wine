@@ -1,0 +1,79 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] dwrite: Fall back to Segoe UI Emoji for emoji, as Windows does.
+
+Port of 0110 to the CrossOver Preview 20261211 base.
+
+The system font fallback had no entry for emoji, so MapCharacters()
+returned no font for them and Chromium-based clients drew missing glyph
+boxes. Windows draws emoji with Segoe UI Emoji; map the same characters
+there. In the BMP only characters with default emoji presentation are
+mapped, so symbols that default to text keep their text fallback. The
+supplementary emoji blocks are mapped whole.
+
+When a mapping was found but none of its families exists, the whole rest
+of the text was reported as unmapped, and text after an emoji lost its
+own fallback. Report only the run that shares the mapping.
+
+Without a font named Segoe UI Emoji every character resolves as before.
+
+Changed from 0110: this base has entries for Miscellaneous Symbols and
+for Miscellaneous Symbols and Arrows, and uses the first entry that
+matches. The emoji in those blocks come before them and keep the
+families of the block after Segoe UI Emoji.
+
+Original: 0110, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/dwrite/analyzer.c b/dlls/dwrite/analyzer.c
+index a0bc41e..b6149fe 100644
+--- a/dlls/dwrite/analyzer.c
++++ b/dlls/dwrite/analyzer.c
+@@ -317,6 +317,21 @@ system_fallback_config[] =
+     /* Arrows - 2190-21FF */
+     { "2190-21FF",              L"Noto Sans Symbols" },
+ 
++    /* BMP characters with default emoji presentation (Emoji_Presentation=Yes),
++       which Windows draws with Segoe UI Emoji. Characters that default to text
++       presentation keep their text fallback. The first matching entry is used,
++       so these come before the blocks that contain them and keep the families
++       of the block after Segoe UI Emoji. */
++    { "231A-231B, 23E9-23EC, 23F0, 23F3, 25FD-25FE", L"Segoe UI Emoji" },
++    /* in Miscellaneous Symbols */
++    { "2614-2615, 2648-2653, 267F, 2693, 26A1, 26AA-26AB, 26BD-26BE, 26C4-26C5, "
++      "26CE, 26D4, 26EA, 26F2-26F3, 26F5, 26FA, 26FD",
++      L"Segoe UI Emoji, Noto Sans Symbols2, Noto Sans Symbols 2, Noto Sans Symbols" },
++    /* in Dingbats and Misc Symbols and Arrows */
++    { "2705, 270A-270B, 2728, 274C, 274E, 2753-2755, 2757, 2795-2797, 27B0, 27BF, "
++      "2B1B-2B1C, 2B50, 2B55",
++      L"Segoe UI Emoji, Noto Sans Symbols2, Noto Sans Symbols 2" },
++
+     /* Miscellaneous Symbols - 2600-26FF */
+     { "2600-26FF",              L"Noto Sans Symbols2, Noto Sans Symbols 2, Noto Sans Symbols" },
+ 
+@@ -394,6 +409,13 @@ system_fallback_config[] =
+     { "FF00-FFEF",              L"Noto Sans CJK JP" },
+ 
+     { "1F800-1F8FF",            L"Noto Sans Symbols2, Noto Sans Symbols 2" },
++
++    /* Mahjong and Playing Cards, Enclosed Alphanumeric and Ideographic Supplements
++       (including regional indicators), Miscellaneous Symbols and Pictographs, Emoticons,
++       Transport and Map Symbols, Geometric Shapes Extended colored circles and squares,
++       Supplemental Symbols and Pictographs, Symbols and Pictographs Extended-A */
++    { "1F000-1F02F, 1F0A0-1F0FF, 1F100-1F2FF, 1F300-1F64F, "
++      "1F680-1F6FF, 1F7E0-1F7F0, 1F900-1F9FF, 1FA70-1FAFF", L"Segoe UI Emoji" },
+ };
+ 
+ struct text_source_context
+@@ -2581,9 +2603,11 @@ static HRESULT fallback_map_characters(const struct dwrite_fontfallback *fallbac
+         }
+     }
+ 
+-    /* Mapping was found, but either font couldn't be created or there's no font that supports given input. */
++    /* Mapping was found, but either font couldn't be created or there's no font that supports given input.
++       Report only the run that shares this mapping, as for unmapped input, so that text after it is still
++       mapped on the next call. */
+     *ret_font = NULL;
+-    *ret_length = length;
++    *ret_length = mapped;
+ 
+     return S_OK;
+ }

@@ -1,0 +1,86 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] kernelbase: Add CEF arguments for middleware (0100, 0212).
+
+The CEF hosts of Steam (steamwebhelper.exe), the Rockstar Social Club
+(SocialClubHelper.exe) and the EA app (EADesktop.exe) render through a
+separate GPU process. The images it shares with the other processes do not
+survive the macOS graphics translation layers, so their windows stay black
+or blank.
+
+Append --in-process-gpu to the main process of each, never to a command
+line with --type=, which marks Chromium's children. Every SocialClubHelper
+process also gets --enable-unsafe-swiftshader and
+--use-angle=swiftshader. An option that is there already is not repeated,
+and without memory for a longer command line the original one is used.
+This is a workaround for middleware matched by its own process name, never
+a game.
+
+Replaces 0100 and 0212, with the same matching: the Steam and Social Club
+names anywhere in the application name or command line, the EA app by the
+image name. Port to the CrossOver Preview 20261211 base: one function
+appends every option, in place of one function per option and program, and
+a command line that is replaced a second time is now freed. The base has
+no such handling of its own.
+
+Originals: 0100, 0212, Runeon contributors, LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/kernelbase/process.c b/dlls/kernelbase/process.c
+index 38b43a2..3ddeedb 100644
+--- a/dlls/kernelbase/process.c
++++ b/dlls/kernelbase/process.c
+@@ -38,6 +38,32 @@ WINE_DEFAULT_DEBUG_CHANNEL(process);
+ static DWORD shutdown_flags = 0;
+ static DWORD shutdown_priority = 0x280;
+ 
++/* Runeon: Chromium based middleware needs these arguments on the macOS graphics translation
++ * layers. Programs are matched by the middleware's own process name.
++ *
++ * Returns cmd_line with the option, or unchanged when the option is there already or memory runs
++ * out. A command line that is replaced is freed, unless it is the caller's own. */
++static WCHAR *append_option( const WCHAR *app_name, WCHAR *cmd_line, const WCHAR *caller_cmd_line,
++                             const WCHAR *option )
++{
++    size_t len = wcslen( cmd_line ) + wcslen( option ) + 2;
++    WCHAR *ret;
++
++    if (wcsstr( cmd_line, option )) return cmd_line;
++    if (!(ret = HeapAlloc( GetProcessHeap(), 0, len * sizeof(WCHAR) ))) return cmd_line;
++    swprintf( ret, len, L"%s %s", cmd_line, option );
++    FIXME( "HACK: appending %s to %s\n", debugstr_w(option), debugstr_w(app_name) );
++    if (cmd_line != caller_cmd_line) HeapFree( GetProcessHeap(), 0, cmd_line );
++    return ret;
++}
++
++static BOOL has_suffix( const WCHAR *str, const WCHAR *suffix )
++{
++    size_t len = wcslen( str ), suffix_len = wcslen( suffix );
++
++    return len >= suffix_len && !wcsicmp( str + len - suffix_len, suffix );
++}
++
+ /***********************************************************************
+  * Processes
+  ***********************************************************************/
+@@ -586,6 +612,22 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
+         }
+     }
+ 
++    /* With a separate GPU process, the pages of these CEF hosts never reach their windows. Their
++     * Chromium children are run with --type=. */
++    {
++        BOOL social_club = wcsstr( app_name, L"SocialClubHelper.exe" ) || wcsstr( tidy_cmdline, L"SocialClubHelper.exe" );
++
++        if ((social_club || wcsstr( app_name, L"steamwebhelper.exe" ) || wcsstr( tidy_cmdline, L"steamwebhelper.exe" )
++             || has_suffix( app_name, L"\\EADesktop.exe" ))
++            && !wcsstr( tidy_cmdline, L"--type=" ))
++            tidy_cmdline = append_option( app_name, tidy_cmdline, cmd_line, L"--in-process-gpu" );
++        if (social_club)
++        {
++            tidy_cmdline = append_option( app_name, tidy_cmdline, cmd_line, L"--enable-unsafe-swiftshader" );
++            tidy_cmdline = append_option( app_name, tidy_cmdline, cmd_line, L"--use-angle=swiftshader" );
++        }
++    }
++
+     /* Warn if unsupported features are used */
+ 
+     if (flags & (IDLE_PRIORITY_CLASS | HIGH_PRIORITY_CLASS | REALTIME_PRIORITY_CLASS |

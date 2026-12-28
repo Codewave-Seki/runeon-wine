@@ -60,6 +60,13 @@ int main(void)
     ret = full_name((PACKAGE_ID *)id_buffer, &length, rebuilt);
     CHECK(ret == ERROR_SUCCESS && !wcscmp(rebuilt, mine), "PackageFullNameFromId round-trips the full name");
 
+    /* one character too short: nothing written, the needed length returned */
+    length = wcslen(mine);
+    rebuilt[length] = '#';
+    ret = full_name((PACKAGE_ID *)id_buffer, &length, rebuilt);
+    CHECK(ret == ERROR_INSUFFICIENT_BUFFER && length == wcslen(mine) + 1 && rebuilt[length - 1] == '#',
+          "PackageFullNameFromId refuses a short buffer");
+
     length = ARRAYSIZE(path);
     ret = get_path((PACKAGE_ID *)id_buffer, 0, &length, path);
     {

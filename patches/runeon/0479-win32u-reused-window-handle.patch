@@ -1,0 +1,28 @@
+From: Alexander Theißen <alex@theissen.io>
+Subject: [PATCH] win32u: Don't clear the handle entry of another object in free_window_handle().
+
+The server frees the handle of a destroyed window before the client clears its
+table entry. In between another thread can create a menu, an accelerator table
+or another user object that gets the same index, and alloc_user_handle() stores
+its pointer without the user lock. The pointer was then cleared, and the new
+object was invalid for the rest of the process. free_user_handle() compares
+the pointer already.
+
+Source: athei/wine commit
+138047e20ff14f82d2a9c1e183ae2d4b2fdb6bc8. LGPL-2.1-or-later, as Wine.
+Only this part of the commit, code unchanged; 0445 is another part.
+
+diff --git a/dlls/win32u/window.c b/dlls/win32u/window.c
+index 4ef0b29..535acc4 100644
+--- a/dlls/win32u/window.c
++++ b/dlls/win32u/window.c
+@@ -5546,7 +5546,8 @@ static void free_window_handle( HWND hwnd )
+         {
+             req->handle = wine_server_user_handle( hwnd );
+             wine_server_call( req );
+-            set_user_handle_ptr( hwnd, NULL );
++            /* The server may have reused the handle for another object. */
++            InterlockedCompareExchangePointer( &client_objects[USER_HANDLE_TO_INDEX( hwnd )], NULL, win );
+         }
+         SERVER_END_REQ;
+         user_unlock();

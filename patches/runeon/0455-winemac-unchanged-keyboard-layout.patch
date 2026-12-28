@@ -1,0 +1,50 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] winemac.drv: Ignore keyboard changes that change nothing.
+
+The first notification of macOS that a process handles always posts
+KEYBOARD_CHANGED, because the Cocoa side has nothing to compare with yet.
+AppKit sends it, for example, when a text input context comes into use.
+The handler then activated the layout again
+and sent WM_CANCELMODE to the active window, which ends a mouse capture, a
+menu or a drag, although the keyboard was the same.
+
+Return early if layout data, keyboard type, layout and open status are
+what the thread has.
+
+LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/winemac.drv/keyboard.c b/dlls/winemac.drv/keyboard.c
+index 8326313..b863a85 100644
+--- a/dlls/winemac.drv/keyboard.c
++++ b/dlls/winemac.drv/keyboard.c
+@@ -1027,17 +1027,28 @@ void macdrv_key_event(HWND hwnd, const macdrv_event *event)
+ void macdrv_keyboard_changed(const macdrv_event *event)
+ {
+     struct macdrv_thread_data *thread_data = macdrv_thread_data();
++    HKL hkl = macdrv_get_hkl_from_source(event->keyboard_changed.input_source);
++    BOOL ime_open = macdrv_get_ime_open_status(event->keyboard_changed.input_source);
+ 
+     TRACE("new keyboard layout uchr data %p, type %u, iso %d\n", event->keyboard_changed.uchr,
+           event->keyboard_changed.keyboard_type, event->keyboard_changed.iso_keyboard);
+ 
++    /* The first notice of a process gets here even if nothing changed.  Don't
++     * cancel the program's mouse capture or menu over it. */
++    if (thread_data->keyboard_layout_uchr &&
++        CFEqual(thread_data->keyboard_layout_uchr, event->keyboard_changed.uchr) &&
++        thread_data->keyboard_type == event->keyboard_changed.keyboard_type &&
++        thread_data->iso_keyboard == event->keyboard_changed.iso_keyboard &&
++        thread_data->active_keyboard_layout == hkl && thread_data->ime_open == ime_open)
++        return;
++
+     if (thread_data->keyboard_layout_uchr)
+         CFRelease(thread_data->keyboard_layout_uchr);
+     thread_data->keyboard_layout_uchr = CFDataCreateCopy(NULL, event->keyboard_changed.uchr);
+     thread_data->keyboard_type = event->keyboard_changed.keyboard_type;
+     thread_data->iso_keyboard = event->keyboard_changed.iso_keyboard;
+-    thread_data->active_keyboard_layout = macdrv_get_hkl_from_source(event->keyboard_changed.input_source);
+-    thread_data->ime_open = macdrv_get_ime_open_status(event->keyboard_changed.input_source);
++    thread_data->active_keyboard_layout = hkl;
++    thread_data->ime_open = ime_open;
+     thread_data->dead_key_state = 0;
+ 
+     macdrv_compute_keyboard_layout(thread_data);

@@ -1,0 +1,27 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] imm32: Open input contexts when an input method is selected.
+
+ImeSelect() closed every input context it was given. The driver opens the
+context that has the focus when a layout is activated, so only contexts a
+program creates itself, or that get the focus later, stayed closed. That
+had no effect as long as ImeProcessKey() ignored the status; with it, no
+text could be composed in them.
+
+Open them if the layout belongs to an input method, as the input methods
+of Windows do when they are selected.
+
+LGPL-2.1-or-later, as Wine.
+
+diff --git a/dlls/imm32/ime.c b/dlls/imm32/ime.c
+index 58a0baa..b02020f 100644
+--- a/dlls/imm32/ime.c
++++ b/dlls/imm32/ime.c
+@@ -520,7 +520,7 @@ BOOL WINAPI ImeSelect( HIMC himc, BOOL select )
+     if (!himc || !select) return TRUE;
+     if (!(ctx = ImmLockIMC( himc ))) return FALSE;
+ 
+-    ImmSetOpenStatus( himc, FALSE );
++    ImmSetOpenStatus( himc, is_ime_hkl( GetKeyboardLayout( 0 ) ) );
+ 
+     if ((priv = ImmLockIMCC( ctx->hPrivate )))
+     {

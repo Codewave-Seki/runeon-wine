@@ -1,0 +1,36 @@
+From: Alexander Theißen <alex@theissen.io>
+Subject: [PATCH] ntdll: Skip the thread attach of a 64-bit thread in a wow64 process.
+
+A thread with a 64-bit start address stays 64-bit in a 32-bit process. It
+went on to the thread attach of the 64-bit ntdll, which took it for the first
+thread of the process and used kernel32, which the 64-bit side never loads:
+the process or the thread ended with an access violation. Return before the
+attach, as for a thread that asks to skip it (DbgUiIssueRemoteBreakin()).
+
+There is nothing to undo when such a thread ends: no DLL of the 64-bit side is
+in the list that LdrShutdownThread() walks, and it checks the thread's data for
+NULL. The emulator does not know the thread, which never runs 32-bit code.
+
+Source: athei/wine commit
+b7002d9ccc786c6745910a3d48a86b5f305fb4c2. LGPL-2.1-or-later, as Wine.
+Code unchanged.
+
+diff --git a/dlls/ntdll/loader.c b/dlls/ntdll/loader.c
+index f186351..03cb2ac 100644
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -4774,6 +4774,14 @@ void loader_init( CONTEXT *context, void **entry )
+     {
+ #ifdef _WIN64
+         if (NtCurrentTeb()->WowTebOffset && !((ULONG_PTR)*entry >> 32)) init_wow64( context );
++        /* init_wow64() does not return, so this is a thread with a 64-bit entry
++         * point; the 64-bit side of a wow64 process never ran its process
++         * attach, and has no kernel32 to attach the thread to */
++        if (NtCurrentTeb()->WowTebOffset)
++        {
++            RtlLeaveCriticalSection( &loader_section );
++            return;
++        }
+ #endif
+ #ifdef __arm64ec__
+         arm64ec_thread_init();

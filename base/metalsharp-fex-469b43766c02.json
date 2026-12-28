@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "componentId": "metalsharp-fex-469b43766c02",
+  "sourceRepository": "https://github.com/metalsharp/MetalSharp-Wine.git",
+  "sourceCommit": "469b43766c024d5c56eda8a632f0ec3b263e2697",
+  "sourceArchiveName": "metalsharp-fex-469b43766c02.tar.gz",
+  "sourceArchiveSha256": "1a3e95786e718b54ad38c43c152de8b4ba213266e4d56599c559aa8dc40332e2",
+  "sourceRoot": "metalsharp-fex-469b43766c02",
+  "bundleTimestamp": "202612210220",
+  "omittedSubmodules": [
+    "External/fex-gcc-target-tests-bins",
+    "External/fex-gvisor-tests-bins",
+    "External/fex-posixtest-bins",
+    "doc/gh-pages"
+  ],
+  "patches": [
+    {
+      "path": "patches/fex/0001-fexcore-mark-map-jit-code-buffers.patch",
+      "sha256": "236606723548027dcf0a124d341b7fdad216ebe6febacd90e544be216ba2d9da"
+    },
+    {
+      "path": "patches/fex/0002-windows-mark-emulator-write-protection.patch",
+      "sha256": "c3cb34d7fd8b31a312e4ed722a9e0962a2f297a43f75a5879daeaef1859a29c2"
+    },
+    {
+      "path": "patches/fex/0003-windows-stop-threads-before-terminating.patch",
+      "sha256": "46fa712e1b5bb44bec76949a49523df29c8a16ad4e19615cce182c6da0927796"
+    },
+    {
+      "path": "patches/fex/0004-fexcore-tso-emulation-by-default.patch",
+      "sha256": "576e25a1c184862d66d86b43b08b144ad810cc8562bd306f7600d4b54a5d4c20"
+    },
+    {
+      "path": "patches/fex/0005-windows-hardware-tso-failures.patch",
+      "sha256": "20d13bc9bd65b60f7174b122a82137be36291fb631b4bd179f34f2ba80f8a393"
+    }
+  ]
+}

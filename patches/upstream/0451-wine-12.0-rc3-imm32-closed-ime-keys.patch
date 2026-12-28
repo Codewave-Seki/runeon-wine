@@ -1,0 +1,30 @@
+From: Marc-Aurel Zent <mzent@codeweavers.com>
+Subject: [PATCH] imm32: Return FALSE in ImeProcessKey for closed IME contexts.
+
+Backport of WineHQ commit 92fa9c735c2186ef126818b21c2d97bac6e2ce2c
+(wine-12.0-rc3), unchanged. No later commit up to 8233e7e4bd changes it.
+
+A key pressed while the program has the input method closed no longer
+becomes VK_PROCESSKEY and goes to the input method.
+
+diff --git a/dlls/imm32/ime.c b/dlls/imm32/ime.c
+index b02020f..874acbb 100644
+--- a/dlls/imm32/ime.c
++++ b/dlls/imm32/ime.c
+@@ -553,14 +553,14 @@ BOOL WINAPI ImeSetActiveContext( HIMC himc, BOOL flag )
+ BOOL WINAPI ImeProcessKey( HIMC himc, UINT vkey, LPARAM lparam, BYTE *state )
+ {
+     INPUTCONTEXT *ctx;
+-    LRESULT ret;
++    BOOL ret;
+ 
+     TRACE( "himc %p, vkey %#x, lparam %#Ix, state %p\n", himc, vkey, lparam, state );
+ 
+     if (!is_ime_hkl( GetKeyboardLayout( 0 ) )) return FALSE;
+ 
+     if (!(ctx = ImmLockIMC( himc ))) return FALSE;
+-    ret = TRUE; /* TODO: should be ctx->fOpen */
++    ret = ctx->fOpen;
+     switch (LOWORD(vkey))
+     {
+         case VK_SHIFT:
