@@ -105,7 +105,7 @@ static HANDLE FindFirstFileW(const WCHAR *pattern, WIN32_FIND_DATAW *data)
 #define REG_SZ 1
 #define REG_EXPAND_SZ 2
 #define REG_DWORD 4
-#define RRF_RT_REG_DWORD 0x18
+#define RRF_RT_REG_DWORD 0x10
 #define RRF_NOEXPAND (1 << 28)
 static int table_entry = -1;
 static struct { BOOL present; int type; DWORD value, size; } reg;
