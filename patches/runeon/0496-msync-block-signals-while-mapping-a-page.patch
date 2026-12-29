@@ -1,0 +1,45 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] ntdll: Block signals while mapping a page of msync objects.
+
+The first use of an msync object on a page the process has not mapped
+takes shm_addrs_lock and asks wineserver for the page with it held. A
+thread suspended there (SIGUSR1) kept the lock until it was resumed. If
+the thread that suspended it then needed an object on another new page,
+for example to wait for the suspended thread's context, both waited for
+ever. A thread terminated there (SIGQUIT) kept the lock for good.
+
+Block the signals of server_block_set around the lock, as
+server_enter_uninterrupted_section() does for a mutex. A suspension or
+termination takes effect when the lock is released. The reply comes from
+wineserver's message thread, which waits for no client, so with a running
+wineserver the wait does not depend on a blocked signal. An object on a
+page that is mapped already never gets here, so that path is unchanged.
+
+athei/wine has the same change for terminated threads in commit
+120cdaa5b1b0e12dadbd14f77779d00ceec31ba2 (Alexander Theißen,
+dlls/ntdll/unix/msync.c, LGPL-2.1-or-later). Only these calls are the
+same; nothing else of that commit is taken.
+
+---
+--- a/dlls/ntdll/unix/msync.c
++++ b/dlls/ntdll/unix/msync.c
+@@ -563,8 +563,11 @@
+ {
+     int entry  = (idx * 16) / pagesize;
+     int offset = (idx * 16) % pagesize;
++    sigset_t sigset;
+     void *ret;
+ 
++    /* A thread suspended here would keep the lock, also from the thread that suspended it. */
++    pthread_sigmask( SIG_BLOCK, &server_block_set, &sigset );
+     os_unfair_lock_lock( &shm_addrs_lock );
+ 
+     if (entry >= shm_addrs_size)
+@@ -592,6 +595,7 @@
+     ret = (void *)((unsigned long)shm_addrs[entry] + offset);
+ 
+     os_unfair_lock_unlock( &shm_addrs_lock );
++    pthread_sigmask( SIG_SETMASK, &sigset, NULL );
+ 
+     return ret;
+ }

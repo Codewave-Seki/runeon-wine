@@ -2951,3 +2951,22 @@ Built and run: only the Unix library of `ntdll` of both builds, in copies of com
 - `arm64ecfex`, which shares the file, compiles and links.
 
 **Not covered yet**: the launcher this was found with.
+
+<a id="msync-page-suspend"></a>
+
+## Threads stopped while they map a page of msync objects (`0496`)
+
+- **Defect**: a process maps a 16 KB page of msync objects when it first uses an object on it. `get_shm_slow()` holds `shm_addrs_lock` while it asks wineserver for the page. A thread suspended there kept the lock. Seen in a .NET program: another thread that read a thread's context then needed a new page for its wait and never got the lock. A thread terminated there keeps it for good.
+- **Source**: [athei/wine `120cdaa5b1`](https://github.com/athei/wine/commit/120cdaa5b1b0e12dadbd14f77779d00ceec31ba2) (LGPL-2.1-or-later) blocks the same signals in the same place, for terminated threads. The mask covers both cases. Nothing else of that commit is taken.
+- **Can the wait block now**: the reply comes from wineserver's message thread, which only receives and answers and waits for no client. The section sends a Mach message to that thread, makes no ordinary wineserver request and takes no other lock of Wine. So a running wineserver always answers. If wineserver ends or fails before it answers, the wait does not end, as before, and the thread can then not be terminated either. The mask is restored on its only way out.
+- **Elsewhere in `msync.c`**: `shm_addrs_lock` is the only lock, and this the only place that takes it.
+- **Left as it is**: `get_shm()` reads the array of pages without the lock while `get_shm_slow()` can move it with `realloc()`. That needs more than 128 pages of objects and is another defect.
+
+| Check on arm64 (`tests/msync-suspend-probe.c`, x64 and i386) | Before | After |
+|---|---|---|
+| `suspend` | deadlock in 4 of 4 runs | 20 of 20 runs pass |
+| `terminate` | deadlock in 4 of 4 runs | 20 of 20 runs pass |
+
+Of the 8 runs without the patch, 6 deadlocked before the first stop was finished and 2 after one.
+
+**Not covered yet**: the x86_64 build, where the file was only compiled.

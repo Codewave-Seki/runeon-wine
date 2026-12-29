@@ -4122,6 +4122,29 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 158,
+      "path": "patches/runeon/0496-msync-block-signals-while-mapping-a-page.patch",
+      "sha256": "d496e79d0d0424ad81692647a38b9a4c75adf623bfdad5496e424e4521d4140f",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "ntdll Unix side, msync only, both builds: get_shm_slow(), the first use of an msync object on a page the process has not mapped, blocks the signals of server_block_set while it holds shm_addrs_lock and restores the mask after releasing it. A thread suspended there kept the lock while wineserver was asked for the page, and a thread that then needed another new page, among them the one that suspended it, waited for ever; a terminated thread kept it for good. The path for mapped pages is unchanged. Without WINEMSYNC nothing changes. No opt-in, see MAINTENANCE.md. No architecture-specific code. ABI-sensitive module (ntdll); no protocol, export or structure change.",
+      "testStrategy": "tests/msync-suspend-probe.c with WINEMSYNC=1, x64 and i386, on the arm64 build: without the patch 8 of 8 runs deadlock, 6 before the first stop is finished and 2 after one; with it none of 40 does. Compiled for x86_64, not run there.",
+      "provenance": {
+        "repository": "https://github.com/athei/wine",
+        "commit": "120cdaa5b1b0e12dadbd14f77779d00ceec31ba2",
+        "author": "Alexander Theißen",
+        "note": "dlls/ntdll/unix/msync.c, get_shm_slow() (LGPL-2.1-or-later): the same two pthread_sigmask() calls, there for terminated threads. Nothing else of that commit is carried."
+      },
+      "verification": [
+        {
+          "path": "dlls/ntdll/unix/msync.c",
+          "contains": "/* A thread suspended here would keep the lock, also from the thread that suspended it. */",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }
