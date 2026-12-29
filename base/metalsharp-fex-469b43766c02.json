@@ -33,6 +33,10 @@
     {
       "path": "patches/fex/0005-windows-hardware-tso-failures.patch",
       "sha256": "20d13bc9bd65b60f7174b122a82137be36291fb631b4bd179f34f2ba80f8a393"
+    },
+    {
+      "path": "patches/fex/0006-windows-untrap-data-when-dep-returns.patch",
+      "sha256": "d114bb9a2173f07524638e988a1db031789a612e21b229e8aab6a44fab5bdf66"
     }
   ]
 }

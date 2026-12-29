@@ -1,0 +1,230 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] Windows: Make data pages writable again when DEP is turned on.
+
+While DEP is off, InvalidationTracker treats every readable data page as
+executable and write-protects those that code is translated from, or
+that the decoder looks at. When DEP was turned on it forgot these pages
+but left them write-protected. The next write of the program was then an
+access violation that HandleRWXAccessViolation() did not know, and a
+system call that wrote to the page failed. An i386 program that loads a
+DLL without the NX_COMPAT flag, which turns DEP off, and then a library
+that turns it on crashed or hung in this way.
+
+Remove the write protection when DEP is turned on, one region at a time:
+an interval can span allocations, and one system call can't. If the call
+fails, because another process freed a part of the region, go through it
+once page by page. The pages stay out of the X, RWX and promoted
+intervals, so nothing protects them again, even if code next to them is
+translated.
+
+A thread can have faulted on such a page just before that and get to the
+handler after it. Remember the pages in a list of their own and retry
+that write if the program can write to the page. Pages leave the list
+when the process frees or unmaps them, when they are no longer writable
+data, and when DEP is turned off again. They stay in it when another
+process unmaps them or MEM_DECOMMIT is used with size 0. That has no
+effect: the retry looks at the page as it is then. Only write faults of
+the host at its own address are retried: FEX and programs also raise
+access violations, and retrying one of those would never end.
+
+With WINE_SIMULATE_WRITECOPY=1 Wine ignores the flag that keeps this
+protection apart from the program's, and removing it would turn guard
+and write-copy pages into plain writable ones. A page that is visible as
+writable has nothing to remove there, but may have without the variable,
+guard pages too. So the call for such a page asks for a protection that
+is only valid with the flag.
+
+Only the WOW64 module turns DEP on or off. The ARM64EC module shares the
+file, and there the new list stays empty.
+
+FEX and the forks of MetalSharp and aurora-silicon have the same defect.
+ssig33/bcd-fex commit 4585944ba2497b2d2da306b9aea28edd931de688 (author
+"125hz", MIT) also makes the pages writable before it forgets them, with
+one call for each interval. The regions, the pending faults and the list
+are not in it, and no code is taken from it.
+
+FEX is MIT licensed (SPDX headers of the files kept); this change is
+provided under the same licence.
+
+---
+--- a/Source/Windows/Common/InvalidationTracker.cpp
++++ b/Source/Windows/Common/InvalidationTracker.cpp
+@@ -92,6 +92,10 @@
+     std::unique_lock Lock(IntervalsLock);
+ 
+     FEXCore::IntervalList<uint64_t>::Interval ProtInterval {AlignedBase, AlignedBase + AlignedSize};
++    if (ProtHasExec(Prot) || !ProtIsWritable(Prot)) {
++      // Setting the protection of writable data once more must not lose a write that faulted before DEP was turned on.
++      UntrappedDataIntervals.Remove(ProtInterval);
++    }
+ 
+     if (InsertIfExecutableLocked(ProtInterval, Prot)) {
+       return true;
+@@ -127,6 +131,7 @@
+ 
+   if (DisableDEP) {
+     DEPPromotedIntervals.Clear();
++    UntrappedDataIntervals.Clear();
+ 
+     MEMORY_BASIC_INFORMATION Info;
+     uint64_t Address = 0;
+@@ -150,6 +155,18 @@
+   } else {
+     for (const auto& Interval : DEPPromotedIntervals) {
+       XIntervals.Remove(Interval);
++      // Data pages again: nothing removes their write protection from here on, so do it now.
++      for (uint64_t Address = Interval.Offset; Address < Interval.End;) {
++        const auto Query = RWXIntervals.Query(Address);
++        if (!Query.Size) {
++          break;
++        }
++        const auto End = std::min(Interval.End, Address + Query.Size);
++        if (Query.Enclosed) {
++          UntrapDataIntervalLocked({Address, End});
++        }
++        Address = End;
++      }
+       RWXIntervals.Remove(Interval);
+     }
+     DEPPromotedIntervals.Clear();
+@@ -158,6 +175,27 @@
+   // Invalidate all cached code: previously-compiled blocks may contain NoExec stubs for addresses
+   // that are now executable (or reference regions whose executability just changed).
+   InvalidateIntervalInternalLocked(0, std::numeric_limits<uint64_t>::max());
++}
++
++void InvalidationTracker::UntrapDataIntervalLocked(FEXCore::IntervalList<uint64_t>::Interval Interval) {
++  UntrappedDataIntervals.Insert(Interval);
++
++  // The interval can span allocations and uncommitted pages, one system call can't.
++  MEMORY_BASIC_INFORMATION Info;
++  for (uint64_t Address = Interval.Offset; Address < Interval.End;) {
++    if (!VirtualQuery(reinterpret_cast<LPCVOID>(Address), &Info, sizeof(Info))) {
++      break;
++    }
++    const auto End = std::min<uint64_t>(Interval.End, reinterpret_cast<uint64_t>(Info.BaseAddress) + Info.RegionSize);
++    if (Info.State == MEM_COMMIT && !UntrapDataPages(Address, End - Address, Info.Protect)) {
++      // Another process may have freed a part of it since the query. Don't leave the rest protected.
++      LogMan::Msg::DFmt("Making data writable page by page: {:X} - {:X}", Address, End);
++      for (auto Page = Address; Page < End; Page += FEXCore::Utils::FEX_PAGE_SIZE) {
++        UntrapDataPages(Page, FEXCore::Utils::FEX_PAGE_SIZE, Info.Protect);
++      }
++    }
++    Address = End;
++  }
+ }
+ 
+ void InvalidationTracker::HandleImageMap(std::string_view Name, uint64_t Address) {
+@@ -227,6 +265,7 @@
+     RWXIntervals.Remove({SectionBase, SectionBase + SectionSize});
+     InlineSMCIntervals.Remove({SectionBase, SectionBase + SectionSize});
+     DEPPromotedIntervals.Remove({SectionBase, SectionBase + SectionSize});
++    UntrappedDataIntervals.Remove({SectionBase, SectionBase + SectionSize});
+     UnmappingSections[GetCurrentThreadId()] = {SectionBase, SectionBase + SectionSize};
+   }
+   InvalidateIntervalInternalLocked(SectionBase, SectionSize);
+@@ -260,6 +299,16 @@
+   const auto AlignedBase = Address & FEXCore::Utils::FEX_PAGE_MASK;
+   const auto AlignedSize = std::max(Size, (Address - AlignedBase + Size + FEXCore::Utils::FEX_PAGE_SIZE - 1) & FEXCore::Utils::FEX_PAGE_MASK);
+ 
++  if (Free) {
++    // These are data pages, so this comes before the return below.
++    std::shared_lock Lock(IntervalsLock);
++    if (UntrappedDataIntervals.Intersect({AlignedBase, AlignedBase + AlignedSize})) {
++      Lock.unlock();
++      std::unique_lock WriteLock(IntervalsLock);
++      UntrappedDataIntervals.Remove({AlignedBase, AlignedBase + AlignedSize});
++    }
++  }
++
+   {
+     // Code is only ever translated from executable intervals, and leaving them invalidates it, so a range that
+     // doesn't overlap one has nothing to invalidate. This keeps file reads and frees of data memory from taking the
+@@ -404,6 +453,15 @@
+   return false;
+ }
+ 
++bool InvalidationTracker::HandleUntrappedDataWrite(uint64_t FaultAddress) {
++  std::shared_lock Lock(IntervalsLock);
++  MEMORY_BASIC_INFORMATION Info;
++  // Success means that the program can write to the page and nothing traps it, so the write is not retried for ever.
++  return UntrappedDataIntervals.Query(FaultAddress).Enclosed &&
++         VirtualQuery(reinterpret_cast<LPCVOID>(FaultAddress), &Info, sizeof(Info)) && ProtIsWritable(Info.Protect) &&
++         UntrapDataPages(FaultAddress, 1, Info.Protect);
++}
++
+ bool InvalidationTracker::BeginUntrackedWriteLocked(uint64_t Address, uint64_t Size) {
+   return ProtectRWXIntervalsInternal(Address, Size, true);
+ }
+@@ -655,6 +713,20 @@
+ // writable. It fails for a page that the program can't write to (any more). Other hosts ignore the flag.
+ static constexpr ULONG WineEmulatorTrap = 0x00100000;
+ 
++bool InvalidationTracker::UntrapDataPages(uint64_t Address, uint64_t Size, ULONG VisibleProt) {
++  // Wine ignores the flag with WINE_SIMULATE_WRITECOPY=1, and this would replace the program's protection, for example
++  // that of a guard page. But then a trapped page is visible as read-only. So for a page that is visible as writable
++  // use a protection that is only valid with the flag: if the call is refused for it, there is nothing to remove.
++  constexpr ULONG InvalidPageProtection = 0xC0000045; // STATUS_INVALID_PAGE_PROTECTION
++  const bool Writable = ProtIsWritable(VisibleProt);
++  const ULONG Prot = Writable ? PAGE_READWRITE | PAGE_WRITECOPY : PAGE_READWRITE;
++  void* TmpAddress = reinterpret_cast<void*>(Address);
++  SIZE_T TmpSize = static_cast<SIZE_T>(Size);
++  ULONG TmpProt;
++  const ULONG Status = NtProtectVirtualMemory(NtCurrentProcess(), &TmpAddress, &TmpSize, Prot | WineEmulatorTrap, &TmpProt);
++  return !Status || (Writable && Status == InvalidPageProtection);
++}
++
+ ULONG InvalidationTracker::GetTrapProt(uint64_t Address) const {
+   if (DEPDisabled && DEPPromotedIntervals.Query(Address).Enclosed) {
+     return PAGE_READONLY | WineEmulatorTrap;
+--- a/Source/Windows/Common/InvalidationTracker.h
++++ b/Source/Windows/Common/InvalidationTracker.h
+@@ -46,6 +46,8 @@
+   void EndFree(uint64_t Address, uint64_t Size, bool Success);
+   void ReprotectRWXIntervals(uint64_t Address, uint64_t Size);
+   bool HandleRWXAccessViolation(FEXCore::Core::InternalThreadState* Thread, uint64_t HostPC, uint64_t FaultAddress);
++  // For a write to a trapped data page that faulted just before DEP was turned on. True if the write is to be retried.
++  bool HandleUntrappedDataWrite(uint64_t FaultAddress);
+ 
+   // Unprotects any RWX intervals in the input interval and invalidates code
+   // NOTE: CodeInvalidationMutex must be locked when calling this, and if true is returned, kept locked until the write ends.
+@@ -86,6 +88,13 @@
+   ULONG GetTrapProt(uint64_t Address) const;
+   ULONG GetUntrapProt(uint64_t Address) const;
+ 
++  // Removes the write protection of data pages that DEP makes non-executable again, and remembers them.
++  // NOTE: Must be called with IntervalsLock held.
++  void UntrapDataIntervalLocked(FEXCore::IntervalList<uint64_t>::Interval Interval);
++  // Fails for a page that the program can't write to. The range must stay within one committed region, and VisibleProt be
++  // what VirtualQuery says about it.
++  static bool UntrapDataPages(uint64_t Address, uint64_t Size, ULONG VisibleProt);
++
+   // Narrows Range around Address so that it either lies within an inline SMC check interval or doesn't overlap one.
+   // NOTE: Must be called with IntervalsLock held.
+   FEXCore::HLE::ExecutableRangeInfo ClipToInlineSMCIntervals(uint64_t Address, FEXCore::HLE::ExecutableRangeInfo Range) const;
+@@ -100,6 +109,10 @@
+   bool SMCDetectionDisabled {false};                    // Protected by IntervalsLock
+   bool DEPDisabled {false};                             // Protected by IntervalsLock
+   FEXCore::IntervalList<uint64_t> DEPPromotedIntervals; // Protected by IntervalsLock
++  // Writable data pages that may have been trapped until DEP was turned on, only for writes that faulted before that.
++  // Nothing traps or invalidates them. They leave when freed or no longer writable data, but not in every case (another
++  // process unmaps them, MEM_DECOMMIT with size 0), so a page here can be anything. Protected by IntervalsLock
++  FEXCore::IntervalList<uint64_t> UntrappedDataIntervals;
+   // The sections in-flight NtUnmapViewOfSection calls remove, by the thread unmapping each: ARM64EC doesn't serialise
+   // unmaps, so two threads may each be between InvalidateContainingSection and EndSectionUnmap. Protected by IntervalsLock
+   std::unordered_map<DWORD, FEXCore::IntervalList<uint64_t>::Interval> UnmappingSections;
+--- a/Source/Windows/WOW64/Module.cpp
++++ b/Source/Windows/WOW64/Module.cpp
+@@ -989,6 +989,12 @@
+         } else {
+           LogMan::Msg::DFmt("Handled self-modifying code: pc: {:X} fault: {:X}", Context->Pc, FaultAddress);
+         }
++        return true;
++      }
++      // Only a write of the host at its own address: FEX and programs also raise access violations, and those must not be retried.
++      if (Exception->NumberParameters >= 2 && Exception->ExceptionInformation[0] == EXCEPTION_WRITE_FAULT &&
++          reinterpret_cast<uint64_t>(Exception->ExceptionAddress) == Context->Pc &&
++          InvalidationTracker->HandleUntrappedDataWrite(FaultAddress)) {
+         return true;
+       }
+     }

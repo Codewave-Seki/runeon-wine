@@ -2920,3 +2920,34 @@ Built and run: only the Unix library of `ntdll` of both builds, in copies of com
 | `mscoree.dll` for i386 and x86_64 with MinGW GCC | Compiles and links; the marker is in the file |
 
 **Not covered yet**: the launcher itself, WPF menus on 11.3.99, and the x86_64 build in use.
+
+<a id="fex-dep-data-pages"></a>
+
+## Data pages when DEP is turned on in FEX (FEX `0006`)
+
+- **Defect**: while DEP is off, FEX treats readable data pages of an i386 program as executable and write-protects those that code is translated from. When DEP was turned on it forgot them but left the protection. The next write was an access violation, and a system call that wrote there failed.
+- **Who meets it**: a DLL without the `NX_COMPAT` flag turns DEP off, and a library such as an older CEF turns it on. A .NET program with both crashed or hung in the memory manager of Mono.
+- **Other sources**: FEX, MetalSharp and aurora-silicon/fex have the defect. [ssig33/bcd-fex `4585944ba2`](https://github.com/ssig33/bcd-fex/commit/4585944ba2497b2d2da306b9aea28edd931de688) (MIT) also makes the pages writable before it forgets them, with one unchecked call for each interval. No code is taken from it.
+- **What differs here**: one call for each region, as an interval can span allocations and a call can't. If the call for a region fails, because another process freed a part of it meanwhile, the region is gone through once page by page. A write that faulted just before the change is retried, from a list that is used for nothing else.
+- **Why a list of its own**: with the pages kept among the writable code pages, FEX protects them again when code that ends at the page before is translated, and a system call then fails on them.
+- **What is retried**: only a write fault of the host at its own address, and only if the program can write to the page. A list lookup by address alone retried the fault for running such a page as code for ever.
+- **When pages leave the list**: when the process frees or unmaps them, when they are no longer writable data, and when DEP is turned off again. Making such a page read-write once more keeps it, or a write that faulted before would be lost. Pages that another process unmaps, or that `MEM_DECOMMIT` with size 0 decommits, stay in the list. That has no effect: whatever is at the address later, the write is only retried if the page is visible as writable, and FEX protects such a page only if it is executable, which is handled before.
+- **Guard and write-copy pages** keep their protection. FEX does write-protect a guard page when code ends right before it, so these pages can't be left out. With `WINE_SIMULATE_WRITECOPY=1` Wine ignores the flag of `0333` and would replace the protection of the program instead; the call then asks for one that Wine refuses.
+- **Cost**: freeing data memory takes no new lock for code; one shared lookup is added.
+- **FEX pull request [6248](https://github.com/FEX-Emu/FEX/pull/6248)**, open: a page that stays executable but loses write access is still taken for one that FEX protected. The fork's `InsertIfExecutableLocked()` already removes such a page from the writable code pages and keeps it among the executable ones; nothing to take.
+
+| Check on arm64 (`tests/dep-toggle-probe.c`, i386), 5 runs each | Before | With `0006` |
+|---|---|---|
+| `write` | access violation | ok |
+| `reuse` | ok | ok |
+| `race 1500` | access violation | ok |
+| `protect 1000` | access violation | ok |
+| `guard` | access violation | ok |
+| `guard` with `WINE_SIMULATE_WRITECOPY=1` | ok | ok |
+
+- `reuse`, and `guard` with the variable, do not show the defect; they guard what the patch adds. Without the list `write` passes and `race` fails. When the list dropped each page that got a protection, `protect` failed, and when the call asked for plain read-write, `guard` with the variable did.
+- Going through a region page by page is checked by reading only.
+- A .NET program with CEF 49, with threads that collect garbage, compile and start threads: before, 4 of 5 runs ended in access violations in Mono and 1 passed. After, together with [`0496`](#msync-page-suspend), 5 of 5 passed, all writable pages could be written to at the end, and the page loaded in each.
+- `arm64ecfex`, which shares the file, compiles and links.
+
+**Not covered yet**: the launcher this was found with.
