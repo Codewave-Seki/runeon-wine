@@ -1,0 +1,46 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] mscoree, appwiz.cpl: Use Wine Mono 11.3.99.
+
+Wine Mono's main branch at c019b64ba850bee2bee430ede784c38e802cd8ba: the
+11.3.0 release and the 57 commits after it. Among them are the private
+default culture fields of .NET's CultureInfo, which programs set by
+reflection to change their starting culture, and a WPF fix for menus that
+stop responding. No release has them yet.
+
+The SHA-256 values are those of the x86 and arm64 packages built by Wine
+Mono's own CI for that commit (run 42313423598).
+
+diff --git a/dlls/appwiz.cpl/addons.c b/dlls/appwiz.cpl/addons.c
+index 7752754..a552a13 100644
+--- a/dlls/appwiz.cpl/addons.c
++++ b/dlls/appwiz.cpl/addons.c
+@@ -56,13 +56,13 @@ WINE_DEFAULT_DEBUG_CHANNEL(appwizcpl);
+ #define GECKO_SHA "???"
+ #endif
+ 
+-#define MONO_VERSION "11.3.0"
++#define MONO_VERSION "11.3.99"
+ #if defined(__i386__) || defined(__x86_64__)
+ #define MONO_ARCH "x86"
+-#define MONO_SHA "df2dfc1665c2511882e7cabd56eafd0c0a3d94e5a7e86f969277f6c189d418d3"
++#define MONO_SHA "a4e31f2cacdd79c41cf0899e5e5f23af6bc871ed6462d50716e32cd3a024adeb"
+ #elif defined(__aarch64__)
+ #define MONO_ARCH "arm64"
+-#define MONO_SHA "b0c47d374efaf22cbff76cb10488ac2d1627b067e085aef7acec573884120e0f"
++#define MONO_SHA "92d7bb14f91ec7958447ba6182f8e9705db8291df51cfebbcb13355bfd7b62e7"
+ #else
+ #define MONO_ARCH ""
+ #define MONO_SHA "???"
+diff --git a/dlls/mscoree/mscoree_private.h b/dlls/mscoree/mscoree_private.h
+index be55d33..ea5ce50 100644
+--- a/dlls/mscoree/mscoree_private.h
++++ b/dlls/mscoree/mscoree_private.h
+@@ -45,7 +45,7 @@ extern HRESULT assembly_get_runtime_version(ASSEMBLY *assembly, LPSTR *version);
+ extern HRESULT assembly_get_vtable_fixups(ASSEMBLY *assembly, VTableFixup **fixups, DWORD *count);
+ extern HRESULT assembly_get_native_entrypoint(ASSEMBLY *assembly, NativeEntryPointFunc *func);
+ 
+-#define WINE_MONO_VERSION "11.3.0"
++#define WINE_MONO_VERSION "11.3.99"
+ 
+ /* Mono embedding */
+ typedef struct _MonoDomain MonoDomain;

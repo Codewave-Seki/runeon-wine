@@ -126,6 +126,11 @@ if feature dlls/ntdll/unix/signal_arm64.c RUNEON_METAL_SHADER_CACHE; then
   run_check metal-shader-cache-expand metal-shader-cache-expand-check.py "$candidate_root"
 else skip_check metal-shader-cache-expand; fi
 
+# The .NET assembly search in a program's subfolders (0494).
+if listed runeon/0494-mscoree-mono-program-subfolders.patch || feature dlls/mscoree/corruntimehost.c runeon-mono-program-subfolders-1; then
+  run_check mono-program-subfolders mono-program-subfolders-check.py "$candidate_root"
+else skip_check mono-program-subfolders; fi
+
 # Checks a CrossOver 27 patch set has to run; add one with the patch it tests.
 if [[ "$patch_set_id" == cx27p-* ]]; then
   for name in tcp-single-sample app-policy-paths graphics-routes emulator-routes dxgi-wide-display-modes bptc-2d-decode steam-launch gb18030-codepage spatial-static-map connected-socket-name dwrite-emoji-fallback unix-path-trailing-dot memory-policy seh-stack-bounds metal-shader-cache-expand; do

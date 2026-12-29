@@ -103,6 +103,7 @@ A complete build of `cx27p-wine11.23-runeon.0` was verified on macOS 27.0.1 with
 - Patch `0225` adds the module `webauthn.dll` for every PE architecture and changes `configure`; run configure again in a build tree made before it.
 - Both `kernelbase.dll` files, for i386 and for the 64-bit architecture, contain the UTF-16 strings `RUNEON_LAUNCH_PREPARE_V1`, `RUNEON_LAUNCH_PREPARE_CANCEL_V1`, `RUNEON_LAUNCH_TARGET_V1`, `RUNEON_D3D12ON7_GUARD_V1` and `RUNEON_NWJS_AUTO_V1` (`0352`) and the ASCII string `runeon-app-policy-paths-1` (`0351`); `win32u.so` contains `RUNEON_FOREIGN_WINDOW_SURFACE` (`0357`). A launcher looks for them before it uses the features.
 - `ntdll.so` contains the ASCII strings `runeon-dual-stack-ipv4-options-1` (`0386`) and `runeon-app-policy-paths-1` (`0340`); both `winegstreamer.dll` files contain `runeon-media-source-2d-buffers-1` and `runeon-app-policy-paths-1` (`0387`).
+- From `cx27p-wine11.23-runeon.1` on, both `mscoree.dll` files contain `runeon-mono-program-subfolders-1` and `runeon-app-policy-paths-1` (`0494`), and look for Wine Mono 11.3.99 in the shared Mono directories (`0495`).
 - `winemac.so` links the GameController framework (`0381`), which the macOS SDK provides.
 - `0377` changes how ntdll and wineserver share msync objects, and `0380` adds an entry to the audio drivers' unix call table: take `ntdll.so` and `wineserver`, and mmdevapi and the audio drivers, from one build.
 

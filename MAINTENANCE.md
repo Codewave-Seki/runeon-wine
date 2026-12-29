@@ -86,6 +86,7 @@ Release status lives in the [README](README.md) table, the GitHub Releases and `
 | [METAL-SHADER-CACHE-EXPAND-ARM64](docs/upstream-reviews.md#metal-shader-cache-expand-arm64) | The opt-in raise of Metal's shader cache limit (`0407`) for the arm64 build (`0491`) | `cx27p-wine11.23-runeon.0` |
 | [D3DX-PREFER-NATIVE](docs/upstream-reviews.md#d3dx-prefer-native) | Installed Microsoft D3DX and D3DCompiler DLLs are used again (`0492`) | `cx27p-wine11.23-runeon.0` |
 | [MOLTENVK-HDR10-REFERENCE-WHITE](docs/upstream-reviews.md#moltenvk-hdr10-reference-white) | Opt-in `MVK_HDR10_WHITE_LEVEL=203` for MoltenVK, set by ntdll at process start (`0493`, AppDefaults DWORD `MoltenVKHDR10ReferenceWhite`) | `cx27p-wine11.23-runeon.0` |
+| [MONO-PROGRAM-SUBFOLDERS](docs/upstream-reviews.md#mono-program-subfolders) | Opt-in search of a program's subfolders for .NET assemblies (`0494`, AppDefaults DWORD `MonoProgramSubfolders`), and Wine Mono 11.3.99 (`0495`) | `cx27p-wine11.23-runeon.1` |
 
 The complete audit boundary is `wine-11.15`; later releases were reviewed with the filtered sweep rules. An audit is a point-in-time decision record, not a permanent allowlist: a deferred commit may enter a later patch set once its dependency chain, tests, probe and Runeon impact are established, and inclusion in an audit does not authorize publishing a runtime.
 
@@ -274,6 +275,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0488` (`cx27p`) | With FEX, a thread suspended while D3DMetal had it in macOS code was resumed in the emulator at that address and crashed. Any program that suspends its threads can meet it; there is nothing to opt in to. | arm64 only, and only a thread outside the memory of the process whose Rip was not changed. Other registers written to it are ignored. The x86_64 build compiles none of it. |
 | `0489` (`cx27p`) | With msync, a wait for all of a set with an abandoned mutex never returned and used a whole core. Windows ends it at once. | One loop condition of the msync wait for all objects. Nothing changes without `WINEMSYNC`. |
 | `0492` (`cx27p`) | The D3DX and D3DCompiler DLLs are marked prefer-native again, as before Wine 11.10, because the builtins still lack functions games call. Installing the Microsoft DLL is the choice, so there is no other switch. | Those 46 DLLs, and only when a native copy is present; without one the builtin is loaded as before. |
+| `0495` (`cx27p`) | Wine loads one version of Wine Mono, so moving it from 11.3.0 to 11.3.99 cannot depend on the program. 11.3.0 lacks fields of `CultureInfo` that programs set by reflection. | The version `mscoree` looks for in the shared Mono directories and the packages `appwiz.cpl` accepts. A Mono installed in the prefix or named by `RuntimePath` is still taken first. Without either Wine offers to install the package, as with any version. |
 
 ## The cx27p patch sets
 

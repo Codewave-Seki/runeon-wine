@@ -2896,3 +2896,27 @@ Built and run: only the Unix library of `ntdll` of both builds, in copies of com
 | `unix/env.c` and `unix/loader.c` for arm64 and x86_64 | Compile; the marker is in the object file |
 
 **Not covered yet**: a build with the patch, and a program on it.
+
+<a id="mono-program-subfolders"></a>
+
+## .NET assemblies in a program's subfolders (`0494`) and Wine Mono 11.3.99 (`0495`)
+
+- **Defect**: Mono loads the assemblies of a class's fields when it loads the class. .NET Framework loads them when they are used. A launcher keeps an assembly in a folder two levels below its own, does not name it in its `.config`, and finds it from an `AssemblyResolve` handler that its startup code adds. Its application class has a field of a type that needs this assembly, so Mono wants it before the handler exists, and the launcher ends with a `TypeLoadException`.
+- **Reproduced** on the arm64 build with Wine Mono 11.3.0: an i386 program that reads that field by reflection fails to load the assembly. With the folder as `<probing privatePath>` in the program's `.config`, or in `MONO_PATH`, it loads.
+- **Upstream**: neither WineHQ nor Wine Mono has a fix. [MetalSharp-Wine `c88fae9`](https://github.com/metalsharp/MetalSharp-Wine/commit/c88fae9107c6e8a0264ee5a5fdbdcf7f7633973d) reads a list of folders from `AppDefaults\<app.exe>\Mono` and appends it to `private_path`. No code is taken from it.
+- **Opt-in**: `HKCU\Software\Wine\AppDefaults\<app.exe>\Runeon`, DWORD `MonoProgramSubfolders` = 1, or an entry of the image path table (`0340`). Any other value, type or size, or a failed lookup, leaves it off. It is a switch, not a list of paths. `RegGetValueW()` expands a `REG_EXPAND_SZ` into the caller's buffer before it checks the type, with the byte count taken as characters, so the value is read with `RRF_NOEXPAND`.
+- **Which folders**: those up to two levels below the program's that hold a `.dll`, sorted by name, the first 64. Reparse points are not followed, and a folder whose path does not fit `MAX_PATH` is left out.
+- **Why last**: `private_path` is searched before the Global Assembly Cache. In it, any framework assembly that a program ships in a subfolder would replace Wine Mono's own, and one of the program's folder could be replaced too. The folders are therefore searched from Mono's postload hook, after the `.config` folders, the GACs, the program's folder and the program's own `AssemblyResolve` handlers. Only a reference that would have failed can change. An explicit `Assembly.Load()` does not reach the hook and fails as before; by then a program can have its handler, as on .NET.
+- **What is tried**: `name.dll` and `name.exe` in each of those folders. Mono's own probing also tries `name\name.dll` and the culture's folder; these would be a third level and could be a reparse point, so they are left out and a reference with a culture is not looked for at all.
+- **Left as it is**: an empty entry in a `privatePath` list (`a;;b`) makes `_CorExeMain()` read past the end of the list. The patch does not touch that code.
+- **Wine Mono 11.3.99**: its main branch at `c019b64ba850bee2bee430ede784c38e802cd8ba`, 57 commits after 11.3.0. The same launcher next sets the default culture through private fields of `CultureInfo`, which the `mscorlib` of 11.3.0 lacks. MetalSharp-Wine also reports that the menus of the launcher stop responding on 11.3.0; that was not reproduced here. The packages are those of Wine Mono's CI run [42313423598](https://github.com/wine-mono/wine-mono/actions/runs/42313423598); a release that has these changes replaces them.
+
+| Check | Result |
+|---|---|
+| Patched list and search functions against a stub file system (`tests/mono-program-subfolders-check.py`) | Policy value types and sizes, order, limits, paths of 259 and 260 characters, empty folders, reparse points and cultures as described |
+| arm64 build, Wine Mono 11.3.99, new prefix: the i386 launcher read by reflection | Fails without the policy, with 2, with a `REG_SZ` or `REG_EXPAND_SZ`, and with an empty table entry above `AppDefaults` = 1. Loads the assembly with the DWORD 1, and with the table entry alone |
+| The same build: an i386 program with assemblies in several places | The framework, the program's folder, the `.config` folder and the handler win over a subfolder; of two subfolders the first by name wins, and nothing below a listed folder of the second level is found. With the same folder in `privatePath` its copies replace all but the earlier `.config` folder's |
+| The same build: the fields `s_userDefaultCulture` and `s_userDefaultUICulture` | Present, and setting them gives a culture that can be modified; the `mscorlib` of 11.3.0 has neither |
+| `mscoree.dll` for i386 and x86_64 with MinGW GCC | Compiles and links; the marker is in the file |
+
+**Not covered yet**: the launcher itself, WPF menus on 11.3.99, and the x86_64 build in use.
