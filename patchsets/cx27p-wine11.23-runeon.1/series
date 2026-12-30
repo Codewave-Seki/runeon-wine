@@ -156,3 +156,4 @@ patches/runeon/0493-ntdll-moltenvk-hdr10-reference-white.patch
 patches/runeon/0494-mscoree-mono-program-subfolders.patch
 patches/runeon/0495-mscoree-appwiz-wine-mono-11.3.99.patch
 patches/runeon/0496-msync-block-signals-while-mapping-a-page.patch
+patches/runeon/0497-wintypes-capture-border-property-absent.patch

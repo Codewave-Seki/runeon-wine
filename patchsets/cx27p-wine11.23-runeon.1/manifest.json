@@ -4145,6 +4145,23 @@
           "occurrences": 1
         }
       ]
+    },
+    {
+      "order": 159,
+      "path": "patches/runeon/0497-wintypes-capture-border-property-absent.patch",
+      "sha256": "16f992dc2b6a71e3bda649d3896734f20872992c8f9a9fa49bbba6a86e743769",
+      "kind": "runeon-product",
+      "status": "active",
+      "risk": "low",
+      "summary": "wintypes, both builds: ApiInformation.IsPropertyPresent() returns S_OK and FALSE for IsBorderRequired of Windows.Graphics.Capture.GraphicsCaptureSession instead of E_NOTIMPL, which C++/WinRT programs meet as an unhandled exception. The property needs UniversalApiContract 12; this base reports version 10 and does not implement IGraphicsCaptureSession3. Every other property, and all other ApiInformation queries, are unchanged. No opt-in, see MAINTENANCE.md. No architecture-specific code; no export, interface or structure change.",
+      "testStrategy": "tests/api-information-property-probe.c, x64 and i386, on the x86_64 build and on the arm64 build with both x64 translators: the result for the property, and the unchanged results of the neighbouring queries. Without the patch only its first line fails, with E_NOTIMPL. The video recording helper this was found with ends with 0xC0000409 without the patch and returns -1 with it.",
+      "verification": [
+        {
+          "path": "dlls/wintypes/main.c",
+          "contains": "/* IGraphicsCaptureSession3 needs UniversalApiContract 12, above what present_contracts lists. */",
+          "occurrences": 1
+        }
+      ]
     }
   ]
 }

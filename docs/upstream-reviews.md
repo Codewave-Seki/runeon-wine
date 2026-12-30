@@ -2970,3 +2970,31 @@ Built and run: only the Unix library of `ntdll` of both builds, in copies of com
 Of the 8 runs without the patch, 6 deadlocked before the first stop was finished and 2 after one.
 
 **Not covered yet**: the x86_64 build, where the file was only compiled.
+
+<a id="capture-border-property"></a>
+
+## A capture property reported as absent (`0497`)
+
+- **Defect**: `ApiInformation.IsPropertyPresent()` returns `E_NOTIMPL`. C++/WinRT turns that into an exception. Seen in a video recording helper, which asks for `GraphicsCaptureSession.IsBorderRequired` when it starts, does not catch the exception and ends with `0xC0000409`.
+- **Why FALSE is the right answer**: the property belongs to `IGraphicsCaptureSession3`, part of `UniversalApiContract` 12. This base reports that contract up to version 10 and does not implement the interface.
+- **What the helper does then**: by its disassembly, it writes a debug message and returns -1 before any call of the capture API, Direct3D 11 or Media Foundation. Recording does not work, as before.
+- **WineHQ**: [bug 60070](https://bugs.winehq.org/show_bug.cgi?id=60070) describes the same exception in another program. It is unconfirmed and nothing is merged. Its attached patch, which makes several of the queries return `FALSE`, is not used.
+- **Precedent, not source**: `0e2c293091c797091c72ed176a007199394fd718`, in this base, makes `IsMethodPresent()` return `S_OK` and `FALSE`. It does not touch properties.
+- **Not `FALSE` for every property**: that would be wrong for properties that exist, such as `IDeviceWatcher.Status`, which Wine's own test expects to be present. A program could then turn off a feature that works.
+- **Not `IsTypePresent()`**: the helper does not call it, and a fixed `FALSE` is wrong in the same way, for example for `Windows.Foundation.FoundationContract`.
+- **Not TRUE**: the helper would go on to `GraphicsCaptureAccess`, which Wine does not have.
+
+Built and run: only `wintypes.dll` of both builds, in copies of complete builds, with a new prefix for each and Wine's default crash debugger. The helper was started alone by a small program, not by its game.
+
+| Check | Before | After |
+|---|---|---|
+| `tests/api-information-property-probe.c`, x64 and i386, x86_64 build and arm64 build with each x64 translator | Only the first line fails, with `E_NOTIMPL` | All 9 lines pass |
+| The helper on the x86_64 build, and on arm64 with FEX | `0xC0000409` in 3 of 3 runs each | Exit code `0xFFFFFFFF` in 2 of 2 runs each, no debugger |
+| The helper on arm64 with Apple's translator | The same exception in 3 of 3 runs, then `winedbg` with a console window and a crash dialog; the helper stays until they are closed | Exit code `0xFFFFFFFF` in 2 of 2 runs, no debugger, no window |
+
+- After the patch the helper writes "Borderless capture is not supported by this version of Windows" and is gone in 0.3 seconds, 1.7 on its first start.
+- In a prefix made by the unpatched build the patched one gives the same results, on x86_64 and on arm64 with Apple's translator.
+
+Started by its game, the helper also returns -1 without an exception or a debugger window: one run on the x86_64 build, and one on arm64 with each x64 translator. The game exited with 0 each time.
+
+**Not covered**: Wine's own tests for `wintypes`.

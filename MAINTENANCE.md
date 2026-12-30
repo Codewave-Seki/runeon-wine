@@ -89,6 +89,7 @@ Release status lives in the [README](README.md) table, the GitHub Releases and `
 | [MONO-PROGRAM-SUBFOLDERS](docs/upstream-reviews.md#mono-program-subfolders) | Opt-in search of a program's subfolders for .NET assemblies (`0494`, AppDefaults DWORD `MonoProgramSubfolders`), and Wine Mono 11.3.99 (`0495`) | `cx27p-wine11.23-runeon.1` |
 | [FEX-DEP-DATA-PAGES](docs/upstream-reviews.md#fex-dep-data-pages) | FEX: data pages stayed write-protected when an i386 program turned DEP on again (FEX `0006`) | `cx27p-wine11.23-runeon.1` |
 | [MSYNC-PAGE-SUSPEND](docs/upstream-reviews.md#msync-page-suspend) | msync: a deadlock when a thread is suspended or terminated while it maps a page of objects (`0496`) | `cx27p-wine11.23-runeon.1` |
+| [CAPTURE-BORDER-PROPERTY](docs/upstream-reviews.md#capture-border-property) | wintypes: `ApiInformation` reports `GraphicsCaptureSession.IsBorderRequired` as absent instead of failing (`0497`) | `cx27p-wine11.23-runeon.1` |
 
 The complete audit boundary is `wine-11.15`; later releases were reviewed with the filtered sweep rules. An audit is a point-in-time decision record, not a permanent allowlist: a deferred commit may enter a later patch set once its dependency chain, tests, probe and Runeon impact are established, and inclusion in an audit does not authorize publishing a runtime.
 
@@ -279,6 +280,7 @@ Runeon product patches are opt-in by default, as `CLAUDE.md` requires. A specifi
 | `0492` (`cx27p`) | The D3DX and D3DCompiler DLLs are marked prefer-native again, as before Wine 11.10, because the builtins still lack functions games call. Installing the Microsoft DLL is the choice, so there is no other switch. | Those 46 DLLs, and only when a native copy is present; without one the builtin is loaded as before. |
 | `0495` (`cx27p`) | Wine loads one version of Wine Mono, so moving it from 11.3.0 to 11.3.99 cannot depend on the program. 11.3.0 lacks fields of `CultureInfo` that programs set by reflection. | The version `mscoree` looks for in the shared Mono directories and the packages `appwiz.cpl` accepts. A Mono installed in the prefix or named by `RuntimePath` is still taken first. Without either Wine offers to install the package, as with any version. |
 | `0496` (`cx27p`) | With msync, a thread suspended or terminated while it mapped a page of objects kept a lock, and other threads of the program waited for ever. | Only the first use of an object on a page that is not mapped yet: a suspension or termination takes effect a moment later. Nothing changes without `WINEMSYNC`. |
+| `0497` (`cx27p`) | C++/WinRT programs that ask whether they can hide the capture border ended with an unhandled exception, because the query failed. Windows answers FALSE for a property it does not have. | `ApiInformation.IsPropertyPresent()` for `GraphicsCaptureSession.IsBorderRequired` only, whichever program asks. All other queries return what they did. To be reviewed when Wine reports `UniversalApiContract` 12. |
 
 ## The cx27p patch sets
 

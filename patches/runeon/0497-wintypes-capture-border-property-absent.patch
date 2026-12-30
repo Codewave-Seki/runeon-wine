@@ -1,0 +1,33 @@
+From: Runeon Contributors <dev@runeon.com>
+Subject: [PATCH] wintypes: Report GraphicsCaptureSession.IsBorderRequired as absent.
+
+ApiInformation.IsPropertyPresent() is a stub that returns E_NOTIMPL. The
+C++/WinRT projection turns a failed call into an exception, so a program
+that asks whether it can hide the capture border ends with an unhandled
+exception instead of taking its path for systems without the property.
+
+IsBorderRequired belongs to IGraphicsCaptureSession3, which is part of
+UniversalApiContract 12. Wine reports that contract up to version 10 and
+does not implement the interface. Windows answers S_OK and FALSE for a
+property it does not have, so do the same for this one. All other
+properties keep the stub's result. The answer has to change when Wine
+reports contract 12.
+
+---
+--- a/dlls/wintypes/main.c
++++ b/dlls/wintypes/main.c
+@@ -201,6 +201,14 @@
+ 
+     if (!type_name)
+         return E_INVALIDARG;
++
++    /* IGraphicsCaptureSession3 needs UniversalApiContract 12, above what present_contracts lists. */
++    if (!wcsicmp( WindowsGetStringRawBuffer( type_name, NULL ), L"Windows.Graphics.Capture.GraphicsCaptureSession" )
++            && !wcscmp( WindowsGetStringRawBuffer( property_name, NULL ), L"IsBorderRequired" ))
++    {
++        *value = FALSE;
++        return S_OK;
++    }
+ 
+     return E_NOTIMPL;
+ }
