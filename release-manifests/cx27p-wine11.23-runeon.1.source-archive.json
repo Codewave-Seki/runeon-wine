@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "patchSetID": "cx27p-wine11.23-runeon.1",
+  "commit": "c3421d904eea9955430a0b1e4782002ce657a4c5",
+  "repository": "Codewave-Seki/runeon-wine",
+  "repositoryVisibility": "public",
+  "availability": "public-release",
+  "releaseURL": "https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx27p-wine11.23-runeon.1",
+  "releaseState": "stable",
+  "retention": "permanent",
+  "assets": {
+    "patch-set": {
+      "fileName": "runeon-wine-patchset-cx27p-wine11.23-runeon.1.tar.gz",
+      "sha256": "34b801962a72f8661760abe68b812eebe399b0273c79249cfac8ac7ffdda5d50",
+      "sizeBytes": 1183400
+    },
+    "corresponding-source": {
+      "fileName": "runeon-wine-source-cx27p-wine11.23-runeon.1.tar.gz",
+      "sha256": "f2857da7fb6359e9d9e7dafd85c23268b665292c1d7670722ee4880c70ef44a0",
+      "sizeBytes": 77709714
+    }
+  }
+}

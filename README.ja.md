@@ -11,7 +11,7 @@ Runeon Wine は、Runeon の Steam Baseline runtime のソースを公開で管�
 - `cx27p-*` のベース：CrossOver Preview 20261211 の Wine `11.23` ソースツリー。[`base/crossover-preview-20261211-wine-11.23.json`](base/crossover-preview-20261211-wine-11.23.json) で固定。公開ダウンロードはありません（[BUILDING.md](BUILDING.md) を参照）
 - `cx26.3-*` のベース：`crossover-sources-26.3.0.tar.gz`、Wine `11.0`。[`base/crossover-26.3-wine-11.0.json`](base/crossover-26.3-wine-11.0.json) で固定
 <!-- release-facts:current-patch-set -->
-- 現在の正式ソース：[`cx27p-wine11.23-runeon.0`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx27p-wine11.23-runeon.0)。CrossOver Preview 20261211 の Wine 11.23 ソースツリーがベース。定義はそのタグの [`patchsets/cx27p-wine11.23-runeon.0`](https://github.com/Codewave-Seki/runeon-wine/blob/cx27p-wine11.23-runeon.0/patchsets/cx27p-wine11.23-runeon.0/manifest.json)
+- 現在の正式ソース：[`cx27p-wine11.23-runeon.1`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx27p-wine11.23-runeon.1)。CrossOver Preview 20261211 の Wine 11.23 ソースツリーがベース。定義はそのタグの [`patchsets/cx27p-wine11.23-runeon.1`](https://github.com/Codewave-Seki/runeon-wine/blob/cx27p-wine11.23-runeon.1/patchsets/cx27p-wine11.23-runeon.1/manifest.json)
 - 上流のレビュー範囲：完全な監査は `wine-11.15` まで、絞り込みスイープは `wine-11.23` まで。[MAINTENANCE.md](MAINTENANCE.md#review-records) を参照
 
 ## リポジトリ構成
@@ -60,7 +60,8 @@ scripts/build-patchset-bundle.sh dist
 
 | パッチセット | 状態 | 説明 |
 |---|---|---|
-| [`cx27p-wine11.23-runeon.0`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx27p-wine11.23-runeon.0) | 正式版、latest | 現行版 |
+| [`cx27p-wine11.23-runeon.1`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx27p-wine11.23-runeon.1) | 正式版、latest | 現行版 |
+| [`cx27p-wine11.23-runeon.0`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx27p-wine11.23-runeon.0) | 正式版 | `cx27p-wine11.23-runeon.1` で置き換え済み |
 | [`.54`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.54) | 正式版 | `cx27p-wine11.23-runeon.0` で置き換え済み |
 | [`.53`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.53) | 正式版 | `.54` で置き換え済み |
 | [`.52`](https://github.com/Codewave-Seki/runeon-wine/releases/tag/cx26.3-wine11.0-runeon.52) | 正式版 | `.53` で置き換え済み |
